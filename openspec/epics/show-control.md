@@ -83,7 +83,7 @@ Studio never speaks Art-Net, OSC or MIDI itself: the gateway does.
 | 10b | `add-external-control` | Studio driven from outside: MIDI and OSC controllers (`CONTROL_PARAM` in for faders and encoders, `CONTROL_CUE` in for buttons), MSC GO/Stop/Resume, Companion, keyboard mapping. A learn mode maps a received message to a Studio address. Feedback goes back out (controller LEDs and motor faders through `CONTROL_PARAM`) | To explore |
 | 10c | `add-rdm` | RDM over WSC: discover fixtures on a line, read and set their DMX addresses and modes, compare them with the patch | To explore |
 | 11 | `add-mvr-import` | MVR import (GDTF + positions from Vectorworks or Capture): patch and place a whole rig at once | To explore |
-| 12 | `add-reliability` | Autosave with versions, crash recovery, show lock; undo/redo (`add-undo-redo`); visualizer in a worker (`move-visualizer-to-worker`) | To explore |
+| 12 | `add-reliability` | Autosave with versions, crash recovery, show lock; undo/redo (`add-undo-redo`); visualizer in a worker (`move-visualizer-to-worker`) | Split: 12a `add-autosave-versions` (recovery of unsaved changes, versions) done; 12c show lock next; 12b undo/redo to explore |
 
 ## Order and dependencies
 

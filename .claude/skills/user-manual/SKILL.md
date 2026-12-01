@@ -38,7 +38,7 @@ change touches: the pages are what the proposal's **Manual** line names, and the
 | Source | Pages | Presets |
 | --- | --- | --- |
 | `F/toolbar/toolbar.fragment.vue` (menus, show name, clock) | `getting-started/interface#toolbar`, `reference/shortcuts` | `toolbar-menus`, `toolbar-file` |
-| `F/toolbar/_popups/popup.newshow.vue`, `popup.saveas.vue`, `M/DMX/show.model.js` (save, load, export, templates) | `rig/showfiles` | `toolbar-file` |
+| `F/toolbar/_popups/popup.newshow.vue`, `popup.saveas.vue`, `popup.versions.vue`, `src/views/activities/app/_popups/popup.recover.vue`, `M/DMX/show.model.js`, `show.store.js` (save, load, export, templates, recovery, versions) | `rig/showfiles` | `toolbar-file` |
 | `F/toolbar/_popups/outputs/` (Outputs workspace), `F/toolbar/toolbar.fragment.vue` (OUTPUT indicator), `F/modifiers/universe/_widgets/universe.modifier.widget.output.vue`, `src/plugins/wsc.connection.js`, `M/DMX/output.pool.model.js`, `M/DMX/route.model.js`, `V/utils/outputs.js`, the bundled gateway (`src/electron/`) | `rig/outputs`, `reference/troubleshooting`, `reference/limitations`, `reference/glossary` | `outputs-popup`, `universe-output` |
 | `F/toolbar/_popups/popup.visualizer.vue` | `interface/visualizer#settings` | `visualizer-settings` |
 | `F/toolbar/_popups/popup.license.vue`, `popup.credits.vue` | `introduction/license` | none |

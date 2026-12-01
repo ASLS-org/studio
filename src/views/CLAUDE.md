@@ -8,7 +8,7 @@ views/
   keyboard.js            Keyboard ($keyboard): top popup → focused block → global shortcuts
   activities/            top-level screens
     app/app.activity.vue   main shell: loads localStorage or demo showfile, lays out fragments
-    app/_popups/           app-level popups (splash, error)
+    app/_popups/           app-level popups (splash, error, Recover Show at startup)
     app/fragments/<area>/  toolbar, patch-bay, group-pool, visualizer, modifiers/{universe,group,chase}
       _widgets/            widgets scoped to that fragment (modifiers/_widgets: shared by the
                            modifiers, e.g. the cells selector used by universe and scene views)
