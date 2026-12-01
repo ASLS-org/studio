@@ -135,6 +135,22 @@ class Master {
   }
 
   /**
+   * Every master back to full: group knobs and the grand master at 255, Isolate, Blackout and
+   * DBO off (a show opens so)
+   *
+   * @public
+   */
+  restore() {
+    this.level = MAX_LEVEL;
+    this.blackout = false;
+    this.groupPool.groups.forEach((group) => {
+      group.master = MAX_LEVEL;
+      group.solo = false;
+      group.disabled = false;
+    });
+  }
+
+  /**
    * The highest level a group's playback asks for (its cues' dimmers, or colour on fixtures
    * without one, where they show) and the highest it sends after the masters, 0-1 each: its
    * activity dots read them
