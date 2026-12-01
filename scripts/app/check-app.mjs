@@ -4231,6 +4231,20 @@ const SCENARIOS = {
     });
     check('none of the masters is saved or marks the show unsaved', saved);
     await page.evaluate(() => window.__masters.cues.forEach((c) => c.cue(false)));
+
+    // Opening a show after DBO and a lowered grand master: it plays at full, DBO off
+    const reopened = await page.evaluate(async () => {
+      const { show } = window.__check;
+      show.master.blackout = true;
+      show.master.level = 40;
+      await show.loadFromUrl('/demo/showfiles/demo.showfile.json');
+      return { level: show.master.level, blackout: show.master.blackout };
+    });
+    check(
+      'a show opened after DBO and a grand master at 40 plays with the grand master at full, DBO off',
+      reopened.level === 255 && reopened.blackout === false,
+      reopened,
+    );
   },
 
   /** The programmer above cues, Clear, Park, and what each channel shows of its source */

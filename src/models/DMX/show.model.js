@@ -353,6 +353,8 @@ class Show extends EventEmitter {
     // The cleared show's claims on the stage and its programmer go with it
     Claims.reset();
     Programmer.reset();
+    // A show opens with every master at full and DBO off (masters are never saved)
+    this.master.restore();
     this.universePool.clearAll();
     this.fixturePool.clearAll(true);
     this.outputPool.clearAll();
