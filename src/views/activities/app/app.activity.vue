@@ -28,6 +28,11 @@
       :loader="loader"
     />
     <missing-fixtures-popup style="z-index: 999" />
+    <!-- At startup, when Studio closed with unsaved changes -->
+    <popup-recover
+      v-model="recoverPopupState"
+      :record="recovery"
+    />
     <error-popup
       v-model="errorPopupState"
       style="z-index: 1000"
@@ -39,6 +44,7 @@
 <script>
 import modal from '@/views/mixins/modal.mixin';
 import EventBus from '@/plugins/eventbus';
+import ShowStore from '@/models/DMX/show.store';
 
 import Toolbar from './fragments/toolbar/toolbar.fragment.vue';
 import PatchBay from './fragments/patch-bay/patch-bay.fragment.vue';
@@ -49,6 +55,7 @@ import Modifier from './fragments/modifiers/modifier.fragment.vue';
 import PopupSplash from './_popups/popup.splash.vue';
 import ErrorPopup from './_popups/popup.error.vue';
 import MissingFixturesPopup from './_popups/popup.missing.fixtures.vue';
+import PopupRecover from './_popups/popup.recover.vue';
 
 export default {
   name: 'AppActivity',
@@ -65,6 +72,7 @@ export default {
     PopupSplash,
     ErrorPopup,
     MissingFixturesPopup,
+    PopupRecover,
   },
   data() {
     return {
@@ -90,6 +98,10 @@ export default {
        * Handle to show loading property
        */
       loader: this.$show.loading,
+      /**
+       * The recovery copy found at startup, newer than the last save (else null)
+       */
+      recovery: null,
     };
   },
   computed: {
@@ -97,6 +109,10 @@ export default {
      * Error popup display state (stays open across a show load)
      */
     errorPopupState: modal('app.error', 'app', true),
+    /**
+     * Recover Show popup display state
+     */
+    recoverPopupState: modal('app.recover', 'app', true),
   },
   watch: {
     '$show.loading': {
@@ -113,8 +129,22 @@ export default {
       this.errPopup.error = err;
       this.errorPopupState = true;
     });
+    window.addEventListener('beforeunload', this.keepUnsavedChanges);
+  },
+  beforeUnmount() {
+    window.removeEventListener('beforeunload', this.keepUnsavedChanges);
   },
   methods: {
+    /**
+     * Studio closes: unsaved changes go to the recovery copy now (best effort: writes after each
+     * edit already cover a crash)
+     *
+     * @public
+     */
+    keepUnsavedChanges() {
+      this.$show.refreshSaveState();
+      this.$show.writeRecovery();
+    },
     /**
      * Setup App. Loads show from local storage or creates new
      * show project if no local data is available
@@ -122,6 +152,9 @@ export default {
      * @public
      */
     async setup() {
+      // Read before loading: the demo, loaded when nothing is saved, is written as saved
+      const recovery = await ShowStore.readRecovery().catch(() => null);
+      const { savedAt } = this.$show;
       const localLoadingSucceeded = await this.$show.loadFromLocalStorage();
 
       if (!localLoadingSucceeded) {
@@ -140,6 +173,10 @@ export default {
       this.loader.state = false;
       this.ready = true;
       EventBus.emit('app_ready');
+      if (recovery && recovery.at > savedAt) {
+        this.recovery = recovery;
+        this.recoverPopupState = true;
+      }
     },
   },
 };
