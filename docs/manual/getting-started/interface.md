@@ -20,7 +20,7 @@ The bar across the top: menus on the left, the show's name in the middle, the cl
 
 | Menu | Entries | Explained in |
 | --- | --- | --- |
-| **File** | **New Showfile**, **Load Showfile**, **Save Showfile Locally**, **Export Showfile** | [Showfiles](/rig/showfiles) |
+| **File** | **New Showfile**, **Load Showfile**, **Save Showfile Locally**, **Export Showfile**, **Versions…** | [Showfiles](/rig/showfiles) |
 | **Preferences** | **Visualizer** (its settings), **Outputs** (gateways and routes to your lights) | [Visualizer](/interface/visualizer/#settings), [Outputs](/rig/outputs) |
 | **About** | **Manual** (this manual), **License** (GPL-3.0), **Credits**, **Contact** | |
 

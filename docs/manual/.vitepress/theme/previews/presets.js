@@ -108,6 +108,7 @@ const FILE_MENU = [
   pointEntry('Load Showfile'),
   pointEntry('Save Showfile Locally'),
   pointEntry('Export Showfile'),
+  pointEntry('Versions'),
   { wait: 900 },
 ];
 /** The toolbar: a desktop-wide bar, shown at a typical width with room for its menus */

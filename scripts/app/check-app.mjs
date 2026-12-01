@@ -10,7 +10,7 @@
  *   --url    use a running dev server instead of starting one
  *   --only   run only these scenarios (repeatable): panels, playing, textscroll, select, resize,
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
- *            shared, highlight, deletes, keys, popups, programmer, masters, outputs
+ *            shared, highlight, deletes, keys, popups, programmer, masters, outputs, recovery
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -266,7 +266,23 @@ async function freshPage(browser, url) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1600, height: 1000 });
   await page.goto(url, { waitUntil: 'networkidle2' });
-  await page.evaluate(() => localStorage.removeItem('ASLS_STUDIO_SHOWFILE'));
+  // The show's copies on this device too: a scenario's unsaved edits would be offered for
+  // recovery in the next one (cleared once Studio has opened its database)
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready, { timeout: BOOT_MS, polling: 250 });
+  await page.evaluate(() => new Promise((resolve) => {
+    localStorage.removeItem('ASLS_STUDIO_SHOWFILE');
+    const req = indexedDB.open('asls-shows');
+    req.onsuccess = () => {
+      const db = req.result;
+      const names = [...db.objectStoreNames];
+      if (!names.length) { db.close(); resolve(); return; }
+      const t = db.transaction(names, 'readwrite');
+      names.forEach((n) => t.objectStore(n).clear());
+      t.oncomplete = () => { db.close(); resolve(); };
+      t.onerror = () => { db.close(); resolve(); };
+    };
+    req.onerror = () => resolve();
+  }));
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {
     const app = document.querySelector('#app')?.__vue_app__;
@@ -4622,6 +4638,159 @@ const SCENARIOS = {
     await click(page, '.universe_output .uikit_list_body .uikit_list_item_check');
     check('its check turns the route\'s forwarding off', await page.evaluate(() => window.__check.show.outputPool.routes[0].enabled === false));
   },
+};
+
+/**
+ * Reloads Studio, as a restart, and waits for the show (no splash left)
+ * @param {import('puppeteer-core').Page} page page
+ */
+async function restart(page) {
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+}
+
+/**
+ * The show's copies on this device (models/DMX/show.store.js): whether a recovery copy is kept,
+ * and the kinds of a show's versions, newest first
+ * @param {import('puppeteer-core').Page} page page
+ * @param {String} name show name
+ * @returns {Promise<{recovery: Boolean, versions: Array<String>}>} copies
+ */
+const kept = (page, name) => page.evaluate((n) => new Promise((resolve) => {
+  const req = indexedDB.open('asls-shows');
+  req.onsuccess = () => {
+    const db = req.result;
+    const t = db.transaction(['recovery', 'versions']);
+    const recovery = t.objectStore('recovery').get('current');
+    const versions = t.objectStore('versions').index('name').getAll(n);
+    t.oncomplete = () => {
+      db.close();
+      resolve({
+        recovery: !!recovery.result,
+        versions: versions.result.sort((a, b) => b.at - a.at || b.id - a.id).map((v) => v.kind),
+      });
+    };
+  };
+}), name);
+
+/** Presses a button of the visible popup's footer by its label */
+const popupButton = (page, label) => click(page, '.popup .popup_validation .uikit_button, .popup .popup_validation button', new RegExp(`^${label}$`, 'i'));
+
+/**
+ * Edits the show without saving it, then waits for the recovery copy (written 2 s after)
+ * @param {import('puppeteer-core').Page} page page
+ * @param {String} name the first group's new name
+ */
+async function editUnsaved(page, name) {
+  await page.evaluate((n) => {
+    const { show } = window.__check;
+    show.groupPool.groups[0].name = n;
+    show.refreshSaveState();
+  }, name);
+  await wait(2600);
+}
+
+/** The first group's name and whether the show is saved */
+const showState = (page) => page.evaluate(() => {
+  const { show } = window.__check;
+  show.refreshSaveState();
+  return { group: show.groupPool.groups[0].name, saved: show.isSaved };
+});
+
+/**
+ * Unsaved changes survive a restart (Recover Show), saves are kept as versions (File → Versions…)
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.recovery = async (page) => {
+  const popups = () => probe(page, 'popups');
+  const name = await page.evaluate(() => window.__check.show.name);
+  const original = (await showState(page)).group;
+  check('a clean start offers no recovery', same(await popups(), []), await popups());
+
+  // Ctrl+S keeps a version
+  await page.mouse.click(800, 500);
+  await press(page, 's', ['Control']);
+  await wait(500);
+  check('Ctrl+S keeps a "saved" version', same((await kept(page, name)).versions, ['saved']), await kept(page, name));
+
+  // An edit, not saved: kept as the recovery copy, offered at the next start, again until chosen
+  await editUnsaved(page, 'Recovered');
+  check('an unsaved edit is kept as the recovery copy within seconds', (await kept(page, name)).recovery);
+  await restart(page);
+  check('a restart after it offers Recover Show', same(await popups(), ['Recover Show']), await popups());
+  await restart(page);
+  check('restarting before choosing offers it again', same(await popups(), ['Recover Show']), await popups());
+
+  // Recover: the edit back, still unsaved; offered again until saved
+  await popupButton(page, 'recover');
+  // The recovered show loads behind the splash (a popup with no title) first
+  await page.waitForFunction(() => window.__check.show.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await popupsAfterClosing(page, 0);
+  const recovered = await showState(page);
+  check('Recover brings the edit back, marked unsaved', recovered.group === 'Recovered' && !recovered.saved, recovered);
+  check('Recover raises no error', same(await popups(), []), await popups());
+  await restart(page);
+  check('the recovered changes are offered again until saved', same(await popups(), ['Recover Show']), await popups());
+
+  // Discard: the last save opens, the changes kept as a version
+  await popupButton(page, 'discard');
+  await popupsAfterClosing(page, 0);
+  const discarded = await showState(page);
+  const afterDiscard = await kept(page, name);
+  check(
+    'Discard opens the last save and keeps the changes as a version',
+    discarded.group === original && discarded.saved && !afterDiscard.recovery
+      && same(afterDiscard.versions, ['discarded', 'saved']),
+    { discarded, afterDiscard },
+  );
+  await restart(page);
+  check('after Discard nothing is offered', same(await popups(), []), await popups());
+
+  // Closing the popup with Escape discards too
+  await editUnsaved(page, 'Escaped');
+  await restart(page);
+  await press(page, 'Escape');
+  await popupsAfterClosing(page, 0);
+  const escaped = await kept(page, name);
+  check('Escape on Recover Show discards (kept as a version)', !escaped.recovery && escaped.versions[0] === 'discarded', escaped);
+
+  // File → Versions…: one row per version; Restore opens it, the current show kept first
+  await click(page, '.menus .header_menu', 'File');
+  await click(page, '.menu_list .uikit_list_item', /^Versions…/);
+  check('File → Versions… opens Versions', same(await popups(), ['Versions']), await popups());
+  const rows = await page.evaluate(() => [...document.querySelectorAll('.versions_list .uikit_list_item')].filter((e) => e.offsetParent).length);
+  check('it lists each version', rows === escaped.versions.length, { rows, versions: escaped.versions });
+  await page.evaluate(() => document.querySelector('.versions_list .uikit_list_item')?.click());
+  await wait(SETTLE_MS);
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle2', timeout: BOOT_MS }).catch(() => {}),
+    popupButton(page, 'restore'),
+  ]);
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+  const restored = await showState(page);
+  const afterRestore = await kept(page, name);
+  check(
+    'Restore opens the version as the saved show, the show it replaced kept as "before restore"',
+    restored.group === 'Escaped' && restored.saved && afterRestore.versions[0] === 'restore',
+    { restored, afterRestore },
+  );
+
+  // Ten versions per show at most
+  await page.mouse.click(800, 500);
+  for (let i = 0; i < 11; i += 1) {
+    await press(page, 's', ['Control']);
+    await wait(150);
+  }
+  await wait(500);
+  const capped = await kept(page, name);
+  check('ten versions are kept per show, newest first', capped.versions.length === 10 && capped.versions[0] === 'saved', capped);
 };
 
 /**

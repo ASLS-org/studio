@@ -64,6 +64,7 @@
     <newshow-popup v-model="newProjectPopupState" />
     <saveas-popup v-model="saveasPopupState" />
     <outputs-popup v-model="connectionsPopupState" />
+    <versions-popup v-model="versionsPopupState" />
   </uk-flex>
 </template>
 
@@ -78,6 +79,7 @@ import LicensePopup from './_popups/popup.license.vue';
 import CreditsPopup from './_popups/popup.credits.vue';
 import NewshowPopup from './_popups/popup.newshow.vue';
 import SaveasPopup from './_popups/popup.saveas.vue';
+import VersionsPopup from './_popups/popup.versions.vue';
 import OutputsPopup from './_popups/outputs/popup.outputs.vue';
 
 /**
@@ -105,6 +107,7 @@ export default {
     CreditsPopup,
     NewshowPopup,
     SaveasPopup,
+    VersionsPopup,
     OutputsPopup,
   },
   data() {
@@ -164,6 +167,13 @@ export default {
               icon: 'export',
               callback: () => {
                 this.saveasPopupState = true;
+              },
+            },
+            {
+              name: 'Versions…',
+              icon: 'folder',
+              callback: () => {
+                this.versionsPopupState = true;
               },
             },
           ],
@@ -244,6 +254,10 @@ export default {
      * Outputs popup state
      */
     connectionsPopupState: modal('toolbar.connections', 'app'),
+    /**
+     * Versions popup display state (File → Versions…)
+     */
+    versionsPopupState: modal('toolbar.versions', 'app'),
     /**
      * What the output indicator shows (OUTPUT_STATE)
      */
@@ -407,6 +421,8 @@ export default {
      */
     saveLocal() {
       this.$show.persistLocally();
+      // Each save is also kept as a version (the last 10 per show)
+      this.$show.keepVersion('saved');
     },
     /**
      * Display visualizer popup
