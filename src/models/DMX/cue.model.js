@@ -4,6 +4,7 @@ import Fade from './fade.model';
 import Claims from './claims';
 import { FAMILY_KEYS, noFamilies } from './families';
 import { toRaw } from '../utils/reactivity';
+import History from './history';
 /**
  * Cue types enumeration
  *
@@ -67,6 +68,15 @@ const DEFAULT_CUE_DATA = {
  */
 class Cue {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Cue';
+  }
+
+  /**
    * Creates an instance of Cue.
    *
    * @param {Object} data Cue configuration object
@@ -81,6 +91,7 @@ class Cue {
    */
   constructor(data) {
     if (!data.isStub) {
+      History.created(this);
       this.id = data.id;
       this.type = data.type;
       this.name = data.name || `Cue ${this.id}`;
@@ -141,11 +152,26 @@ class Cue {
    * @type {String}
    */
   set color(color) {
+    if (History.on) History.record(this, 'color');
     this._color = color;
   }
 
   get color() {
     return this._color || ukColors[Object.keys(ukColors)[this.id % Object.keys(ukColors).length]];
+  }
+
+  /**
+   * Cue name
+   *
+   * @type {String}
+   */
+  set name(name) {
+    if (History.on) History.record(this, 'name');
+    this._name = name;
+  }
+
+  get name() {
+    return this._name;
   }
 
   set state(state) {
@@ -162,6 +188,7 @@ class Cue {
    * @type {Number}
    */
   set triggerStyle(triggerStyle) {
+    if (History.on) History.record(this, 'triggerStyle');
     this._triggerStyle = triggerStyle != null ? triggerStyle : DEFAULT_CUE_DATA.TRIGGER_STYLE;
   }
 
@@ -175,6 +202,7 @@ class Cue {
    * @type {Number}
    */
   set loopStyle(loopStyle) {
+    if (History.on) History.record(this, 'loopStyle');
     this._loopStyle = loopStyle != null ? loopStyle : DEFAULT_CUE_DATA.LOOP_STYLE;
   }
 
@@ -188,6 +216,7 @@ class Cue {
    * @type {Number}
    */
   set duration(duration) {
+    if (History.on) History.record(this, 'duration');
     this._duration = duration != null ? duration : DEFAULT_CUE_DATA.DURATION;
   }
 
@@ -201,6 +230,7 @@ class Cue {
    * @type {Boolean}
    */
   set relative(relative) {
+    if (History.on) History.record(this, 'relative');
     this._relative = relative != null ? relative : DEFAULT_CUE_DATA.RELATIVE;
   }
 
@@ -220,6 +250,7 @@ class Cue {
    * @type {String}
    */
   set family(family) {
+    if (History.on) History.record(this, 'family');
     this._family = family;
   }
 

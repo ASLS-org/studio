@@ -1,6 +1,7 @@
 import { WscClient, WSC_REMOTE_STATE } from '@asls/wsc-client';
 import { WscPacket, WscFlags, WscTransport } from '@asls/wsc-sdk';
 import { markRaw, reactive } from '@/models/utils/reactivity';
+import History from '@/models/DMX/history';
 
 export const DEFAULT_REMOTE_ADDRESS = '127.0.0.1';
 export const DEFAULT_WSC_PORT = 4515;
@@ -68,6 +69,15 @@ let logId = 0;
  */
 class WscGateway {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Gateway';
+  }
+
+  /**
    * @param {Object} data
    * @param {Number} data.id
    * @param {String} data.name
@@ -77,6 +87,7 @@ class WscGateway {
    * @param {Boolean} [data.autoConnect] connect when the show opens
    */
   constructor(data = {}) {
+    History.created(this);
     this.id = data.id;
     this.name = data.name ?? 'Gateway';
     this.color = data.color ?? null;
@@ -112,6 +123,76 @@ class WscGateway {
    * @readonly
    * @type {Boolean}
    */
+  /**
+   * The gateway's name
+   *
+   * @type {String}
+   */
+  set name(value) {
+    if (History.on) History.record(this, 'name');
+    this._name = value;
+  }
+
+  get name() {
+    return this._name;
+  }
+
+  /**
+   * Its colour (null: none)
+   *
+   * @type {String}
+   */
+  set color(value) {
+    if (History.on) History.record(this, 'color');
+    this._color = value;
+  }
+
+  get color() {
+    return this._color;
+  }
+
+  /**
+   * Its host (IPv4 address or hostname)
+   *
+   * @type {String}
+   */
+  set remote(value) {
+    if (History.on) History.record(this, 'remote');
+    this._remote = value;
+  }
+
+  get remote() {
+    return this._remote;
+  }
+
+  /**
+   * Its WSC port
+   *
+   * @type {Number}
+   */
+  set port(value) {
+    if (History.on) History.record(this, 'port');
+    this._port = value;
+  }
+
+  get port() {
+    return this._port;
+  }
+
+  /**
+   * Whether it connects when the show opens
+   *
+   * @type {Boolean}
+   */
+  set autoConnect(value) {
+    if (History.on) History.record(this, 'autoConnect');
+    this._autoConnect = value;
+  }
+
+  get autoConnect() {
+    return this._autoConnect;
+  }
+
   get isConnected() {
     return !!this.client && this.client.state === WSC_REMOTE_STATE.CONNECTED;
   }

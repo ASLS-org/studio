@@ -146,6 +146,7 @@
 <script>
 import PopupMixin from '@/views/mixins/popup.mixin';
 import EventBus from '@/plugins/eventbus';
+import History from '@/models/DMX/history';
 import FixtureLibrary from '@/models/fixtures/fixture.library';
 import { PROFILE_SOURCES } from '@/models/fixtures/fixture.profile';
 import { dmxAddress, chStartOf } from '@/views/utils/dmx';
@@ -293,6 +294,8 @@ export default {
             // Hung in a line on a free truss row (smoke and fans on the floor)
             const { fixtures: onStage } = this.$show.fixturePool;
             const poses = patchPoses(this.amount, this.fixture.category, onStage);
+            // One undo step for every fixture patched
+            History.commit();
             for (let i = 0; i < this.amount; i++) {
               this.fixture.chStart = i * chCount + this.chStart;
               const fixture = this.$show.fixturePool.addRaw({
@@ -310,6 +313,7 @@ export default {
               });
               this.universe.patchFixture(fixture);
             }
+            History.commit(this.amount > 1 ? `Patch ${this.amount} Fixtures` : 'Patch Fixture');
             this.loading = false;
             this.close();
             return fixtures;

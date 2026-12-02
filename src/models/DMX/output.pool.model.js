@@ -4,6 +4,7 @@ import WscGateway, {
 import { WscTransport } from '@asls/wsc-sdk';
 import DmxRoute, { universeRange } from './route.model';
 import { markRaw, reactive, toRaw } from '../utils/reactivity';
+import History from './history';
 
 /**
  * What the toolbar indicator shows
@@ -126,8 +127,56 @@ class OutputPool {
       ...outputData,
       id,
     });
-    this.outputs.push(output);
+    const index = this.outputs.length;
+    History.change(
+      () => reactive(this).delete(output),
+      () => reactive(this).insertGateway(output, index),
+      () => this.outputs.push(output),
+      'Add Gateway',
+    );
     return this.outputs[this.outputs.length - 1];
+  }
+
+  /**
+   * Puts a gateway back at an index (Undo of a delete, Redo of an add); it comes back
+   * disconnected
+   *
+   * @public
+   * @param {Object} output WscGateway
+   * @param {Number} index
+   */
+  insertGateway(output, index) {
+    this.outputs.splice(Math.min(index, this.outputs.length), 0, output);
+    this.refresh();
+  }
+
+  /**
+   * Replaces the route list, as an undoable change (adds and deletes)
+   *
+   * @private
+   * @param {Array<Object>} routes
+   * @param {String} label the step's name ('Add Route')
+   */
+  setRoutes(routes, label) {
+    const before = this.routes;
+    History.change(
+      () => reactive(this).restoreRoutes(before),
+      () => reactive(this).restoreRoutes(routes),
+      () => { this.routes = routes; },
+      label,
+    );
+    this.refresh();
+  }
+
+  /**
+   * Puts a route list back (Undo, Redo)
+   *
+   * @public
+   * @param {Array<Object>} routes
+   */
+  restoreRoutes(routes) {
+    this.routes = routes;
+    this.refresh();
   }
 
   /**
@@ -140,8 +189,14 @@ class OutputPool {
     const index = this.outputs.findIndex((item) => item.id === output.id);
     if (index < 0) throw new Error('Could not find output in output pool');
     this.outputs[index].disconnect();
-    this.routes = this.routes.filter((route) => route.gatewayId !== output.id);
-    this.outputs.splice(index, 1);
+    // Its routes go with it (recorded first: Undo brings the gateway back, then its routes)
+    this.setRoutes(this.routes.filter((route) => route.gatewayId !== output.id), 'Delete Gateway');
+    History.change(
+      () => reactive(this).insertGateway(output, index),
+      () => reactive(this).delete(output),
+      () => this.outputs.splice(index, 1),
+      'Delete Gateway',
+    );
     this.refresh();
   }
 
@@ -179,8 +234,7 @@ class OutputPool {
         ? Number(data.id)
         : nextId(this.routes),
     }, this._onRouteChange);
-    this.routes.push(route);
-    this.refresh();
+    this.setRoutes([...this.routes, route], 'Add Route');
     return this.routes[this.routes.length - 1];
   }
 
@@ -191,8 +245,7 @@ class OutputPool {
    * @param {DmxRoute} route
    */
   deleteRoute(route) {
-    this.routes = this.routes.filter((r) => r.id !== route.id);
-    this.refresh();
+    this.setRoutes(this.routes.filter((r) => r.id !== route.id), 'Delete Route');
   }
 
   /**
@@ -202,8 +255,7 @@ class OutputPool {
    * @param {Number} universeId
    */
   deleteUniverseRoutes(universeId) {
-    this.routes = this.routes.filter((r) => r.universeId !== Number(universeId));
-    this.refresh();
+    this.setRoutes(this.routes.filter((r) => r.universeId !== Number(universeId)), 'Delete Universe');
   }
 
   /**

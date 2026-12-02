@@ -16,6 +16,7 @@ import Claims from './claims';
 import Programmer from './programmer';
 import OutputPool from './output.pool.model';
 import ShowStore from './show.store';
+import History from './history';
 import FixtureLibrary, { MissingFixtureError } from '../fixtures/fixture.library';
 import { PROFILE_SOURCES, placeholderProfile } from '../fixtures/fixture.profile';
 
@@ -562,7 +563,26 @@ class Show extends EventEmitter {
    * @public
    * @async
    */
-  async loadFromData(showData, { persist = true } = {}) {
+  async loadFromData(showData, options) {
+    // Loading isn't an edit: nothing is recorded, and the history starts empty on this show
+    History.pause();
+    try {
+      await this.loadShowData(showData, options);
+    } finally {
+      History.clear();
+      History.resume();
+    }
+  }
+
+  /**
+   * Builds the show from its data (loadFromData, with the history paused)
+   *
+   * @private
+   * @async
+   * @param {Object} showData
+   * @param {Object} [options] see loadFromData
+   */
+  async loadShowData(showData, { persist = true } = {}) {
     this.loading.state = true;
     this.loading.message = 'Clearing Show Data';
     this.loading.percentage = 20;

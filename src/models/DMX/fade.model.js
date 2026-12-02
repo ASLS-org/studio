@@ -1,4 +1,5 @@
 import Live from './live.model';
+import History from './history';
 
 /**
  * Fade bezier curve preset control point values
@@ -140,6 +141,15 @@ function cloneControlPoints(points) {
  */
 class Fade {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Fade';
+  }
+
+  /**
    * Creates an instance of Fade.
    *
    * @param {Object} [data={}]
@@ -148,6 +158,7 @@ class Fade {
    * @param {Number} data.type fade preset type
    */
   constructor(data = {}) {
+    History.created(this);
     this.duration = data.duration || 1000;
     this.controlPoints = data.controlPoints;
     this.type = data.type;
@@ -166,6 +177,7 @@ class Fade {
    * @see FADE_PRESETS
    */
   set type(type) {
+    if (History.on) History.record(this, 'type');
     if (FADE_PRESETS_INDICES[type] && type !== 0) {
       this.controlPoints = FADE_PRESETS_INDICES[type];
       this._type = type;
@@ -184,12 +196,44 @@ class Fade {
    * @type {Array<Object>}
    */
   set controlPoints(controlPoints) {
+    if (History.on) History.record(this, 'controlPoints');
     this._type = 0; // FADE_PRESETS.DEFAULT;
     this._controlPoints = cloneControlPoints(controlPoints || FADE_PRESETS.CUSTOM);
   }
 
   get controlPoints() {
     return this._controlPoints;
+  }
+
+  /**
+   * Moves one control point (the curve becomes Custom). The curve widget's fields and handles
+   * write through it, so the change is an undo step (points are never edited in place)
+   *
+   * @public
+   * @param {Number} index 0 or 1
+   * @param {Object} point `{ x?, y? }`
+   */
+  setPoint(index, point) {
+    // The type first, as the type setter records it before the curve: Undo writes the curve,
+    // then the type (which, for a preset, sets the curve again)
+    if (History.on) History.record(this, 'type');
+    if (History.on) History.record(this, 'controlPoints');
+    Object.assign(this._controlPoints[index], point);
+    this._type = 0;
+  }
+
+  /**
+   * Fade time in bars (0: none)
+   *
+   * @type {Number}
+   */
+  set duration(duration) {
+    if (History.on) History.record(this, 'duration');
+    this._duration = duration;
+  }
+
+  get duration() {
+    return this._duration;
   }
 
   /**

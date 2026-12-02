@@ -1,4 +1,6 @@
 import CueItem from './cue.item.model';
+import History from './history';
+import { reactive } from '../utils/reactivity';
 
 /**
  * @class CueItemPool
@@ -109,9 +111,24 @@ class CueItemPool {
   addRaw(cueItemData) {
     const cueItem = new CueItem(Object.assign(cueItemData, { cue: this.cue }));
     cueItem.id = cueItemData.id !== undefined ? cueItemData.id : this.genCueItemId();
+    History.change(
+      () => reactive(this).delete(cueItem),
+      () => reactive(this).insert(cueItem),
+      () => this.insert(cueItem),
+      'Add Chase Item',
+    );
+    return cueItem;
+  }
+
+  /**
+   * Puts an item in the lane, in tick order (an add, Undo of a delete)
+   *
+   * @public
+   * @param {Object} cueItem
+   */
+  insert(cueItem) {
     this._items.push(cueItem);
     this._items.sort((a, b) => a.tick - b.tick);
-    return cueItem;
   }
 
   /**
@@ -123,7 +140,12 @@ class CueItemPool {
   delete(cueItem) {
     const cueItemIndex = this.items.findIndex((item) => item.id === cueItem.id);
     if (cueItemIndex > -1) {
-      this.items.splice(cueItemIndex, 1);
+      History.change(
+        () => reactive(this).insert(cueItem),
+        () => reactive(this).delete(cueItem),
+        () => this.items.splice(cueItemIndex, 1),
+        'Delete Chase Item',
+      );
     } else {
       throw new Error('Could not find cueItem in cueItem pool');
     }

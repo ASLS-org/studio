@@ -9,6 +9,7 @@ import {
   readColor, writeColor, readPanTilt, writePanTilt, isAxisChannel, hasMixing,
 } from './cell.access';
 import EventBus from '../../plugins/eventbus';
+import History from './history';
 
 /**
  * Highest DMX channel value
@@ -61,6 +62,15 @@ const DEFAULT_FIXTURE_DATA = {
  */
 class Fixture {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Fixture';
+  }
+
+  /**
    * @param {Object} data Fixture initialisation data
    * @param {Object} data.profile Fixture profile (see models/fixtures/fixture.profile.js)
    * @param {Object} data.id Fixture's unique identifier
@@ -78,6 +88,7 @@ class Fixture {
    */
   constructor(data = DEFAULT_FIXTURE_DATA) {
     if (!data.isStub) {
+      History.created(this);
       this.profile = data.profile;
       this.source = data.profile.source || PROFILE_SOURCES.OFL;
       this.id = parseInt(data.id, 10);
@@ -134,11 +145,27 @@ class Fixture {
    ******************************************** */
 
   set model(model) {
+    if (History.on) History.record(this, 'model');
     this._model = model?.replace('.json', '');
   }
 
   get model() {
     return this._model;
+  }
+
+  /**
+   * The fixture's name
+   *
+   * @type {String}
+   */
+  set name(name) {
+    if (History.on) History.record(this, 'name');
+    // Not `_name`: parseFromProfile keeps the fixture type's name there
+    this._fixtureName = name;
+  }
+
+  get name() {
+    return this._fixtureName;
   }
 
   get listable() {
@@ -194,6 +221,7 @@ class Fixture {
    * @param {Number} [value] DMX 0-255, its current output by default
    */
   park(channel, value = channel.output) {
+    if (History.on) History.record(this, 'parked');
     // Written through this fixture's own list, so a change made from the UI reaches the views
     const own = this.channels[this.channels.indexOf(channel)];
     if (!own) return;
@@ -215,6 +243,7 @@ class Fixture {
    * @param {Channel} channel
    */
   unpark(channel) {
+    if (History.on) History.record(this, 'parked');
     const own = this.channels[this.channels.indexOf(channel)];
     if (!own) return;
     own.parked = null;
@@ -255,6 +284,27 @@ class Fixture {
    * @readonly
    * @type {Object}
    */
+  /**
+   * The parked channels as saved: channel index → DMX value (16-bit ones as one fractional value).
+   * Setting it replaces every park (Undo puts a fixture's parks back this way)
+   *
+   * @type {Object}
+   */
+  set parked(parked) {
+    if (History.on) History.record(this, 'parked');
+    this.channels.forEach((channel) => {
+      if (!channel.isFine && channel.parked !== null) this.unpark(channel);
+    });
+    Object.entries(parked || {}).forEach(([index, value]) => {
+      const channel = this.channels[Number(index)];
+      if (channel) this.park(channel, value);
+    });
+  }
+
+  get parked() {
+    return this.parkedData.parked || {};
+  }
+
   get parkedData() {
     if (this.isPlaceholder) return this._savedParked ? { parked: this._savedParked } : {};
     const parked = {};
@@ -324,6 +374,8 @@ class Fixture {
    * @param {Object} rotation `{ x, y, z }`
    */
   setPose(position, rotation) {
+    if (History.on) History.record(this, 'position');
+    if (History.on) History.record(this, 'rotation');
     this._position = { x: position.x, y: position.y, z: position.z };
     this._rotation = {
       x: Fixture.degToRad(rotation.x),
@@ -339,6 +391,7 @@ class Fixture {
    * @type {Number}
    */
   set posX(xVal) {
+    if (History.on) History.record(this, 'position');
     if (!Number.isNaN(xVal)) {
       this._position.x = xVal;
       this.emitPose(true);
@@ -357,6 +410,7 @@ class Fixture {
    * @type {Number}
    */
   set posY(yVal) {
+    if (History.on) History.record(this, 'position');
     if (!Number.isNaN(yVal)) {
       this._position.y = yVal;
       this.emitPose(true);
@@ -375,6 +429,7 @@ class Fixture {
    * @type {Number}
    */
   set posZ(zVal) {
+    if (History.on) History.record(this, 'position');
     if (!Number.isNaN(zVal)) {
       this._position.z = zVal;
       this.emitPose(true);
@@ -393,6 +448,7 @@ class Fixture {
    * @type {Object}
    */
   set position(positionData) {
+    if (History.on) History.record(this, 'position');
     this._position = {
       x: positionData.x,
       y: positionData.y,
@@ -415,6 +471,7 @@ class Fixture {
    * @type {Number}
    */
   set rotX(xVal) {
+    if (History.on) History.record(this, 'rotation');
     this._rotation.x = Fixture.degToRad(xVal);
     this.emitPose(true);
   }
@@ -429,6 +486,7 @@ class Fixture {
    * @type {Number}
    */
   set rotY(yVal) {
+    if (History.on) History.record(this, 'rotation');
     this._rotation.y = Fixture.degToRad(yVal);
     this.emitPose(true);
   }
@@ -443,6 +501,7 @@ class Fixture {
    * @type {Number}
    */
   set rotZ(zVal) {
+    if (History.on) History.record(this, 'rotation');
     this._rotation.z = Fixture.degToRad(zVal);
     this.emitPose(true);
   }
@@ -457,6 +516,7 @@ class Fixture {
    * @type {Object}
    */
   set rotation(rotationData) {
+    if (History.on) History.record(this, 'rotation');
     this._rotation = {
       x: Fixture.degToRad(rotationData.x),
       y: Fixture.degToRad(rotationData.y),
@@ -475,6 +535,8 @@ class Fixture {
 
   set rotationRad(rotationData) {
     if (rotationData) {
+      if (History.on) History.record(this, 'rotation');
+
       this._rotation = {
         x: rotationData.x,
         y: rotationData.y,
@@ -895,6 +957,7 @@ class Fixture {
    * @type {Boolean}
    */
   set invertPan(invert) {
+    if (History.on) History.record(this, 'invertPan');
     this._invertPan = !!invert;
     this.setupOutput();
   }
@@ -909,6 +972,7 @@ class Fixture {
    * @type {Boolean}
    */
   set invertTilt(invert) {
+    if (History.on) History.record(this, 'invertTilt');
     this._invertTilt = !!invert;
     this.setupOutput();
   }
@@ -923,6 +987,7 @@ class Fixture {
    * @type {Boolean}
    */
   set swapPanTilt(swap) {
+    if (History.on) History.record(this, 'swapPanTilt');
     this._swapPanTilt = !!swap;
     this.setupOutput();
   }

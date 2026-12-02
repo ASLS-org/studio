@@ -1,4 +1,6 @@
 import Fixture from './fixture.model';
+import History from './history';
+import { reactive } from '../utils/reactivity';
 
 /**
  * @class FixturePool
@@ -71,7 +73,7 @@ class FixturePool {
    * @param {Object} fixture fixture instance
    */
   addExisting(fixture) {
-    this.fixtures.push(fixture);
+    this.add(fixture);
   }
 
   /**
@@ -86,12 +88,44 @@ class FixturePool {
     const fixture = new Fixture(fixtureData);
     // A saved fixture keeps its id: universes, groups and scenes refer to it
     fixture.id = fixtureData.id != null ? Number(fixtureData.id) : this.genFixtureId();
-    this.fixtures.push(fixture);
+    this.add(fixture);
     return fixture;
   }
 
+  /**
+   * Appends a fixture, as an undoable change
+   *
+   * @private
+   * @param {Object} fixture
+   */
+  add(fixture) {
+    const index = this.fixtures.length;
+    History.change(
+      () => reactive(this).delete(fixture),
+      () => reactive(this).insert(fixture, index),
+      () => this.fixtures.push(fixture),
+      'Add Fixture',
+    );
+  }
+
+  /**
+   * Puts a fixture back at an index (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {Object} fixture
+   * @param {Number} index
+   */
+  insert(fixture, index) {
+    this.fixtures.splice(Math.min(index, this.fixtures.length), 0, fixture);
+  }
+
   moveItem(originalIndex, finalIndex) {
-    this.fixtures.splice(finalIndex, 0, this.fixtures.splice(originalIndex, 1)[0]);
+    History.change(
+      () => reactive(this).moveItem(finalIndex, originalIndex),
+      () => reactive(this).moveItem(originalIndex, finalIndex),
+      () => this.fixtures.splice(finalIndex, 0, this.fixtures.splice(originalIndex, 1)[0]),
+      'Reorder Fixtures',
+    );
   }
 
   /**
@@ -103,8 +137,14 @@ class FixturePool {
   delete(fixture, destroy = false) {
     const index = this.fixtures.findIndex((item) => item.id === fixture.id);
     if (index > -1) {
-      this.fixtures.splice(index, 1);
-      if (destroy) {
+      History.change(
+        () => reactive(this).insert(fixture, index),
+        () => reactive(this).delete(fixture),
+        () => this.fixtures.splice(index, 1),
+        'Remove Fixture',
+      );
+      // Freed only while a show loads: otherwise Undo may put it back
+      if (destroy && History.loading) {
         Fixture.deleteInstance(fixture);
       }
     } else {

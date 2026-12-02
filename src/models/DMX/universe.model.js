@@ -2,6 +2,8 @@ import ukColors from '@/views/components/uikit/colors/uikit.colors';
 import FixturePool from './fixture.pool.model';
 import EventBus from '../../plugins/eventbus';
 import { scaledLevel } from './master.model';
+import History from './history';
+import { reactive } from '../utils/reactivity';
 
 /**
  * DMX512 universe length
@@ -46,6 +48,15 @@ const DEFAULT_UNIVERSE_DATA = {
  */
 class Universe {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Universe';
+  }
+
+  /**
    * Creates an instance of Universe.
    *
    * @param {*} [data={}]
@@ -55,6 +66,7 @@ class Universe {
    * @memberof Universe
    */
   constructor(data = {}) {
+    History.created(this);
     this.id = data.id;
     this.name = data.name;
     this.color = data.color;
@@ -70,6 +82,7 @@ class Universe {
    * @memberof Universe
    */
   set color(color) {
+    if (History.on) History.record(this, 'color');
     this._color = color;
   }
 
@@ -84,6 +97,7 @@ class Universe {
    * @memberof Universe
    */
   set name(name) {
+    if (History.on) History.record(this, 'name');
     this._name = name;
   }
 
@@ -223,12 +237,22 @@ class Universe {
    */
   patchFixture(fixture, allowOverlap = false) {
     if (allowOverlap || this.checkPatchCapability(fixture.chStart, fixture.chCount)) {
-      fixture.universe = this.id;
-      this._patch[fixture.chStart] = fixture;
-      this.fixturePool.addExisting(fixture);
-      for (let i = fixture.chStart; i < fixture.chStop; i++) {
-        this._addressMap[i] = fixture.chStart;
-      }
+      const before = this.patchState;
+      let after = null;
+      History.change(
+        () => reactive(this).restorePatch(before),
+        () => reactive(this).restorePatch(after),
+        () => {
+          fixture.universe = this.id;
+          this._patch[fixture.chStart] = fixture;
+          this.fixturePool.addExisting(fixture);
+          for (let i = fixture.chStart; i < fixture.chStop; i++) {
+            this._addressMap[i] = fixture.chStart;
+          }
+          after = this.patchState;
+        },
+        'Patch Fixture',
+      );
       EventBus.emit('patch_changed');
     } else {
       throw new Error('Cannot patch fixture on this interval');
@@ -242,13 +266,56 @@ class Universe {
    * @param {Object} fixture Fixture instance
    */
   unpatchFixture(fixture) {
-    this.fixturePool.delete(fixture);
-    delete this._patch[fixture.chStart];
-    this._addressMap = this._addressMap.map((address) => (
-      address === fixture.chStart
-        ? undefined
-        : address
-    ));
+    const before = this.patchState;
+    let after = null;
+    History.change(
+      () => reactive(this).restorePatch(before),
+      () => reactive(this).restorePatch(after),
+      () => {
+        this.fixturePool.delete(fixture);
+        delete this._patch[fixture.chStart];
+        this._addressMap = this._addressMap.map((address) => (
+          address === fixture.chStart
+            ? undefined
+            : address
+        ));
+        after = this.patchState;
+      },
+      'Unpatch Fixture',
+    );
+    EventBus.emit('patch_changed');
+  }
+
+  /**
+   * What the universe holds, for Undo: its fixtures in order and their addresses
+   *
+   * @readonly
+   * @type {{fixtures: Array<Object>, starts: Array<Number>}}
+   */
+  get patchState() {
+    const fixtures = [...this.fixturePool.fixtures];
+    return { fixtures, starts: fixtures.map((fixture) => fixture.chStart) };
+  }
+
+  /**
+   * Puts the universe's patch back as patchState described it (Undo, Redo)
+   *
+   * @public
+   * @param {Object} state see patchState
+   */
+  restorePatch(state) {
+    const list = this.fixturePool.fixtures;
+    list.splice(0, list.length, ...state.fixtures);
+    this._patch = {};
+    this._addressMap = new Array(DMX_UNIVERSE_LENGTH).fill(undefined);
+    state.fixtures.forEach((fixture, index) => {
+      fixture.chStart = state.starts[index];
+      fixture.universe = this.id;
+      this._patch[fixture.chStart] = fixture;
+      for (let i = fixture.chStart; i < fixture.chStop; i++) {
+        this._addressMap[i] = fixture.chStart;
+      }
+    });
     EventBus.emit('patch_changed');
   }
 
@@ -270,13 +337,22 @@ class Universe {
     if (overlaps || chStop > DMX_UNIVERSE_LENGTH) {
       throw new Error(`Mode "${fixture.modeNames[modeIndex]}" needs ${chCount} channels and would overlap another fixture or exceed the universe`);
     }
-    for (let i = fixture.chStart; i < fixture.chStop; i++) {
-      this._addressMap[i] = undefined;
-    }
-    fixture.modeIndex = modeIndex;
-    for (let i = fixture.chStart; i < fixture.chStop; i++) {
-      this._addressMap[i] = fixture.chStart;
-    }
+    // Undone through this method again: the address range follows the mode
+    const previous = fixture.modeIndex;
+    History.change(
+      () => reactive(this).changeFixtureMode(fixture, previous),
+      () => reactive(this).changeFixtureMode(fixture, modeIndex),
+      () => {
+        for (let i = fixture.chStart; i < fixture.chStop; i++) {
+          this._addressMap[i] = undefined;
+        }
+        fixture.modeIndex = modeIndex;
+        for (let i = fixture.chStart; i < fixture.chStop; i++) {
+          this._addressMap[i] = fixture.chStart;
+        }
+      },
+      'Change Mode',
+    );
     EventBus.emit('patch_changed');
   }
 

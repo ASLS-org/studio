@@ -1,6 +1,7 @@
 import Effect from './effect.model';
 import Scene from './scene.model';
-import { toRaw } from '../utils/reactivity';
+import { reactive, toRaw } from '../utils/reactivity';
+import History from './history';
 
 /**
  * Cue types enumeration
@@ -63,7 +64,34 @@ class CuePool {
   addExisting(cue) {
     toRaw(cue).stage = this.stage;
     toRaw(cue).output = this.output;
-    this.cues.push(cue);
+    this.add(cue);
+  }
+
+  /**
+   * Appends a cue, as an undoable change
+   *
+   * @private
+   * @param {Object} cue
+   */
+  add(cue) {
+    const index = this.cues.length;
+    History.change(
+      () => reactive(this).delete(cue),
+      () => reactive(this).insert(cue, index),
+      () => this.cues.push(cue),
+      'Add Cue',
+    );
+  }
+
+  /**
+   * Puts a cue (it comes back stopped) back at an index (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {Object} cue
+   * @param {Number} index
+   */
+  insert(cue, index) {
+    this.cues.splice(Math.min(index, this.cues.length), 0, cue);
   }
 
   /**
@@ -103,7 +131,7 @@ class CuePool {
    */
   addRaw(cueData) {
     const cue = this.build(cueData);
-    this.cues.push(cue);
+    this.add(cue);
     return cue;
   }
 
@@ -119,7 +147,12 @@ class CuePool {
       // Stopped at once (no fade-out), its claims released: playing, and from a chase item
       cue.stopNow();
       cue.releaseItem();
-      this.cues.splice(cueIndex, 1);
+      History.change(
+        () => reactive(this).insert(cue, cueIndex),
+        () => reactive(this).delete(cue),
+        () => this.cues.splice(cueIndex, 1),
+        'Delete Cue',
+      );
     } else {
       throw new Error('Could not find cue in cue pool');
     }

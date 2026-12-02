@@ -82,6 +82,7 @@
 import modal from '@/views/mixins/modal.mixin';
 import LiveMixin from '@/views/mixins/live.mixin';
 import Programmer from '@/models/DMX/programmer';
+import History from '@/models/DMX/history';
 import { channelSource } from '@/views/utils/channel.source';
 import { angleRange } from '@/views/utils/effect.scope';
 import FixturePoolWidget from '../_widgets/modifier.widget.fixture.pool.vue';
@@ -409,9 +410,12 @@ export default {
      * @param {Array} selectedFixtures Array of universe fixture objetcs to be deleted.
      */
     deleteFixtures(selectedFixtures) {
-      // The view falls back to the universe's first remaining fixture
-      selectedFixtures.forEach((fixture) => {
-        this.$show.deleteFixture(fixture);
+      // The view falls back to the universe's first remaining fixture. One undo step in all
+      const count = selectedFixtures.length;
+      History.step(count > 1 ? `Delete ${count} Fixtures` : 'Delete Fixture', () => {
+        selectedFixtures.forEach((fixture) => {
+          this.$show.deleteFixture(fixture);
+        });
       });
     },
   },
