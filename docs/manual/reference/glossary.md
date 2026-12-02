@@ -47,6 +47,7 @@ The terms this manual uses, in alphabetical order.
 | **sACN** | Another protocol for DMX over a network (E1.31). Not sent by the bundled gateway yet. [Outputs](/rig/outputs#what-s-verified) |
 | **Scene** | A cue that brings channels to set values, with a fade. [Scenes](/programming/scenes) |
 | **Showfile** | A show saved as a file (`.json`): everything you programmed, for the web and desktop versions. [Showfiles](/rig/showfiles) |
+| **Undo step** | One change **Edit → Undo** takes back: a gesture, such as a drag, a field, a delete or a popup's **OK**. [Undo and Redo](/getting-started/interface#undo-and-redo) |
 | **Universe** | A block of 512 DMX channels, sent through one output. [Show structure](/concepts/#universe) |
 | **Version** | A copy of the show Studio keeps on this computer each time you save, also when you discard unsaved changes or restore another version: the last ten per show, in **File → Versions…**. [Versions](/rig/showfiles#versions) |
 | **Visualizer** | Studio's 3D view of your rig, driven by the same values as your lights. [Visualizer](/interface/visualizer/) |

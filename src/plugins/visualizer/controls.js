@@ -195,8 +195,9 @@ class Controls {
   }
 
   /**
-   * Whether a key is a gizmo shortcut: T (move), R (rotate), H or Escape (helpers off), Ctrl+Z
-   * (apply). The app's key path ($keyboard) calls it, so fields and popups keep their keys.
+   * Whether a key is a gizmo shortcut: T (move), R (rotate), H or Escape (helpers off). A move
+   * applies when the drag ends, so Ctrl+Z stays Undo. The app's key path ($keyboard) calls it,
+   * so fields and popups keep their keys.
    *
    * @public
    * @param {KeyboardEvent} e keydown event
@@ -204,10 +205,8 @@ class Controls {
    */
   handlesKey(e) {
     // Not before init (no gizmo yet)
-    if (!this.handle || e.repeat || e.altKey || e.metaKey) return false;
-    const key = e.key.toLowerCase();
-    if (key === 'z') return e.ctrlKey;
-    return !e.ctrlKey && !e.shiftKey && ['escape', 't', 'r', 'h'].includes(key);
+    if (!this.handle || e.repeat || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return false;
+    return ['escape', 't', 'r', 'h'].includes(e.key.toLowerCase());
   }
 
   /**
@@ -233,8 +232,6 @@ class Controls {
       this.mode = CONTROL_MODES.NORMAL;
       this.handle.setMode('rotate');
       this.showHelpers();
-    } else if (e.key.toLowerCase() === 'z' && e.ctrlKey) {
-      this.applyTransformation();
     } else if (e.key.toLowerCase() === 'h') {
       this.mode = CONTROL_MODES.DISCRETE;
       this.showHelpers();

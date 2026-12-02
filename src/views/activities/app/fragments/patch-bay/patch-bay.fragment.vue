@@ -32,6 +32,7 @@
 
 <script>
 import modal from '@/views/mixins/modal.mixin';
+import History from '@/models/DMX/history';
 import MediaPopup from './_popups/popup.media.vue';
 
 export default {
@@ -94,10 +95,12 @@ export default {
      * @param {Array<Object>} items listable data of the selected rows
      */
     deleteFixtures(items) {
-      items
-        .filter((item) => item && item.unfold === undefined && item.universe !== undefined
-          && this.$show.fixturePool.checkIfExists(item.id))
-        .forEach((fixture) => this.$show.deleteFixture(fixture));
+      const fixtures = items.filter((item) => item && item.unfold === undefined
+        && item.universe !== undefined && this.$show.fixturePool.checkIfExists(item.id));
+      // One undo step for the whole selection
+      History.step(fixtures.length > 1 ? `Delete ${fixtures.length} Fixtures` : 'Delete Fixture', () => {
+        fixtures.forEach((fixture) => this.$show.deleteFixture(fixture));
+      });
       this.$show.refreshSaveState();
     },
   },

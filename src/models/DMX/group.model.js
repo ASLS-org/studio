@@ -6,6 +6,7 @@ import Modifier from './modifier.model';
 import FixturePool from './fixture.pool.model';
 import { markRaw } from '../utils/reactivity';
 import { FAMILY_COUNT, FAMILY_KEYS } from './families';
+import History from './history';
 
 /**
  * List of available modifier types
@@ -25,6 +26,15 @@ const MODIFIER_TYPES = [
  */
 class Group {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Group';
+  }
+
+  /**
    * Creates an instance of Group.
    * @param {Object} [data={}] group configuration object
    * @param {Number} data.id the group's unique ID
@@ -33,6 +43,7 @@ class Group {
    */
   constructor(data = {}) {
     if (!data.isStub) {
+      History.created(this);
       this.id = data.id;
       this.name = data.name;
       this._fixtures = [];
@@ -60,6 +71,7 @@ class Group {
    * @type {String}
    */
   set color(color) {
+    if (History.on) History.record(this, 'color');
     this._color = color;
     this.chasePool.chases.forEach((chase) => {
       chase.color = this.color;
@@ -80,7 +92,24 @@ class Group {
    * @type {String}
    */
   set name(name) {
+    if (History.on) History.record(this, 'name');
     this._name = name;
+  }
+
+  /**
+   * Stops what the group plays (it is being deleted): its cues at once, claims released, and its
+   * chases. Its content stays, so Undo can put the group back
+   *
+   * @public
+   */
+  stopPlayback() {
+    this.chasePool.chases.forEach((chase) => {
+      if (chase.animationId != null) chase.cue(false);
+    });
+    this.cuePool.cues.forEach((cue) => {
+      cue.stopNow();
+      cue.releaseItem();
+    });
   }
 
   /**
@@ -299,19 +328,6 @@ class Group {
     this.chasePool.chases.forEach((chase) => {
       if (except.id !== chase.id) chase.cue(false);
     });
-  }
-
-  /**
-   * Manually remove group instance reference from memory
-   *
-   * @private
-   * @param {Object} instance handle to group instance to be freed
-   */
-  static deleteInstance(instance) {
-    Object.keys(instance).forEach((prop) => {
-      delete instance[prop];
-    });
-    instance = null;
   }
 }
 

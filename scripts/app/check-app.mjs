@@ -10,7 +10,8 @@
  *   --url    use a running dev server instead of starting one
  *   --only   run only these scenarios (repeatable): panels, playing, textscroll, select, resize,
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
- *            shared, highlight, deletes, keys, popups, programmer, masters, outputs, recovery
+ *            shared, highlight, deletes, keys, popups, programmer, masters, outputs, recovery,
+ *            undo
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -30,6 +31,11 @@ const MAX_BLOCK_MS = 50;
 const BOOT_MS = 30000;
 /** Pause after a click or key, for Vue and the visualizer to settle (ms) */
 const SETTLE_MS = 250;
+/**
+ * The key shortcuts written Ctrl take on this system: ⌘ on a Mac (views/utils/platform.js reads
+ * the same platform from the browser), Ctrl elsewhere
+ */
+const MOD_KEY = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -3955,9 +3961,9 @@ const SCENARIOS = {
       await open();
       const marker = `check-${label}-${Date.now()}`;
       await page.evaluate((m) => { window.__check.show.name = m; }, marker);
-      await press(page, 's', ['Control']);
+      await press(page, 's', [MOD_KEY]);
       const saved = await page.evaluate(() => localStorage.getItem('ASLS_STUDIO_SHOWFILE') || '');
-      check(`Ctrl+S saves from the ${label} panel`, saved.includes(marker));
+      check(`Ctrl+S (⌘S on a Mac) saves from the ${label} panel`, saved.includes(marker));
     }
   },
 
@@ -4418,7 +4424,7 @@ const SCENARIOS = {
         && /red/.test(parkedCol.dimmer.color) && parkedCol.dimmer.locked,
       { menu, parked, parkedCol },
     );
-    await press(page, 'KeyC', ['Control', 'Shift']);
+    await press(page, 'KeyC', [MOD_KEY, 'Shift']);
     await page.evaluate(() => window.__programmerCue.cue(false));
     await wait(1500);
     const kept = await dimmers();
@@ -4577,7 +4583,7 @@ const SCENARIOS = {
     }));
     await press(page, 'Escape');
     await popupsAfterClosing(page, 0);
-    await press(page, 's', ['Control']);
+    await press(page, 's', [MOD_KEY]);
     await page.reload({ waitUntil: 'networkidle2' });
     await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready, { timeout: BOOT_MS });
     await wait(1500);
@@ -4712,9 +4718,9 @@ SCENARIOS.recovery = async (page) => {
 
   // Ctrl+S keeps a version
   await page.mouse.click(800, 500);
-  await press(page, 's', ['Control']);
+  await press(page, 's', [MOD_KEY]);
   await wait(500);
-  check('Ctrl+S keeps a "saved" version', same((await kept(page, name)).versions, ['saved']), await kept(page, name));
+  check('Ctrl+S (⌘S on a Mac) keeps a "saved" version', same((await kept(page, name)).versions, ['saved']), await kept(page, name));
 
   // An edit, not saved: kept as the recovery copy, offered at the next start, again until chosen
   await editUnsaved(page, 'Recovered');
@@ -4785,12 +4791,180 @@ SCENARIOS.recovery = async (page) => {
   // Ten versions per show at most
   await page.mouse.click(800, 500);
   for (let i = 0; i < 11; i += 1) {
-    await press(page, 's', ['Control']);
+    await press(page, 's', [MOD_KEY]);
     await wait(150);
   }
   await wait(500);
   const capped = await kept(page, name);
   check('ten versions are kept per show, newest first', capped.versions.length === 10 && capped.versions[0] === 'saved', capped);
+};
+
+/**
+ * Loads one of Studio's own modules in the page (the dev server serves each source file), for
+ * checks that need its state: the undo history, the platform
+ * @param {import('puppeteer-core').Page} page page
+ * @param {String} file path under src/, e.g. 'models/DMX/history.js'
+ * @param {String} global window property it is put on
+ */
+const loadModule = (page, file, global) => page.evaluate(async (f, g) => {
+  const url = performance.getEntriesByType('resource').map((e) => e.name)
+    .find((n) => n.split('?')[0].endsWith(`/src/${f}`));
+  window[g] = await import(url);
+}, file, global);
+
+/**
+ * Undo and Redo: every kind of edit put back exactly (compared on the saved show), in place
+ * (a playing chase keeps playing), one step per drag, typing keeps its own undo, the platform's
+ * keys, the Edit menu, the history emptied when a show opens, the * back at the last save
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.undo = async (page) => {
+  await loadModule(page, 'models/DMX/history.js', '__history');
+  await loadModule(page, 'views/utils/platform.js', '__platform');
+  const mac = await page.evaluate(() => window.__platform.platform.mac);
+  const MOD = mac ? 'Meta' : 'Control';
+  const editMenu = () => page.evaluate(() => {
+    const menu = [...document.querySelectorAll('.menus .menu')].find((m) => m.querySelector('h3')?.textContent.trim() === 'Edit');
+    return [...menu.querySelectorAll('.menu_list .uikit_list_item')].map((row) => ({
+      text: row.textContent.replace(/\s+/g, ' ').trim(),
+      grey: row.classList.contains('disabled') || !!row.querySelector('.disabled, [disabled]'),
+    }));
+  });
+  const fresh = await editMenu();
+  check('a show just opened: Undo and Redo are greyed out', fresh.length === 2 && fresh.every((r) => r.grey), fresh);
+
+  // Every kind of edit: undo gives the saved show back exactly, redo the edited one
+  const KINDS = [
+    ['rename a group', 'show.groupPool.groups[0].name = "Front";'],
+    ['move a fixture', 'const f = show.fixturePool.fixtures[0]; f.setPose({ x: 2, y: 3, z: 4 }, { x: 90, y: 0, z: 10 });'],
+    ['a fader drag in a scene', 'const fv = show.groupPool.groups.flatMap((g) => g.cuePool.cues).find((c) => c.fixtureValues && c.fixtureValues.length).fixtureValues[0]; for (let v = 0; v < 255; v += 15) fv.writeEntry(0, v);'],
+    ['a fade curve', 'const f = show.groupPool.groups[0].cuePool.cues[0].fadeIn; for (let i = 0; i < 10; i++) f.setPoint(1, { x: 0.3 + i / 50, y: 0.8 }); f.type = 2;'],
+    ['an effect wave', 'const w = show.groupPool.groups.flatMap((g) => g.cuePool.cues).find((c) => c.channels && c.channels.length).channels[0]; w.frequency = 3; w.phase = 45; w.mirror = !w.mirror;'],
+    ['Park', 'const f = show.fixturePool.fixtures[0]; f.park(f.channels[0], 200);'],
+    ['a chase item move', 'const lane = show.groupPool.groups.flatMap((g) => g.chasePool.chases).flatMap((c) => c.cues).find((l) => l.items.length); lane.items[0].tick += 4;'],
+    ['patch a fixture', 'const src = show.fixturePool.fixtures[0]; const u = show.universePool.universes[0]; const f = show.fixturePool.addRaw({ profile: src.profile, manufacturer: src.manufacturer, model: src.model, name: "New", category: src.category, mode: src.modeName, universe: u.id, chStart: u.findChStartAutoPatch(src.chCount, 1) }); u.patchFixture(f);'],
+    ['delete a patched fixture (groups and scenes)', 'const f = show.fixturePool.fixtures.find((x) => show.groupPool.groups.some((g) => g.fixturePool.checkIfExists(x.id))); show.deleteFixture(f);'],
+    ['delete a cue a chase plays', 'const g = show.groupPool.groups.find((x) => x.chasePool.chases.some((c) => c.cues.some((l) => l.items.length))); g.deleteCue(g.chasePool.chases.flatMap((c) => c.cues).find((l) => l.items.length).cue);'],
+    ['delete a group', 'show.groupPool.delete(show.groupPool.groups[0]);'],
+    ['repatch', 'const u = show.universePool.universes.find((x) => x.fixturePool.fixtures.length > 1); const f = u.fixturePool.fixtures[0]; show.universePool.repatch([{ fixture: f, universe: u.id, chStart: u.findChStartAutoPatch(f.chCount, 1) }]);'],
+    ['add a route', 'const p = show.outputPool; const g = p.addRaw({ name: "G" }); p.addRoute({ universe: show.universePool.universes[0].id, output: g.id });'],
+  ];
+  for (const [label, body] of KINDS) {
+    const r = await page.evaluate((b) => {
+      const { show } = window.__check;
+      const H = window.__history.default;
+      H.commit();
+      const before = show.genShowFile();
+      // The edit comes as text (functions can't cross into the page)
+      // eslint-disable-next-line no-new-func
+      new Function('show', b)(show);
+      const recorded = H.commit();
+      const after = show.genShowFile();
+      H.undo();
+      const undone = show.genShowFile() === before;
+      H.redo();
+      const redone = show.genShowFile() === after;
+      H.undo();
+      return {
+        recorded, changed: before !== after, undone, redone, back: show.genShowFile() === before,
+      };
+    }, body);
+    check(`undo and redo: ${label}`, r.recorded && r.changed && r.undone && r.redone && r.back, r);
+  }
+
+  // A drag is one step, named after what it changed, undone by the platform's key
+  await page.mouse.click(800, 500);
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    window.__history.default.commit();
+    const f = show.fixturePool.fixtures[1];
+    window.__undoFixture = { id: f.id, from: f.position.x };
+    for (let i = 1; i <= 30; i++) f.posX = window.__undoFixture.from + i / 10;
+    window.__history.default.commit();
+  });
+  const named = await editMenu();
+  check('the Edit menu names the step: "Undo Move Fixture"', /^Undo Move Fixture/.test(named[0]?.text) && !named[0].grey, named);
+  await press(page, 'z', [MOD]);
+  const afterDrag = await page.evaluate(() => {
+    const f = window.__check.show.fixturePool.getFromId(window.__undoFixture.id);
+    return { x: f.position.x, from: window.__undoFixture.from };
+  });
+  check(`a 30-move drag is one step: one ${mac ? '⌘Z' : 'Ctrl+Z'} puts it back`, afterDrag.x === afterDrag.from, afterDrag);
+  await press(page, 'z', [MOD, 'Shift']);
+  const dragged = () => page.evaluate(() => window.__check.show.fixturePool
+    .getFromId(window.__undoFixture.id).position.x);
+  const redoneDrag = await dragged();
+  check(`${mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'} redoes it`, Math.abs(redoneDrag - (afterDrag.from + 3)) < 1e-9, redoneDrag);
+
+  // The other platform's key does nothing
+  const OTHER = mac ? 'Control' : 'Meta';
+  await press(page, 'z', [OTHER]);
+  const untouched = await dragged();
+  check(`${mac ? 'Ctrl+Z' : 'Meta+Z'} does nothing on this platform`, untouched === redoneDrag, untouched);
+
+  // Undo in place: a chase keeps playing, without blocking the app
+  const live = await page.evaluate(() => {
+    const { show } = window.__check;
+    const H = window.__history.default;
+    const chase = show.groupPool.groups.flatMap((g) => g.chasePool.chases)
+      .find((c) => c.cues.some((l) => l.items.length));
+    show.state = 1;
+    chase.cue(true);
+    H.commit();
+    // An edit elsewhere while it plays
+    show.fixturePool.fixtures[2].posX = 5;
+    H.commit();
+    window.__liveChase = chase;
+    return null;
+  });
+  await wait(600);
+  const undoMs = await page.evaluate(() => {
+    const H = window.__history.default;
+    const t = performance.now();
+    H.undo();
+    return performance.now() - t;
+  });
+  await wait(600);
+  const playing = await page.evaluate(() => window.__liveChase.animationId != null);
+  check('undo while a chase plays: it keeps playing', playing && live === null, playing);
+  check('the undo took under 50 ms', undoMs < MAX_BLOCK_MS, `${undoMs.toFixed(1)} ms`);
+  await page.evaluate(() => { window.__liveChase.cue(false); window.__check.show.state = 0; });
+
+  // Typing keeps its own undo: the show is untouched
+  await openGroup(page, await page.evaluate(() => window.__check.show.groupPool.groups[0].name));
+  const field = await page.evaluateHandle(() => [...document.querySelectorAll('.group_modifier input')].find((i) => i.offsetParent && i.type !== 'number'));
+  const showAndUndo = () => page.evaluate(() => ({
+    data: window.__check.show.genShowFile(), undo: window.__history.default.state.undo,
+  }));
+  const typing = await showAndUndo();
+  await field.click();
+  await page.keyboard.type('xyz');
+  await press(page, 'z', [MOD]);
+  const afterTyping = await showAndUndo();
+  check('in a text field the undo key leaves the show alone', afterTyping.data === typing.data && afterTyping.undo === typing.undo, afterTyping.undo);
+  await press(page, 'Escape');
+  await page.mouse.click(800, 500);
+
+  // Back to the last save: the * goes; opening a show empties the history
+  const saved = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const H = window.__history.default;
+    H.commit();
+    show.persistLocally();
+    show.groupPool.groups[0].name = 'Unsaved';
+    H.commit();
+    show.refreshSaveState();
+    const dirty = !show.isSaved;
+    H.undo();
+    return { dirty, savedAfterUndo: show.isSaved };
+  });
+  check('undoing back to the last save clears the *', saved.dirty && saved.savedAfterUndo, saved);
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  const reopened = await editMenu();
+  check('a show opened again: the history is empty', reopened.every((r) => r.grey), reopened);
 };
 
 /**

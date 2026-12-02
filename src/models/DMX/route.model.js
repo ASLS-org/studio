@@ -1,5 +1,6 @@
 import { WscPacket, WscFlags, WscTransport } from '@asls/wsc-sdk';
 import { markRaw } from '../utils/reactivity';
+import History from './history';
 
 const { Protocol, Iface } = WscTransport;
 
@@ -133,6 +134,15 @@ const clampInt = (value, min, max) => Math.min(max, Math.max(min, Math.round(Num
  */
 class DmxRoute {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Route';
+  }
+
+  /**
    * @param {Object} data route data (see `showData`)
    * @param {Function} [onChange] called after any change (the pool's refresh)
    */
@@ -176,6 +186,7 @@ class DmxRoute {
    * @type {Number}
    */
   set universeId(value) {
+    if (History.on) History.record(this, 'settings');
     this._universeId = Number(value);
     this._changed();
   }
@@ -190,6 +201,7 @@ class DmxRoute {
    * @type {Number}
    */
   set gatewayId(value) {
+    if (History.on) History.record(this, 'settings');
     this._gatewayId = Number(value);
     this._changed();
   }
@@ -204,6 +216,7 @@ class DmxRoute {
    * @type {Boolean}
    */
   set enabled(value) {
+    if (History.on) History.record(this, 'settings');
     this._enabled = !!value;
     this._changed();
   }
@@ -219,6 +232,7 @@ class DmxRoute {
    * @type {Number}
    */
   set protocol(value) {
+    if (History.on) History.record(this, 'settings');
     const next = Number(value);
     if (next === this._protocol || !STREAM_PROTOCOLS.includes(next)) return;
     const previous = this._protocol;
@@ -250,6 +264,7 @@ class DmxRoute {
    * @type {Number}
    */
   set iface(value) {
+    if (History.on) History.record(this, 'settings');
     const next = Number(value);
     if (next === this._iface || !protocolInterfaces(this._protocol).includes(next)) return;
     const kindChanged = addressKind(next) !== addressKind(this._iface);
@@ -268,6 +283,7 @@ class DmxRoute {
    * @type {Object}
    */
   set address(value) {
+    if (History.on) History.record(this, 'settings');
     this._address = { ...this._address, ...value };
     this._changed();
   }
@@ -282,6 +298,7 @@ class DmxRoute {
    * @type {Number}
    */
   set universeNumber(value) {
+    if (History.on) History.record(this, 'settings');
     const range = universeRange(this._protocol);
     this._universeNumber = clampInt(value, range.min, range.max);
     this._changed();
@@ -298,6 +315,7 @@ class DmxRoute {
    * @type {Object}
    */
   set params(value) {
+    if (History.on) History.record(this, 'settings');
     this._params = { ...this._params, ...value };
     this._changed();
   }
@@ -312,6 +330,37 @@ class DmxRoute {
    * @readonly
    * @type {String}
    */
+  /**
+   * Every saved setting at once. A protocol change also changes the interface, address,
+   * universe number and baud rate, so the route records and restores them together (undo)
+   *
+   * @type {Object}
+   */
+  set settings(value) {
+    this._universeId = value.universeId;
+    this._gatewayId = value.gatewayId;
+    this._enabled = value.enabled;
+    this._protocol = value.protocol;
+    this._iface = value.iface;
+    this._address = { ...value.address };
+    this._universeNumber = value.universeNumber;
+    this._params = { ...value.params };
+    this._changed();
+  }
+
+  get settings() {
+    return {
+      universeId: this._universeId,
+      gatewayId: this._gatewayId,
+      enabled: this._enabled,
+      protocol: this._protocol,
+      iface: this._iface,
+      address: { ...this._address },
+      universeNumber: this._universeNumber,
+      params: { ...this._params },
+    };
+  }
+
   get destinationLabel() {
     const a = this._address;
     switch (addressKind(this._iface)) {

@@ -36,16 +36,7 @@
 </template>
 
 <script>
-
-/**
- * Shortcut string special values
- *
- * @constant {Object} SHORTCUT_KEYS_STR
- */
-const SHORTCUT_KEYS_STR = {
-  ctrl: 'ctrlKey',
-  shift: 'shiftKey',
-};
+import { matchShortcut, formatShortcut } from '@/views/utils/platform';
 
 export default {
   name: 'UkMenu',
@@ -83,11 +74,12 @@ export default {
         menu.items = menu.items.map((item) => {
           if (item.shortcut && this.$keyboard) {
             this.removeShortcuts.push(this.$keyboard.addShortcut(
-              (e) => this.parseAndEvaluateShortcut(e, item.shortcut),
+              (e) => matchShortcut(e, item.shortcut),
               () => item.callback(),
             ));
           }
-          item.more = item.shortcut ? `(${item.shortcut})` : '';
+          // Shown the platform's way: ⇧⌘S on a Mac, Ctrl+Shift+S elsewhere (utils/platform.js)
+          item.more = item.shortcut ? formatShortcut(item.shortcut) : '';
           return item;
         });
         return menu;
@@ -145,23 +137,8 @@ export default {
        * @param {Object} subItem Handle to the menu's subitem to be selected
      */
     selectSubItem(subItem) {
-      subItem.callback();
-    },
-    /**
-     * Parses and evaluates shortcut strings.
-     * Shortcut strings should be described as follows:
-     * "SHORTCUT_KEYS_STR+keyValue+..." eg: Ctrl+S, Ctrl+Shift+S
-     *
-       * @param {Object} e Keydown Event
-     * @param {String} shortcutString The shortcut string to be parsed and evaluated
-     */
-    parseAndEvaluateShortcut(e, shortcutString) {
-      const parts = shortcutString.toLowerCase().split('+');
-      const key = parts.filter((part) => !SHORTCUT_KEYS_STR[part]).pop();
-      // The modifiers must match exactly: Ctrl+S isn't Ctrl+Shift+S
-      return !!e.key && e.key.toLowerCase() === key
-        && Object.keys(SHORTCUT_KEYS_STR)
-          .every((modifier) => !!e[SHORTCUT_KEYS_STR[modifier]] === parts.includes(modifier));
+      // A greyed-out item (`disabled`) does nothing
+      if (!subItem.disabled) subItem.callback();
     },
   },
 };

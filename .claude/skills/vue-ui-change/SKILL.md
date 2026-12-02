@@ -213,7 +213,12 @@ export default {
   `mixins/keys.mixin.js` (`handleKeys(e)` → true when handled; focusable element via
   `keysElement()`); app-wide shortcuts use `$keyboard.addShortcut(match, handler)` (Space
   play/pause in the toolbar; `uk-menu` items with a `shortcut` register theirs, modifiers matched
-  exactly). Never add `window` keydown listeners. Fields keep their keys.
+  exactly). Never add `window` keydown listeners. Fields keep their keys. Shortcuts are written
+  with Ctrl and go through `views/utils/platform.js` (`matchShortcut`: ⌘ on a Mac;
+  `formatShortcut`: ⇧⌘S on a Mac, Ctrl+Shift+S elsewhere); never test `ctrlKey` alone.
+- **Undo steps.** Each gesture is one step on its own. An action touching many objects (delete a
+  selection, a popup's OK) runs in `History.step(label, fn)` (models/DMX/history.js) so it is
+  one named step.
 - **Selection and popups** go through `$view` (`views/view.state.js`, see `src/views/CLAUDE.md`):
   bind lists with `uk-list`'s `selection` prop/event, name popups with `modal(name, owner)`.
 - **Check the flow** with `npm run app:check` after changing panels, selection, popups or keys.

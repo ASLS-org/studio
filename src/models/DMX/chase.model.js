@@ -1,8 +1,9 @@
 import ukColors from '@/views/components/uikit/colors/uikit.colors';
 import Live from './live.model';
-import { toRaw } from '../utils/reactivity';
+import { reactive, toRaw } from '../utils/reactivity';
 import CueItemPool from './cue.item.pool.model';
 import Cue from './cue.model';
+import History from './history';
 
 /**
  * Default chase duration in bars
@@ -53,6 +54,15 @@ const DEFAULT_CHASE_DATA = {
  */
 class Chase {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Chase';
+  }
+
+  /**
    * Creates an instance of Chase.
    * @param {Object} [data={}] chase configuration object
    * @param {Number} data.id the chase's unique ID
@@ -65,6 +75,7 @@ class Chase {
    * @param {Object} data.cues the chase's cue list
    */
   constructor(data = {}) {
+    History.created(this);
     this.id = data.id;
     this.quantize = data.quantize ?? DEFAULT_CHASE_DATA.QUANTIZE;
     this.onEnd = () => {};
@@ -87,6 +98,7 @@ class Chase {
    * @type {String}
    */
   set color(color) {
+    if (History.on) History.record(this, 'color');
     this._color = color;
   }
 
@@ -100,6 +112,7 @@ class Chase {
    * @type {Number}
    */
   set duration(duration) {
+    if (History.on) History.record(this, 'duration');
     this._duration = duration != null ? duration : DEFAULT_CHASE_DATA.DURATION;
   }
 
@@ -113,11 +126,40 @@ class Chase {
    * @type {Number}
    */
   set trigger(trigger) {
+    if (History.on) History.record(this, 'trigger');
     this._trigger = trigger != null ? trigger : DEFAULT_CHASE_DATA.TRIGGER;
   }
 
   get trigger() {
     return this._trigger || DEFAULT_CHASE_DATA.TRIGGER;
+  }
+
+  /**
+   * Chase name
+   *
+   * @type {String}
+   */
+  set name(name) {
+    if (History.on) History.record(this, 'name');
+    this._name = name;
+  }
+
+  get name() {
+    return this._name;
+  }
+
+  /**
+   * The chase's Quantize, an option index (see CHASE_QUANTIZE_BEATS)
+   *
+   * @type {Number}
+   */
+  set quantize(quantize) {
+    if (History.on) History.record(this, 'quantize');
+    this._quantize = quantize;
+  }
+
+  get quantize() {
+    return this._quantize;
   }
 
   /**
@@ -324,7 +366,13 @@ class Chase {
     let cueItemPool = this.cues.find((pool) => pool.cue.id === data.cue.id);
     if (!cueItemPool) {
       cueItemPool = new CueItemPool(data);
-      this.cues.push(cueItemPool);
+      const lane = cueItemPool;
+      const index = this.cues.length;
+      History.change(
+        () => reactive(this).removeLane(lane),
+        () => reactive(this).insertLane(lane, index),
+        () => this.cues.push(lane),
+      );
     }
   }
 
@@ -338,24 +386,36 @@ class Chase {
     const cueItemPoolIndex = this.cues.findIndex(
       (cueItemPool) => cueItemPool.cue.id === cueItemData.id,
     );
-    this.cues[cueItemPoolIndex].clearAll();
-    this.cues.splice(cueItemPoolIndex, 1);
+    if (cueItemPoolIndex < 0) return;
+    // The lane is taken out whole (its items kept), so Undo puts it back as it was
+    const lane = this.cues[cueItemPoolIndex];
+    History.change(
+      () => reactive(this).insertLane(lane, cueItemPoolIndex),
+      () => reactive(this).removeLane(lane),
+      () => this.cues.splice(cueItemPoolIndex, 1),
+    );
   }
 
   /**
-   * Manually remove chase instance reference from memory
+   * Puts a cue's lane back at an index (Undo)
    *
-   * @private
-   * @param {Object} instance handle to chase instance to be freed
+   * @public
+   * @param {Object} lane CueItemPool
+   * @param {Number} index
    */
-  static deleteInstance(instance) {
-    if (instance.animationId != null) {
-      Live.remove(instance.animationId);
-    }
-    Object.keys(instance).forEach((prop) => {
-      delete instance[prop];
-    });
-    instance = null;
+  insertLane(lane, index) {
+    this.cues.splice(Math.min(index, this.cues.length), 0, lane);
+  }
+
+  /**
+   * Takes a cue's lane out (Undo)
+   *
+   * @public
+   * @param {Object} lane CueItemPool
+   */
+  removeLane(lane) {
+    const index = this.cues.findIndex((pool) => toRaw(pool) === toRaw(lane));
+    if (index > -1) this.cues.splice(index, 1);
   }
 }
 

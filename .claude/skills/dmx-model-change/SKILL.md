@@ -45,6 +45,10 @@ get fadeOut() {
       load order is fixtures → universes → groups (fixtures, cues, chases) → outputs.
 - [ ] If the field is useful in the demo, add it to `public/demo/showfiles/demo.showfile.json`.
 - [ ] Never rename or remove an existing showfile key without a fallback read of the old key.
+- [ ] Undo: the field is an accessor whose setter starts with
+      `if (History.on) History.record(this, 'key');` (models/DMX/history.js). A new list or pool
+      method wraps its edit in `History.change(undo, redo, fn, label)` and deletes stop and
+      detach, never wipe. Add the edit to the `undo` scenario of `scripts/app/check-app.mjs`.
 
 ## 4. Runtime-only?
 
@@ -52,7 +56,8 @@ get fadeOut() {
       playback value there would mark the show unsaved while it plays.
 - [ ] Render objects (3D instances, Three.js handles) stored on a model are wrapped in `markRaw`
       where they are created, so Vue doesn't proxy them through `$show`.
-- [ ] There is no undo/redo to register with (removed until change `add-undo-redo`).
+- [ ] Never call `History.record` for it: playback writes aren't undoable (history.js warns in
+      dev when a saved field is written during a Live tick).
 
 ## 5. Time-based behaviour
 

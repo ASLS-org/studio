@@ -1,4 +1,6 @@
 import Chase from './chase.model';
+import History from './history';
+import { reactive } from '../utils/reactivity';
 
 /**
  * @class ChasePool
@@ -42,7 +44,7 @@ class ChasePool {
    * @param {Object} chase chase instance
    */
   addExisting(chase) {
-    this.chases.push(chase);
+    this.add(chase);
   }
 
   /**
@@ -56,8 +58,35 @@ class ChasePool {
   addRaw(chaseData) {
     const chase = new Chase(chaseData);
     chase.id = chaseData.id !== undefined ? chaseData.id : this.genChaseId();
-    this.chases.push(chase);
+    this.add(chase);
     return chase;
+  }
+
+  /**
+   * Appends a chase, as an undoable change
+   *
+   * @private
+   * @param {Object} chase
+   */
+  add(chase) {
+    const index = this.chases.length;
+    History.change(
+      () => reactive(this).delete(chase),
+      () => reactive(this).insert(chase, index),
+      () => this.chases.push(chase),
+      'Add Chase',
+    );
+  }
+
+  /**
+   * Puts a chase (it comes back stopped) back at an index (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {Object} chase
+   * @param {Number} index
+   */
+  insert(chase, index) {
+    this.chases.splice(Math.min(index, this.chases.length), 0, chase);
   }
 
   /**
@@ -69,8 +98,14 @@ class ChasePool {
   delete(chase) {
     const chaseIndex = this.chases.findIndex((item) => item.id === chase.id);
     if (chaseIndex > -1) {
-      this.chases.splice(chaseIndex, 1);
-      Chase.deleteInstance(chase);
+      // Stopped, not freed: Undo may put it back
+      if (chase.animationId != null) chase.cue(false);
+      History.change(
+        () => reactive(this).insert(chase, chaseIndex),
+        () => reactive(this).delete(chase),
+        () => this.chases.splice(chaseIndex, 1),
+        'Delete Chase',
+      );
     } else {
       throw new Error('Could not find chase in chase pool');
     }

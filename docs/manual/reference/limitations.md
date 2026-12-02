@@ -37,7 +37,7 @@ it. The rest of the manual only describes what works. Found something else? Repo
 
 | What doesn't work | Workaround |
 | --- | --- |
-| No undo | Export the show before big changes ([Showfiles](/rig/showfiles#where-your-show-lives)) |
+| Undo forgets every change when Studio reloads or opens another show | Open an earlier save from [Versions](/rig/showfiles#versions), or export before big changes |
 | Studio keeps one show: a new or opened show replaces it at once | Export the current show first |
 
 ## Desktop App and the Rest

@@ -1,4 +1,6 @@
 import Cue from './cue.model';
+import History from './history';
+import { reactive } from '../utils/reactivity';
 import { familyAt, noFamilies } from './families';
 import {
   readColor, writeColor, readPanTilt, writePanTilt,
@@ -55,12 +57,22 @@ function cloneQuickAccessors(source) {
  */
 class FixtureValue {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Scene';
+  }
+
+  /**
    * Creates an instance of FixtureValue.
    *
    * @param {Object} fixture handle to fixture instance
    * @param {Array<Number>} channelValues List of fixture's preset channel values
    */
   constructor(fixture, channelValues) {
+    History.created(this);
     this.fixture = fixture;
 
     // Internal flattened representation used by the runtime update loop.
@@ -274,6 +286,8 @@ class FixtureValue {
   writeEntry(index, value) {
     const entry = this.entryOf(index);
     if (!entry) return;
+    // Kept before the entry changes (setQuickAccessor records too, after it has)
+    if (History.on) History.record(this, 'channelValues');
     entry.value = value;
     entry.active = true;
     this.setQuickAccessor(entry);
@@ -309,6 +323,8 @@ class FixtureValue {
    * @param {Object} channel channel object
    */
   setQuickAccessor(channel) {
+    // Every scene value edit ends here: the fixture's values as they were are kept once per step
+    if (History.on) History.record(this, 'channelValues');
     const channels = this._quickChannelsAccessors[channel.type];
 
     if (!channels) {
@@ -364,6 +380,15 @@ class FixtureValue {
  * each with a set of preset values which will be set (gradually or not) on scene cue
  */
 class Scene extends Cue {
+  /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Scene';
+  }
+
   /**
    * Creates an instance of Scene.
    *
@@ -543,7 +568,24 @@ class Scene extends Cue {
    * @param {Object} fixture
    */
   addFixture(fixture) {
-    this._fixtureValues.push(new FixtureValue(fixture, []));
+    const fixtureValue = new FixtureValue(fixture, []);
+    const index = this._fixtureValues.length;
+    History.change(
+      () => reactive(this).deleteFixture(fixture),
+      () => reactive(this).insertFixtureValue(fixtureValue, index),
+      () => this._fixtureValues.push(fixtureValue),
+    );
+  }
+
+  /**
+   * Puts a fixture's values back at an index (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {Object} fixtureValue FixtureValue
+   * @param {Number} index
+   */
+  insertFixtureValue(fixtureValue, index) {
+    this._fixtureValues.splice(Math.min(index, this._fixtureValues.length), 0, fixtureValue);
   }
 
   /**
@@ -595,7 +637,13 @@ class Scene extends Cue {
 
     for (let i = 0; i < fixtureValues.length; i++) {
       if (fixtureValues[i].fixture.id === fixture.id) {
-        fixtureValues.splice(i, 1);
+        // Its values are kept: Undo puts them back
+        const fixtureValue = fixtureValues[i];
+        History.change(
+          () => reactive(this).insertFixtureValue(fixtureValue, i),
+          () => reactive(this).deleteFixture(fixture),
+          () => fixtureValues.splice(i, 1),
+        );
         return;
       }
     }

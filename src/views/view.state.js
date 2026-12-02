@@ -371,6 +371,46 @@ export default class ViewState {
   }
 
   /**
+   * Where the operator is (the panel and what it shows), for an undo step to come back to
+   *
+   * @type {Object} `{ panel, universeId, groupId, chaseId, cueId }`
+   */
+  get where() {
+    return {
+      panel: this.panel,
+      universeId: this.universe?.id ?? null,
+      groupId: this.group?.id ?? null,
+      chaseId: this.chase?.id ?? null,
+      cueId: this.cue?.id ?? null,
+    };
+  }
+
+  /**
+   * Comes back to where an undone or redone step was made (see `where`), unless already there;
+   * what is gone since falls back as after a delete
+   *
+   * @public
+   * @param {?Object} where
+   */
+  goTo(where) {
+    if (!where) return;
+    const here = this.where;
+    if (where.panel === PANELS.CHASE && where.chaseId !== null) {
+      if (here.panel !== PANELS.CHASE || here.chaseId !== where.chaseId) {
+        this.openChase(where.groupId, where.chaseId);
+      }
+    } else if (where.panel === PANELS.GROUP && where.groupId !== null) {
+      if (here.panel !== PANELS.GROUP || here.groupId !== where.groupId) {
+        this.openGroup(where.groupId);
+      }
+      if (where.cueId !== null) this.selectCue(where.cueId);
+    } else if (where.universeId !== null && (here.panel !== PANELS.UNIVERSE
+      || here.universeId !== where.universeId)) {
+      this.openUniverse(where.universeId);
+    }
+  }
+
+  /**
    * Starts afresh (a show was loaded): first universe, memory and popups cleared
    *
    * @public

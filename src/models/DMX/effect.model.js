@@ -1,6 +1,8 @@
 import UkColors from '@/views/components/uikit/colors/uikit.colors';
 import Cue, { CUE_LOOP_STYLES } from './cue.model';
 import { familyAt, noFamilies } from './families';
+import History from './history';
+import { reactive } from '../utils/reactivity';
 
 let fxFixtureId = 0;
 
@@ -262,6 +264,7 @@ class FXFixture {
     },
     fxChannelHandle,
   ) {
+    History.created(this);
     const preset = fixturePreset || { active: true, phase: 0 };
     this.handle = fixture;
     this.channelHandle = fxChannelHandle;
@@ -412,6 +415,15 @@ function waveFamily(wave) {
  */
 class FXChannel {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Effect';
+  }
+
+  /**
    * Creates an instance of FXChannel.
    *
    * @param {Object} channel FXChannel configuration object
@@ -433,6 +445,7 @@ class FXChannel {
    * @param {Array} fixtures Array of fixture instances
    */
   constructor(channel, fixtures, duration) {
+    History.created(this);
     this.type = channel.type;
     this._cellPhase = channel.cellPhase === true;
     this._mirror = channel.mirror === true;
@@ -459,6 +472,7 @@ class FXChannel {
    * @type {Boolean}
    */
   set cellPhase(cellPhase) {
+    if (History.on) History.record(this, 'cellPhase');
     this._cellPhase = Boolean(cellPhase);
     this.computeFixturesPhasing();
     this.update(this.time);
@@ -476,6 +490,7 @@ class FXChannel {
    * @type {Boolean}
    */
   set mirror(mirror) {
+    if (History.on) History.record(this, 'mirror');
     this._mirror = Boolean(mirror);
     this.computeFixturesPhasing();
     this.update(this.time);
@@ -515,6 +530,7 @@ class FXChannel {
    * @type {Number}
    */
   set direction(direction) {
+    if (History.on) History.record(this, 'direction');
     this._direction = direction != null ? direction : DEFAULT_FXCHANNEL_DATA.DIRECTION;
     this.computeFixturesPhasing();
     this.update(this.time);
@@ -530,6 +546,7 @@ class FXChannel {
    * @type {Number}
    */
   set waveform(waveform) {
+    if (History.on) History.record(this, 'waveform');
     this._waveform = waveform != null ? waveform : DEFAULT_FXCHANNEL_DATA.WAVEFORM;
     this.update(this.time);
   }
@@ -544,6 +561,7 @@ class FXChannel {
    * @type {Number}
    */
   set width(width) {
+    if (History.on) History.record(this, 'width');
     const value = Number(width);
     this._width = Number.isFinite(value)
       ? Math.min(99, Math.max(1, value))
@@ -561,6 +579,7 @@ class FXChannel {
    * @type {Number}
    */
   set min(min) {
+    if (History.on) History.record(this, 'min');
     this._min = min != null ? min : DEFAULT_FXCHANNEL_DATA.MIN;
     this.update(this.time);
   }
@@ -575,6 +594,7 @@ class FXChannel {
    * @type {Number}
    */
   set max(max) {
+    if (History.on) History.record(this, 'max');
     this._max = max != null ? max : DEFAULT_FXCHANNEL_DATA.MAX;
     this.update(this.time);
   }
@@ -589,6 +609,7 @@ class FXChannel {
    * @type {Number}
    */
   set frequency(frequency) {
+    if (History.on) History.record(this, 'frequency');
     this._frequency = frequency != null ? frequency : DEFAULT_FXCHANNEL_DATA.FREQUENCY;
     this.update(this.time);
   }
@@ -603,6 +624,7 @@ class FXChannel {
    * @type {Number}
    */
   set phase(phase) {
+    if (History.on) History.record(this, 'phase');
     this._phase = phase != null ? phase : DEFAULT_FXCHANNEL_DATA.PHASE;
     this._phaseRad = this.phase * (Math.PI / 180);
     this.update(this.time);
@@ -618,6 +640,7 @@ class FXChannel {
    * @type {Number}
    */
   set fixturePhaseStart(fixturePhaseStart) {
+    if (History.on) History.record(this, 'fixturePhaseStart');
     this._fixturePhaseStart = fixturePhaseStart != null
       ? fixturePhaseStart
       : DEFAULT_FXCHANNEL_DATA.FIXTURE_PHASE.START;
@@ -637,6 +660,7 @@ class FXChannel {
    * @type {Number}
    */
   set fixturePhaseStop(fixturePhaseStop) {
+    if (History.on) History.record(this, 'fixturePhaseStop');
     this._fixturePhaseStop = fixturePhaseStop != null
       ? fixturePhaseStop
       : DEFAULT_FXCHANNEL_DATA.FIXTURE_PHASE.STOP;
@@ -939,12 +963,27 @@ class FXChannel {
   }
 
   /**
+   * The ids of the fixtures the wave plays on (the others are ticked off). Setting it is
+   * setFixturesActivity (Undo puts the ticks back this way)
+   *
+   * @type {Array<Number>}
+   */
+  set activeFixtureIds(ids) {
+    this.setFixturesActivity(ids);
+  }
+
+  get activeFixtureIds() {
+    return this.fixtures.filter((fixture) => fixture.active).map((fixture) => fixture.handle.id);
+  }
+
+  /**
    * Set FXFixtures activity
    *
    * @public
    * @param {Array} activeIds list of FXFixtures IDs to be enabled
    */
   setFixturesActivity(activeIds) {
+    if (History.on) History.record(this, 'activeFixtureIds');
     this.fixtures.forEach((fixture) => {
       fixture.active = activeIds.includes(fixture.handle.id);
       if (!fixture.active) {
@@ -1102,6 +1141,15 @@ class FXChannel {
  */
 class FX extends Cue {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Effect';
+  }
+
+  /**
    * Creates an instance of FX.
    *
    * @param {Object} [data={}]
@@ -1251,10 +1299,19 @@ class FX extends Cue {
    */
   addFixture(fixture) {
     if (!this.fixtures.find((fxFixture) => fxFixture.id === fixture.id)) {
-      this.fixtures.push(fixture);
-      this.channels.forEach((channel) => {
-        channel.addFixture(fixture);
-      });
+      const index = this.fixtures.length;
+      let lanes = [];
+      History.change(
+        () => reactive(this).deleteFixture(fixture),
+        () => reactive(this).putFixtureBack(fixture, index, lanes),
+        () => {
+          this.fixtures.push(fixture);
+          this.channels.forEach((channel) => {
+            channel.addFixture(fixture);
+          });
+          lanes = this.fixtureLanes(fixture);
+        },
+      );
     } else {
       throw new Error('Fixture already in use');
     }
@@ -1268,11 +1325,50 @@ class FX extends Cue {
    */
   deleteFixture(fixture) {
     const index = this.fixtures.findIndex((f) => f.id === fixture.id);
-    if (index > -1) {
-      this.fixtures.splice(index, 1);
-    }
-    this.channels.forEach((channel) => {
-      channel.deleteFixture(fixture);
+    // Each wave's entry for the fixture (its tick and phase) is kept: Undo puts them back
+    const lanes = this.fixtureLanes(fixture);
+    History.change(
+      () => reactive(this).putFixtureBack(fixture, index, lanes),
+      () => reactive(this).deleteFixture(fixture),
+      () => {
+        if (index > -1) {
+          this.fixtures.splice(index, 1);
+        }
+        this.channels.forEach((channel) => {
+          channel.deleteFixture(fixture);
+        });
+      },
+    );
+  }
+
+  /**
+   * Each wave's entry for a fixture and where it sits (deleteFixture, Undo)
+   *
+   * @private
+   * @param {Object} fixture
+   * @returns {Array<Object>} `{ channel, fxFixture, index }` per wave holding it
+   */
+  fixtureLanes(fixture) {
+    return this.channels.flatMap((channel) => {
+      const index = channel.fixtures.findIndex((f) => f.handle.id === fixture.id);
+      return index > -1 ? [{ channel, fxFixture: channel.fixtures[index], index }] : [];
+    });
+  }
+
+  /**
+   * Puts a fixture back in the effect and in its waves, as it was (Undo of a delete, Redo of an
+   * add)
+   *
+   * @public
+   * @param {Object} fixture
+   * @param {Number} index its place in the effect's fixtures (-1: it wasn't there)
+   * @param {Array<Object>} lanes see fixtureLanes
+   */
+  putFixtureBack(fixture, index, lanes) {
+    if (index > -1) this.fixtures.splice(Math.min(index, this.fixtures.length), 0, fixture);
+    lanes.forEach(({ channel, fxFixture, index: at }) => {
+      channel.fixtures.splice(Math.min(at, channel.fixtures.length), 0, fxFixture);
+      channel.computeFixturesPhasing();
     });
   }
 
@@ -1285,10 +1381,17 @@ class FX extends Cue {
    * @param {Number} finalIndex Position index of the slot to be moved at
    */
   changeFixtureOrder(originalIndex, finalIndex) {
-    this.fixtures.splice(finalIndex, 0, this.fixtures.splice(originalIndex, 1)[0]);
-    this.channels.forEach((channel) => {
-      channel.changeFixtureOrder(originalIndex, finalIndex);
-    });
+    History.change(
+      () => reactive(this).changeFixtureOrder(finalIndex, originalIndex),
+      () => reactive(this).changeFixtureOrder(originalIndex, finalIndex),
+      () => {
+        this.fixtures.splice(finalIndex, 0, this.fixtures.splice(originalIndex, 1)[0]);
+        this.channels.forEach((channel) => {
+          channel.changeFixtureOrder(originalIndex, finalIndex);
+        });
+      },
+      'Reorder Fixtures',
+    );
   }
 
   /**
@@ -1300,7 +1403,13 @@ class FX extends Cue {
   addChannel(channel) {
     if (!this.channels.find((fxChannel) => fxChannel.type === channel.type)) {
       const fxChannel = new FXChannel(channel, this.fixtures, this.duration);
-      this.channels.push(fxChannel);
+      const index = this.channels.length;
+      History.change(
+        () => reactive(this).deleteChannel(fxChannel),
+        () => reactive(this).insertChannel(fxChannel, index),
+        () => this.channels.push(fxChannel),
+        'Add Wave',
+      );
     } else {
       throw new Error('FX channel already in use');
     }
@@ -1315,8 +1424,25 @@ class FX extends Cue {
   deleteChannel(channel) {
     const channelIndex = this.channels.findIndex((item) => item.type === channel.type);
     if (channelIndex > -1) {
-      this.channels.splice(channelIndex, 1);
+      const fxChannel = this.channels[channelIndex];
+      History.change(
+        () => reactive(this).insertChannel(fxChannel, channelIndex),
+        () => reactive(this).deleteChannel(fxChannel),
+        () => this.channels.splice(channelIndex, 1),
+        'Delete Wave',
+      );
     }
+  }
+
+  /**
+   * Puts a wave back at an index (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {Object} fxChannel FXChannel
+   * @param {Number} index
+   */
+  insertChannel(fxChannel, index) {
+    this.channels.splice(Math.min(index, this.channels.length), 0, fxChannel);
   }
 
   /**

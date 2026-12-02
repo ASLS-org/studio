@@ -4,6 +4,7 @@
  * @constant {Number} DEFAULT_CUE_FADEIN
  */
 import Live from './live.model';
+import History from './history';
 
 const DEFAULT_CUE_FADEIN = 0;
 /**
@@ -19,6 +20,15 @@ const DEFAULT_CUE_FADEOUT = 0;
  */
 class CueItem {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Chase Item';
+  }
+
+  /**
    * Creates an instance of CueItem.
    *
    * @param {Object} data CueItem configuration object
@@ -32,6 +42,7 @@ class CueItem {
    * @param {Number} data.subDiv CueItem's bar subdivision data TODO: remove this ??
    */
   constructor(data) {
+    History.created(this);
     this.id = data.id;
     this.handle = data.cue;
     this.fadeIn = data.fadeIn;
@@ -85,6 +96,7 @@ class CueItem {
    * @type {Number}
    */
   set tickDuration(tickDuration) {
+    if (History.on) History.record(this, 'length');
     this._tickDuration = tickDuration;
   }
 
@@ -108,6 +120,7 @@ class CueItem {
    * @type {Number}
    */
   set tickStart(tickStart) {
+    if (History.on) History.record(this, 'tick');
     this._tickStart = tickStart;
   }
 
@@ -117,6 +130,7 @@ class CueItem {
    * @type {Number}
    */
   set length(duration) {
+    if (History.on) History.record(this, 'length');
     this._tickDuration = duration;
   }
 
@@ -131,6 +145,7 @@ class CueItem {
    * @type {Number}
    */
   set tick(tickStart) {
+    if (History.on) History.record(this, 'tick');
     this._tickStart = tickStart;
   }
 

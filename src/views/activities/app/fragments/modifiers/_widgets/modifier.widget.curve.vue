@@ -30,32 +30,36 @@
       </uk-flex>
       <uk-flex :gap="8">
         <uk-num-input
-          v-model="fade.controlPoints[0].x"
+          :model-value="fade.controlPoints[0].x"
           :precision="2"
           :max="1"
           label="CP1 X"
+          @update:model-value="(value) => fade.setPoint(0, { x: value })"
         />
         <uk-num-input
-          v-model="fade.controlPoints[0].y"
+          :model-value="fade.controlPoints[0].y"
           :precision="2"
           :min="CP_Y_MIN"
           :max="CP_Y_MAX"
           label="CP1 Y"
+          @update:model-value="(value) => fade.setPoint(0, { y: value })"
         />
       </uk-flex>
       <uk-flex :gap="8">
         <uk-num-input
-          v-model="fade.controlPoints[1].x"
+          :model-value="fade.controlPoints[1].x"
           :precision="2"
           :max="1"
           label="CP2 X"
+          @update:model-value="(value) => fade.setPoint(1, { x: value })"
         />
         <uk-num-input
-          v-model="fade.controlPoints[1].y"
+          :model-value="fade.controlPoints[1].y"
           :precision="2"
           :min="CP_Y_MIN"
           :max="CP_Y_MAX"
           label="CP2 Y"
+          @update:model-value="(value) => fade.setPoint(1, { y: value })"
         />
       </uk-flex>
     </uk-flex>
@@ -264,13 +268,15 @@ export default {
      * @param {Number} controlPointId control point ID
      */
     dragCp(e, controlPointId) {
-      this.fade.type = 0;
       const rect = this.canvas.getBoundingClientRect();
       const x = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
       const value = this.valueAt((e.clientY - rect.top) / rect.height);
       const y = Math.min(Math.max(value, CP_Y_MIN), CP_Y_MAX);
-      this.fade.controlPoints[controlPointId].x = parseFloat(x.toFixed(2));
-      this.fade.controlPoints[controlPointId].y = parseFloat(y.toFixed(2));
+      // Through the fade, so the drag is one undo step (it becomes a Custom curve)
+      this.fade.setPoint(controlPointId, {
+        x: parseFloat(x.toFixed(2)),
+        y: parseFloat(y.toFixed(2)),
+      });
       this.$emit('input', this.fade);
     },
     /**

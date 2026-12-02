@@ -218,6 +218,8 @@ class Live {
    * @public
    */
   update() {
+    // Set while the tick runs: the undo history warns (dev) when a saved field is written then
+    this.ticking = true;
     const time = parseInt(performance.now(), 10);
     this.realTime = time;
     if (this.state === LIVE_STATES.PLAYING) {
@@ -236,6 +238,7 @@ class Live {
       this.frameCallbacks[i].fn(this.time);
     }
     this.processing = false;
+    this.ticking = false;
     if (this.animationMethod === ANIMATION_METHODS.RAF) {
       this.rafID = requestAnimationFrame(this.update.bind(this));
     }

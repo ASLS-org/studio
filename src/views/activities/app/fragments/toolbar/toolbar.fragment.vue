@@ -73,6 +73,8 @@ import modal from '@/views/mixins/modal.mixin';
 import EventBus from '@/plugins/eventbus';
 import { OUTPUT_STATE } from '@/models/DMX/output.pool.model';
 import Programmer from '@/models/DMX/programmer';
+import History from '@/models/DMX/history';
+import { platform, matchShortcut } from '@/views/utils/platform';
 import { GATEWAY_STATUS } from '@/plugins/wsc.connection';
 import VisualizerPopup from './_popups/popup.visualizer.vue';
 import LicensePopup from './_popups/popup.license.vue';
@@ -88,6 +90,12 @@ import OutputsPopup from './_popups/outputs/popup.outputs.vue';
  * @constant {Array<String>} SAVE_STATE_EVENTS
  */
 const SAVE_STATE_EVENTS = ['pointerup', 'keyup', 'change'];
+/**
+ * Window events that start an edit gesture: what the last gesture recorded becomes an undo step
+ *
+ * @constant {Array<String>} GESTURE_START_EVENTS
+ */
+const GESTURE_START_EVENTS = ['pointerdown', 'keydown'];
 /**
  * Delay in milliseconds before the save state is checked after an edit gesture
  *
@@ -179,6 +187,30 @@ export default {
           ],
         },
         {
+          name: 'Edit',
+          selected: false,
+          items: [
+            {
+              name: 'Undo',
+              icon: 'undo',
+              shortcut: 'Ctrl+Z',
+              disabled: true,
+              callback: () => {
+                this.undo();
+              },
+            },
+            {
+              name: 'Redo',
+              icon: 'redo',
+              shortcut: 'Ctrl+Shift+Z',
+              disabled: true,
+              callback: () => {
+                this.redo();
+              },
+            },
+          ],
+        },
+        {
           name: 'Preferences',
           selected: false,
           items: [
@@ -246,6 +278,14 @@ export default {
     };
   },
   computed: {
+    /**
+     * The steps Undo and Redo would apply (their names, null when none)
+     *
+     * @type {{undo: ?String, redo: ?String}}
+     */
+    history() {
+      return { undo: History.state.undo, redo: History.state.redo };
+    },
     /**
      * I/O popup state
      */
@@ -325,7 +365,33 @@ export default {
       return {};
     },
   },
+  watch: {
+    history: {
+      handler({ undo, redo }) {
+        // The Edit menu names the steps, greyed when there is none
+        const [undoItem, redoItem] = this.menus.find((m) => m.name === 'Edit').items;
+        undoItem.name = undo ? `Undo ${undo}` : 'Undo';
+        undoItem.disabled = !undo;
+        redoItem.name = redo ? `Redo ${redo}` : 'Redo';
+        redoItem.disabled = !redo;
+      },
+      immediate: true,
+    },
+  },
   mounted() {
+    // Each step notes where it was made; after an undo or redo the view goes back there, and
+    // the saved state and the live read-outs follow the show
+    History.context = () => this.$view.where;
+    History.onApply = (where) => {
+      this.$view.goTo(where);
+      this.$show.refreshSaveState();
+      this.$liveTicker?.bump();
+    };
+    // Ctrl+Y redoes too, outside a Mac (there, ⇧⌘Z only: ⌘Y is the browser's history)
+    this.removeRedoShortcut = this.$keyboard?.addShortcut(
+      (e) => !platform.mac && matchShortcut(e, 'Ctrl+Y'),
+      () => this.redo(),
+    );
     this.$show.on('saveState', (state) => {
       this.saveState = state;
     });
@@ -341,6 +407,9 @@ export default {
     SAVE_STATE_EVENTS.forEach((event) => {
       window.addEventListener(event, this.scheduleSaveStateRefresh, true);
     });
+    GESTURE_START_EVENTS.forEach((event) => {
+      window.addEventListener(event, this.endStep, true);
+    });
   },
   beforeUnmount() {
     if (this.removePlayShortcut) this.removePlayShortcut();
@@ -348,6 +417,12 @@ export default {
     SAVE_STATE_EVENTS.forEach((event) => {
       window.removeEventListener(event, this.scheduleSaveStateRefresh, true);
     });
+    GESTURE_START_EVENTS.forEach((event) => {
+      window.removeEventListener(event, this.endStep, true);
+    });
+    if (this.removeRedoShortcut) this.removeRedoShortcut();
+    History.onApply = null;
+    History.context = null;
   },
   methods: {
     /**
@@ -358,8 +433,35 @@ export default {
     scheduleSaveStateRefresh() {
       clearTimeout(this.saveStateTimer);
       this.saveStateTimer = setTimeout(() => {
+        // What the gesture changed is one undo step
+        History.commit();
         this.$show.refreshSaveState();
       }, SAVE_STATE_REFRESH_DELAY);
+    },
+    /**
+     * A new gesture starts: what the previous one changed is one undo step, even when it ended
+     * less than the settle delay ago
+     *
+     * @public
+     */
+    endStep() {
+      History.commit();
+    },
+    /**
+     * Undoes the last step (Edit → Undo, Ctrl+Z)
+     *
+     * @public
+     */
+    undo() {
+      History.undo();
+    },
+    /**
+     * Does the last undone step again (Edit → Redo, Ctrl+Shift+Z, Ctrl+Y)
+     *
+     * @public
+     */
+    redo() {
+      History.redo();
     },
     /**
      * Empties the programmer: every fixture follows playback again
