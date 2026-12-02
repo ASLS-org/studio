@@ -62,8 +62,10 @@ views/
   `uk-popup` registers itself as a layer of `$view`: Escape and Enter go to the top one only.
 - **Keys:** never add a `window` keydown listener. A block that reacts to keys while focused uses
   `mixins/keys.mixin.js` (`handleKeys(e)` returns true when handled; give it a focusable
-  element); app-wide shortcuts use `$keyboard.addShortcut(match, handler)`. Fields keep their
-  keys, and nothing behind an open popup gets any.
+  element); app-wide shortcuts use `$keyboard.addShortcut(match, handler)`, matched with
+  `utils/platform.js` (Ctrl means ⌘ on a Mac). Fields keep their keys, and nothing behind an
+  open popup gets any. Edit → Undo / Redo (toolbar) apply `models/DMX/history.js` steps and
+  reopen where the step was made (`$view.where` / `goTo`).
 - Styling: `<style scoped>` plain CSS using the design tokens in `src/assets/styles/tokens.css`
   (colours `--primary-*`, `--secondary-*`, `--accent-*`; the design scale `--space-*`, `--font-*`,
   `--icon-*`, `--radius-*`, `--border-width` and the role sizes; shared with the user manual). No

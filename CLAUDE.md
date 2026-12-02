@@ -17,7 +17,7 @@ GPL-3.0. Plain JavaScript (no TypeScript), no test suite.
 | Desktop dist | `npm run dist:mac` / `dist:linux` / `dist:win` |
 | User manual | `npm run docs:manual:serve` (VitePress, `docs/manual`) |
 | Manual preview check | `npm run docs:manual:check` (headless Chrome: previews, demos, anchors) |
-| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, recovery and versions, main-thread blocks) |
+| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, recovery and versions, undo, main-thread blocks) |
 | Spec workflow | `openspec list`, `openspec validate --all` |
 
 Node 18 (`.nvmrc`). Path aliases: `@` → `src/`, `@root` → repo root.
@@ -57,8 +57,10 @@ buffer; the output pool sends it on the universe's DMX routes to their gateways 
 1. **Save/load round-trip.** Persistent state is serialized through `get showData()` on each model
    and rebuilt in `Show.loadFromData()` → `prepare*()` / pool `addRaw()`. A new persistent field
    needs both sides and a default for older showfiles that don't have it.
-2. **Save state and reactivity.** There is no undo/redo (removed until change `add-undo-redo`).
-   The toolbar's unsaved `*` comes from `Show.refreshSaveState()`, which compares `showData` with
+2. **Save state, undo and reactivity.** Undo is recorded, never observed
+   (`models/DMX/history.js`): a saved field's setter calls `History.record(this, key)` and a
+   structural edit runs in `History.change(undo, redo, fn, label)`. A saved field set any other
+   way isn't undoable (`app:check --only undo` catches it). The toolbar's unsaved `*` comes from `Show.refreshSaveState()`, which compares `showData` with
    the last save, so playback state must never be part of `showData`. Render objects reachable
    from `$show` (3D instances, the visualizer) are created with `markRaw`.
 3. **Live animations.** Anything that runs over time registers with `Live.add(fn, quantize, fps)`

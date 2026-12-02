@@ -67,7 +67,18 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   them; `Show.loadFromData()` rebuilds in this order: fixtures → universes (patch) → groups
   (fixtures, cues, chases) → outputs (gateways, then routes; a route missing its universe or
   gateway is dropped). References are serialized as ids and resolved through pools.
-- **No undo:** models are plain classes; undo/redo is removed until change `add-undo-redo`.
+- **Undo (history.js):** recorded, never observed: no proxies, nothing per tick.
+  - Saved fields are accessors whose setter starts `if (History.on) History.record(this, 'key')`
+    (read through the getter, written back through the setter; the first value per step wins).
+    A field holding several (route `settings`, fixture `parked`, scene `channelValues`) is
+    one virtual accessor. Never edit a saved object in place (`Fade.setPoint`, not `cp.x =`).
+  - Structural edits (pool add, delete, move; patch, repatch, mode; scene, effect and chase
+    lists) run in `History.change(undo, redo, fn, label)`: nothing `fn` writes is recorded,
+    so a larger edit made of them isn't replayed twice. Deletes stop and detach, never wipe
+    (Undo puts the same object back); only a load frees (`History.loading`).
+  - Constructors call `History.created(this)`: a new object records nothing until the step ends.
+    Each model names itself for step labels (`static get historyName`).
+  - Steps end at each gesture (toolbar) or `History.step(label, fn)`; loads pause and clear it.
   The unsaved `*` compares `Show.showData` with the last save (`Show.refreshSaveState()`), so keep
   playback/runtime state out of `showData`.
 - **Reactivity:** `$show` is deeply reactive. Wrap render objects stored on models (3D instances)
