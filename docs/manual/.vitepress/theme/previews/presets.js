@@ -664,6 +664,12 @@ const PRESETS = {
     ...TOOLBAR,
     demo: [
       ...FILE_MENU,
+      { caption: 'Edit' },
+      hoverMenu('Edit'),
+      { caption: null },
+      pointEntry('Undo'),
+      pointEntry('Redo'),
+      { wait: 900 },
       { caption: 'Preferences' },
       hoverMenu('Preferences'),
       { caption: null },

@@ -21,6 +21,7 @@ The bar across the top: menus on the left, the show's name in the middle, the cl
 | Menu | Entries | Explained in |
 | --- | --- | --- |
 | **File** | **New Showfile**, **Load Showfile**, **Save Showfile Locally**, **Export Showfile**, **Versions…** | [Showfiles](/rig/showfiles) |
+| **Edit** | **Undo**, **Redo** | [Undo and Redo](#undo-and-redo) |
 | **Preferences** | **Visualizer** (its settings), **Outputs** (gateways and routes to your lights) | [Visualizer](/interface/visualizer/#settings), [Outputs](/rig/outputs) |
 | **About** | **Manual** (this manual), **License** (GPL-3.0), **Credits**, **Contact** | |
 
@@ -32,6 +33,23 @@ The **show's name** in the middle gets a `*` when it has changes you haven't sav
 **BPM**, the play state and **Tap Tempo** ([Playing a show](/programming/playback#the-clock)). **OUTPUT**, at the far right, shows
 whether your universes reach your lights (green: sending, red: a gateway lost) and opens
 **Outputs** ([The OUTPUT indicator](/rig/outputs#the-output-indicator)).
+
+### Undo and Redo
+
+**Edit → Undo** (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) takes back your last change to the show, and
+**Redo** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>) makes it again. Each entry names the
+change it would apply: **Undo Delete Cue**, **Redo Move Fixture**.
+
+- A change is one gesture: a fader dragged and released, a field changed, a cue deleted, a
+  popup's **OK** (patching four fixtures is one change).
+- Everything a showfile holds can be undone: the patch, groups, cues, scenes, effects, chases,
+  Park and outputs. What you play, the programmer, the masters and the tempo can't.
+- What's playing keeps playing: the show changes in place, and Studio opens the panel where the
+  change was made. A deleted cue or chase that was playing comes back stopped.
+- Undoing back to your last save clears the `*`.
+- Studio keeps your last 200 changes until it reloads or opens another show. For older states,
+  see [Versions](/rig/showfiles#versions).
+- While you type in a field, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes your typing, not the show.
 
 ## Patch Bay
 

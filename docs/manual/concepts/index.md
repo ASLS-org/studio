@@ -146,5 +146,5 @@ chase 0 together. → [Playing a show](/programming/playback#master-rows)
 | A cue | Its items in every chase |
 | A group | Its cues and chases (its fixtures stay patched) |
 
-Nothing is undone after you confirm a deletion, and there is no undo yet: save before a big
-clean-up, or work on a copy of the showfile.
+A deletion can be taken back with **Edit → Undo** (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) until Studio
+reloads or opens another show ([Undo and Redo](/getting-started/interface#undo-and-redo)).
