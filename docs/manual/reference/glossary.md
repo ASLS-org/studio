@@ -40,6 +40,7 @@ The terms this manual uses, in alphabetical order.
 | **Phase** | Where a fixture is on an effect's waveform, in degrees. Spreading phases makes a movement travel across the rig. [Effects](/programming/effects#how-an-effect-moves) |
 | **Programmer** | Where the values you set by hand in the universe view go: they win over every cue until you **Clear** them, and aren't saved. [The programmer](/programming/playback#the-programmer) |
 | **Quantize** | When a chase you start actually begins: at once, or on the next bar, half bar, beat or half beat. [Chases](/programming/chases#chase-settings) |
+| **Record** | Saves the values you set by hand (the programmer) into a group's scenes, one per family. The scenes play at once and the programmer lets go, so the stage doesn't change. [Recording from the stage](/programming/scenes#recording-from-the-stage) |
 | **Replace** | A cue **Mode** (new cues): the cue turns off the cue it takes over once faded in. [What plays together](/concepts/timing#what-plays-together) |
 | **Rest** | Where a family goes when no cue holds it: Intensity back to 0 (or a GDTF fixture's home value), colour, position and beam where they are (**kept**) until another cue takes them. [What plays together](/concepts/timing#what-plays-together) |
 | **Port-address** | An Art-Net universe number, written Net.Subnet.Universe (0.1.2). [Outputs](/rig/outputs#_3-route-a-universe) |

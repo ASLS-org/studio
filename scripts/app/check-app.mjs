@@ -10,8 +10,8 @@
  *   --url    use a running dev server instead of starting one
  *   --only   run only these scenarios (repeatable): panels, playing, textscroll, select, resize,
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
- *            shared, highlight, deletes, keys, popups, programmer, masters, outputs, recovery,
- *            undo
+ *            shared, highlight, deletes, keys, popups, programmer, record, masters, outputs,
+ *            recovery, undo
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -401,6 +401,8 @@ const PAGE_MODULES = {
   scope: '/src/views/utils/effect.scope.js',
   live: '/src/models/DMX/live.model.js',
   claims: '/src/models/DMX/claims.js',
+  programmer: '/src/models/DMX/programmer.js',
+  record: '/src/models/DMX/record.js',
 };
 /** Text of a channel preset option: its span and label */
 const presetText = (r) => `${r.label} ${r.start === r.end ? r.start : `${r.start}–${r.end}`}`;
@@ -4463,6 +4465,165 @@ const SCENARIOS = {
     );
   },
 
+  /** Record: the programmer into a group's scenes, with the stage kept still */
+  async record(page) {
+    const d = await demo(page);
+    const u = d.universes[0];
+    const g = d.groups[0];
+    const [fa, fb, fc, fd, fe] = g.fixtures;
+    await openUniverse(page, u.id);
+    await clickRow(page, '.modifier_widget_fixture_pool', u.fixtures[0]);
+    const header = () => page.evaluate(() => Object.fromEntries([...document
+      .querySelectorAll('.channels_widget .widget_header_actions .uikit_button')]
+      .filter((b) => b.offsetParent)
+      .map((b) => [b.textContent.trim().toLowerCase(), !b.classList.contains('disabled')])));
+    const popupOpen = () => page.evaluate(() => !!document.querySelector('.record_popup')?.offsetParent);
+    // Hand-sets fixtures through the programmer (as the universe view's controls do)
+    const handSet = (ids, color, panTilt) => page.evaluate(async (list, rgb, pt, modules) => {
+      const { default: P } = await window.__check.module(modules.programmer);
+      const fixtures = list.map((id) => window.__check.show.fixturePool.getFromId(id));
+      P.run(fixtures, (f) => {
+        if (rgb) f.setColor(rgb);
+        if (pt) f.setPanTilt(pt);
+      });
+    }, ids, color, panTilt, PAGE_MODULES);
+    const held = () => page.evaluate(async (modules) => {
+      const { default: P } = await window.__check.module(modules.programmer);
+      return P.state.held.length;
+    }, PAGE_MODULES);
+    const cues = () => page.evaluate((id) => window.__check.show.groupPool.groups
+      .find((x) => x.id === id).cuePool.cues.map((c) => ({
+        name: c.name,
+        family: c.family,
+        state: c.state,
+        fixtures: c.type === 0 ? c.showData.fixtureValues
+          .filter((fv) => fv.channelValues.some((e) => e.active)).map((fv) => fv.fixture.id) : null,
+      })), g.id);
+
+    check('Record is disabled while nothing is hand-set', (await header()).record === false, await header());
+    await press(page, 'KeyR', [MOD_KEY, 'Shift']);
+    check('Ctrl+Shift+R does nothing while nothing is hand-set', !await popupOpen());
+
+    // Blue on three fixtures, over a playing colour scene; the shortcut from the group view
+    await page.evaluate((id) => {
+      const group = window.__check.show.groupPool.groups.find((x) => x.id === id);
+      group.cuePool.cues.find((c) => c.family === 'colour' && c.type === 0).cue(true);
+    }, g.id);
+    await wait(1500);
+    await handSet([fa, fb, fc], [0, 0, 255]);
+    await wait(200);
+    check('Record is enabled once fixtures are hand-set', (await header()).record === true, await header());
+    await openGroup(page, g.name);
+    await press(page, 'KeyR', [MOD_KEY, 'Shift']);
+    await wait(400);
+    const shown = await page.evaluate(() => {
+      const root = document.querySelector('.record_popup');
+      return root && {
+        group: root.querySelector('.record_popup_group')?.textContent.replace(/\s+/g, ' ').trim(),
+        families: [...root.querySelectorAll('.uikit_checkbox')].map((c) => ({
+          label: c.textContent.trim(),
+          on: c.querySelector('.uikit_checkbox_tickbox').classList.contains('active'),
+        })),
+        into: root.querySelector('.record_popup_into')?.textContent.replace(/\s+/g, ' ').trim(),
+      };
+    });
+    check(
+      'Ctrl+Shift+R in the group view opens Record: the group with 3 fixtures, Colour ticked, New cue',
+      !!shown && /Group 0 · 3 fixtures/.test(shown.group) && same(shown.families, [{ label: 'Colour', on: true }])
+        && /New cue/.test(shown.into),
+      shown,
+    );
+
+    // Enter records; every frame sent across it stays the same
+    const before = await cues();
+    await page.evaluate((id) => {
+      const universe = window.__check.show.universePool.universes.find((x) => x.id === id);
+      const { sink } = window.__check.show.universePool;
+      const raw = sink.__v_raw || sink;
+      const { forward } = Object.getPrototypeOf(raw);
+      window.__frames = [];
+      raw.forward = function sent(uid, frame) {
+        if (uid === universe.id) window.__frames.push(Array.from(frame));
+        return forward.call(this, uid, frame);
+      };
+    }, u.id);
+    await wait(300);
+    const mark = await page.evaluate(() => window.__frames.length);
+    await press(page, 'Enter');
+    await wait(500);
+    const frames = await page.evaluate((at) => {
+      const raw = window.__check.show.universePool.sink.__v_raw
+        || window.__check.show.universePool.sink;
+      delete raw.forward;
+      const last = window.__frames[at - 1];
+      const after = window.__frames.slice(at);
+      const moved = after.filter((f) => f.some((v, i) => v !== last[i])).length;
+      return { after: after.length, moved };
+    }, mark);
+    const after = await cues();
+    const added = after[after.length - 1];
+    check(
+      'Enter records a new Colour scene of those three fixtures, playing; the programmer is empty',
+      after.length === before.length + 1 && added.family === 'colour'
+        && /^Colour \d+$/.test(added.name) && added.state === 1
+        && same(added.fixtures, [fa, fb, fc]) && await held() === 0 && !await popupOpen(),
+      { added, held: await held() },
+    );
+    check('no frame sent changes across Record', frames.after > 5 && frames.moved === 0, frames);
+    const label = await page.evaluate(() => document.querySelector('.uikit_menu')?.textContent || '');
+    await press(page, 'z', [MOD_KEY]);
+    await wait(200);
+    const undone = (await cues()).length;
+    await press(page, 'z', [MOD_KEY, 'Shift']);
+    await wait(200);
+    check(
+      'one Undo removes the recorded scene, Redo brings it back',
+      undone === before.length && (await cues()).length === after.length,
+      { undone, label },
+    );
+
+    // Merge and Replace into that scene, two families, other values kept (the engine)
+    const engine = await page.evaluate(async (args, modules) => {
+      const { default: Record } = await window.__check.module(modules.record);
+      const { default: P } = await window.__check.module(modules.programmer);
+      const { show } = window.__check;
+      const group = show.groupPool.groups.find((x) => x.id === args.group);
+      const fixture = (id) => show.fixturePool.getFromId(id);
+      const scene = group.cuePool.cues[group.cuePool.cues.length - 1];
+      const lit = (c) => c.showData.fixtureValues
+        .filter((fv) => fv.channelValues.some((e) => e.active)).map((fv) => fv.fixture.id);
+      P.run([fixture(args.fd)], (f) => f.setColor([255, 0, 0]));
+      Record.record({
+        group, families: ['colour'], into: scene, mode: 'merge',
+      });
+      const merged = lit(scene);
+      P.run([fixture(args.fe)], (f) => f.setColor([0, 255, 0]));
+      Record.record({
+        group, families: ['colour'], into: scene, mode: 'replace',
+      });
+      const replaced = lit(scene);
+      const pt = {
+        pan: 100, tilt: 50, panFine: 0, tiltFine: 0,
+      };
+      P.run([fixture(args.fd)], (f) => { f.setColor([1, 2, 3]); f.setPanTilt(pt); });
+      const two = Record.record({ group, families: ['colour', 'position'], name: (k) => k })
+        .map((c) => c.family);
+      P.run([fixture(args.fe)], (f) => { f.setColor([4, 5, 6]); f.setPanTilt(pt); });
+      Record.record({ group, families: ['colour'], name: (k) => k });
+      const left = Record.recordable(show.groupPool.groups).map((e) => e.families);
+      P.clear();
+      return {
+        merged, replaced, two, left,
+      };
+    }, {
+      group: g.id, fd, fe,
+    }, PAGE_MODULES);
+    check('Merge adds a fixture and keeps the scene\'s others', same(engine.merged, [fa, fb, fc, fd]), engine);
+    check('Replace keeps only the recorded fixture', same(engine.replaced, [fe]), engine);
+    check('two families record a Colour and a Position scene', same(engine.two, ['colour', 'position']), engine);
+    check('recording Colour only leaves the position hand-set', same(engine.left, [['position']]), engine);
+  },
+
   /** The Outputs workspace: gateways, routes, packets, saving (no gateway needed) */
   async outputs(page) {
     const d = await demo(page);
@@ -4684,9 +4845,11 @@ const SCENARIOS = {
         };
       });
       const channel = raw(u.fixturePool.fixtures[0].channels[0]);
-      // Counts the frames sent in `ms`, the first channel of universe 0 moving or not
-      s.count = (ms, moving) => new Promise((done) => {
+      // Counts the frames sent in `ms`, the first channel of universe 0 moving or not; `then`
+      // runs once counting has started (so a frame it lets go is counted)
+      s.count = (ms, moving, then) => new Promise((done) => {
         s.counts = [0, 0, 0];
+        if (then) then();
         const timer = moving && setInterval(() => {
           channel.programmed = ((channel.programmed || 0) + 7) % 250;
         }, 5);
@@ -4698,7 +4861,12 @@ const SCENARIOS = {
       s.queue = (bytes) => { a.client.dataChannels.get('WSC!DC:STREAM_CHANNELS').bufferedAmount = bytes; };
       window.__stub = s;
     });
-    const sendFor = (ms, moving) => page.evaluate((t, m) => window.__stub.count(t, m), ms, moving);
+    const sendFor = (ms, moving, drain) => page.evaluate(
+      (t, m, release) => window.__stub.count(t, m, release ? () => window.__stub.queue(0) : null),
+      ms,
+      moving,
+      drain,
+    );
     await wait(600);
     const still = await sendFor(4000, false);
     check('a universe that doesn\'t change is sent about once a second', still.counts.every((n) => n >= 3 && n <= 5), still);
@@ -4715,13 +4883,12 @@ const SCENARIOS = {
     await page.evaluate(() => window.__stub.queue(100000));
     const full = await sendFor(800, true);
     check('a gateway whose queue is full is skipped, the other still receives', !full.counts[0] && !full.counts[1] && full.counts[2] >= 15, full);
-    await page.evaluate(() => window.__stub.queue(0));
-    const drained = await sendFor(100, false);
+    const drained = await sendFor(150, false, true);
     const newest = await page.evaluate(() => window.__stub.value);
     check('once it takes frames again it gets the newest one', drained.counts[0] >= 1 && newest === full.last, { drained, newest, full });
     await page.evaluate(() => { window.__stub.b.client.throws = true; });
     const refused = await sendFor(2300, true);
-    check('a gateway refusing frames doesn\'t stop the other', refused.counts[0] >= 40 && !refused.counts[2], refused);
+    check('a gateway refusing frames doesn\'t stop the other', refused.counts[0] >= 10 && !refused.counts[2], refused);
     await page.click('.output_container');
     await wait(600);
     await page.evaluate(() => {

@@ -22,6 +22,7 @@ is open, nothing behind it reacts to keys.
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, or <kbd>Ctrl</kbd>+<kbd>Y</kbd> (not on a Mac) | Redo it |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | Visualizer settings |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | Outputs |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | Record what you set by hand into scenes ([Recording from the stage](/programming/scenes#recording-from-the-stage)) |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Clear the programmer ([Playing a show](/programming/playback#the-programmer)) |
 | <kbd>Space</kbd> | Pause or resume the show ([Playing a show](/programming/playback#the-clock)) |
 

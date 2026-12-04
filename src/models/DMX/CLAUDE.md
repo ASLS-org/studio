@@ -93,7 +93,10 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   `Programmer.writing`, `Fixture.setChannel` stores into `programmed` (checked before
   `Claims.writer`). Park is `Fixture.park` / `unpark`, saved as `showData.parked` (index → value);
   the programmer is never saved and `Programmer.reset()` runs on show clear. The UI reads
-  `Programmer.state` (reactive id lists), not the channels.
+  `Programmer.state` (reactive id lists), not the channels. **Record** (`record.js`) writes the
+  held values of a group's fixtures into scenes (one per family, `writeEntry`) in one
+  `History.step`, starts them with `Cue.startAtFull()` (Fade In skipped, first update run at
+  once: a new Live animation waits a frame), then clears those channels.
 - **Masters (master.model.js):** applied in `Universe.packFrame` too, never written to channels
   (they'd leak into fades, kept values and the rest). `Master.prepare()` runs once per tick
   (`UniversePool.processFrame`) and sets each group's raw `output.factor` (knob, Blackout,
