@@ -65,7 +65,9 @@ fixtures in the programmer read **· prog** after their address.
   fixture.
 
 Hand values never become the base cues come back to: with nothing playing, a cleared dimmer goes
-back to 0. To keep a look, make it a [scene](/programming/scenes).
+back to 0. To keep a look, **Record** it into a scene: **Record** in the Channels widget's header,
+or **Preferences → Record** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>)
+([Recording from the stage](/programming/scenes#recording-from-the-stage)).
 
 ### Parking a Channel
 

@@ -99,6 +99,29 @@ doesn't change. The next sections give it values.
 
 <LivePreview preset="cuepool-add" />
 
+## Recording from the Stage
+
+You can also build a look live and then save it as a scene, the way a lighting desk works:
+
+1. In the [universe view](/programming/patching#trying-a-fixture), set your fixtures by hand.
+   Those values go into the [programmer](/programming/playback#the-programmer) and show on stage
+   at once.
+2. Press **Record** in the **Channels** widget's header, or **Preferences → Record**
+   (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) from any view.
+3. Pick the **Group** the scene goes into. Each group says how many of its fixtures you set by
+   hand: only those are recorded.
+4. Untick any **Families** you don't want. Each family ticked becomes its own scene, since a group
+   plays one cue per family.
+5. Under **Into**, keep **New cue**, or pick an existing scene of that family (with one family
+   ticked):
+   - **Merge** adds your values and keeps the scene's others;
+   - **Replace** keeps only your values for that family.
+6. Press **Record** (or <kbd>Enter</kbd>).
+
+The scene starts playing at full straight away, and those values leave the programmer, so nothing
+on stage moves. Values you set for other families, or on fixtures outside the group, stay in the
+programmer. **Edit → Undo** takes the recording back.
+
 ## Cue Settings
 
 These are the settings of *Sunset*'s Colour scene, in two columns (an effect adds its **Loop
