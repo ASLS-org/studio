@@ -64,6 +64,7 @@
     <newshow-popup v-model="newProjectPopupState" />
     <saveas-popup v-model="saveasPopupState" />
     <outputs-popup v-model="connectionsPopupState" />
+    <record-popup v-model="recordPopupState" />
     <versions-popup v-model="versionsPopupState" />
   </uk-flex>
 </template>
@@ -83,6 +84,7 @@ import NewshowPopup from './_popups/popup.newshow.vue';
 import SaveasPopup from './_popups/popup.saveas.vue';
 import VersionsPopup from './_popups/popup.versions.vue';
 import OutputsPopup from './_popups/outputs/popup.outputs.vue';
+import RecordPopup from './_popups/popup.record.vue';
 
 /**
  * Window events that end an edit gesture and trigger a save state check
@@ -117,6 +119,7 @@ export default {
     SaveasPopup,
     VersionsPopup,
     OutputsPopup,
+    RecordPopup,
   },
   data() {
     return {
@@ -231,6 +234,14 @@ export default {
               },
             },
             {
+              name: 'Record',
+              shortcut: 'Ctrl+Shift+r',
+              icon: 'circle',
+              callback: () => {
+                this.openRecord();
+              },
+            },
+            {
               name: 'Clear programmer',
               shortcut: 'Ctrl+Shift+c',
               icon: 'close',
@@ -294,6 +305,10 @@ export default {
      * Outputs popup state
      */
     connectionsPopupState: modal('toolbar.connections', 'app'),
+    /**
+     * Record popup display state
+     */
+    recordPopupState: modal('toolbar.record', 'app'),
     /**
      * Versions popup display state (File → Versions…)
      */
@@ -475,6 +490,12 @@ export default {
     clearProgrammer() {
       Programmer.clear();
       this.$liveTicker?.bump();
+    },
+    /**
+     * Opens Record, when the programmer holds hand-set values (else there is nothing to record)
+     */
+    openRecord() {
+      if (Programmer.state.held.length) this.recordPopupState = true;
     },
     /**
      * Toggle between show's play & pause states

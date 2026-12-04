@@ -467,6 +467,22 @@ class Cue {
   }
 
   /**
+   * Plays the cue at full at once, its Fade In skipped this once (Record: the stage keeps the
+   * look the programmer let go). Its values are written now, so the next frame already has them,
+   * even while the show is paused; a cue already playing just keeps playing
+   *
+   * @public
+   */
+  startAtFull() {
+    const raw = toRaw(this);
+    if (raw.animationId !== null && raw.animationId !== undefined && !raw.releasing) return;
+    this.cue(true);
+    raw.fadeFrom = 1;
+    // A new Live animation first runs a frame later: write the values now (the merge keeps them)
+    raw._update(Live.time);
+  }
+
+  /**
    * Stops the cue at once: off Live, back to full strength for edits made while stopped. Its
    * families go to what still plays, else rest
    *
