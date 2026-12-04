@@ -106,7 +106,8 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
 - **Frames:** `Live.onFrame(fn)` callbacks run after the animations on every tick, also while
   paused or stopped. `UniversePool` uses one to pack each universe's persistent `frame`
   (`Uint8Array(512)`) and hand it to `UniversePool.sink` (the output pool, raw), which sends it on
-  the universe's enabled routes (skill `wsc-output`). Output, and later the visualizer, read
+  the universe's enabled routes when it changed, else once a second, and skips a busy gateway
+  (skill `wsc-output`). Output, and later the visualizer, read
   frames, never channel objects.
 - **Live:** `Live.add(updateFn, quantize = 0, fps = 60, onReady)` returns an id. With `quantize`
   (in beats, fractions allowed) the callback starts on the next multiple of that many beats of

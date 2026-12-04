@@ -18,7 +18,8 @@ Protocol spec: https://github.com/ASLS-org/WSC
 ```
 OutputPool (models/DMX/output.pool.model.js)
 ├─ outputs: WscGateway (plugins/wsc.connection.js)   saved as `outputs`: name, remote, port, autoConnect
-│    session (reactive): status, attempt, rtt, system, log, errored, lost   never saved
+│    session (reactive): status, attempt, rtt, system, log, errored, lost, traffic   never saved
+│    traffic (markRaw counters), published once a second as session.traffic
 │    new WscClient(...) built directly (not createClient), keepalive STATE_QUERY every 1000 ms,
 │    lost after 3000 ms without answer or client.state ERROR → reconnect 1, 2, 4, 8 s then 10 s
 │    until disconnect(); STATE_ERROR → log + errored (cleared when the inspector shows the log)
@@ -26,7 +27,8 @@ OutputPool (models/DMX/output.pool.model.js)
      iface, address, universeNumber (Art-Net = 15-bit port-address), params, enabled
      transport + packet options rebuilt on change (SDK builders, params), never per tick
 Every Live tick (Live.onFrame, also while paused or stopped):
-   UniversePool.processFrame() → universe.packFrame() → sink.forward(universe.id, frame)
+   UniversePool.processFrame() → sink.startFrame(now): each gateway busy or not, once per tick
+     → universe.packFrame() → sink.forward(universe.id, frame)
      → OutputPool._sending (raw, per universe, rebuilt by refresh()) → route.forward(client, frame)
         WscPacket.create(STREAM_CHANNELS, {universe: n, startChannel: 1, values}, {TR+GW flags, transport})
 UI: toolbar/_popups/outputs/ (popup.outputs.vue: flow + pages), toolbar OUTPUT indicator
@@ -34,6 +36,21 @@ UI: toolbar/_popups/outputs/ (popup.outputs.vue: flow + pages), toolbar OUTPUT i
 Electron: main.js spawns bundled `wsc-server-node18-<os>-<arch>` (version = WSC_VERSION in .env)
 Browser: user runs the gateway (`@asls/wsc-server`) themselves, default 127.0.0.1:4515
 ```
+
+**What is sent:** a frame that differs from the universe's last one, else one per `REFRESH_MS`
+(1 s); a rebuilt route or a (re)opened session (`traffic.session`) sends at once. A **busy** gateway
+is skipped and its entries stay `pending`, so the newest frame goes once it is ready:
+`WscGateway.busy(now)` = `STREAM_CHANNELS` channel `bufferedAmount` > `BUSY_QUEUE_BYTES` (64 KB), or
+a keepalive unanswered for `LATE_MS` (250 ms). It reads the client's internal `dataChannels` Map
+(2.2.0; not `getDataChannel`, which opens channels): recheck it on an upgrade. A throwing `send()`
+is a skip. Skips make `OutputPool.state` `busy` (`--accent-amber`).
+
+**Gateway limit** (bundled gateway 2.2.0-rc.6, Art-Net, one MacBook, 2026-12-04): the gateway runs
+out before Studio, and the computer's power state decides where. Plugged in: 256 changing universes
+arrive in full (p95 delay 35-46 ms), 384 at 39 and 512 at 31 frames/s with skips (p95 delay about
+0.33 s). In Low Power Mode on battery: 64 in full, 128 at 46, 256 at 25 frames/s; without skipping
+the delay grew to about 4 s and the session dropped. Studio's pack and send: about 2 ms a tick at 256
+changing, 1.1 ms when static; `startFrame` and `forward` allocate nothing. Check `pmset -g` first.
 
 ## API essentials (2.2.0)
 
@@ -115,4 +132,5 @@ saving, dead `sendLighting`, hand-copied tables. Left:
 4. Kill the gateway: *Reconnecting* after 3–4 s; restart it: back within a second or two, frames
    resume. Disconnect stops the retries.
 5. Save → reload: gateways and routes come back; connecting never sets `*`.
-6. `npm run app:check -- --only outputs` covers routes, packets, saving and older files.
+6. `npm run app:check -- --only outputs` covers routes, packets, saving, older files, and sending
+   (on change, refresh, busy, refused sends, two gateways) with stub clients.
