@@ -31,7 +31,8 @@ shortcut, which works without opening the menu ([Shortcuts](/reference/shortcuts
 The **show's name** in the middle gets a `*` when it has changes you haven't saved
 ([Showfiles](/rig/showfiles#where-your-show-lives)). The **clock** on the right holds the
 **BPM**, the play state and **Tap Tempo** ([Playing a show](/programming/playback#the-clock)). **OUTPUT**, at the far right, shows
-whether your universes reach your lights (green: sending, red: a gateway lost) and opens
+whether your universes reach your lights (green: sending, amber: a gateway can't keep up, red: a
+gateway lost) and opens
 **Outputs** ([The OUTPUT indicator](/rig/outputs#the-output-indicator)).
 
 ### Undo and Redo

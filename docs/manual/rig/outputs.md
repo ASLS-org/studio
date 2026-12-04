@@ -59,14 +59,29 @@ destination deletes it (a gateway takes its routes with it). Changes apply at on
 While connected, Studio checks the gateway every second. If it stops answering, Studio says so
 and tries again on its own (after 1, 2, 4 and 8 seconds, then every 10 seconds) until it's back
 or you press **Disconnect**; the routes send again as soon as it reconnects. The page also shows
-the **Gateway computer** (its name, system, how long the gateway has run, its load) and the
-gateway's **Log**: a line per event (connecting, connected, lost, anything the gateway refused),
+the gateway's [Traffic](#traffic), the **Gateway computer** (its name, system, how long the gateway
+has run, its load) and the gateway's **Log**: a line per event (connecting, connected, lost, anything the gateway refused),
 newest at the bottom, errors in red.
+
+### Traffic
+
+While a gateway is connected, its page shows what Studio sent it in the last second:
+
+| Row | What it shows |
+| --- | --- |
+| **Universes** | How many universes go through it, and how many of them are changing |
+| **Frames sent** | Frames sent per second. A frame is one universe's 512 values |
+| **Skipped** | Frames not sent because the gateway couldn't take them. Normally 0; amber when not |
+
+A gateway can fall behind when many universes change at once. Studio then skips frames and sends
+the newest values as soon as the gateway is ready, so your lights may look less smooth but don't
+run seconds late. The **Log** notes when skipping starts and stops.
 
 ## 3. Route a Universe
 
 A **route** sends one universe through one gateway to one receiver. A universe can have several:
-two nodes, or Art-Net and sACN at once.
+two nodes, Art-Net and sACN at once, or the same universe through two gateways. A slow or lost
+gateway doesn't hold back the others.
 
 1. Click the universe, then the gateway it goes through, then **Add** in the **Destinations**
    header. The route opens: Art-Net to `127.0.0.1:6454`, with the next free universe number.
@@ -74,8 +89,8 @@ two nodes, or Art-Net and sACN at once.
 3. **Address**: your node's address. **Port** `6454` is the Art-Net port.
 4. **Net · Subnet · Universe**: the Art-Net universe the node listens to.
 
-A route that is **Forwarding** sends the universe every frame while its gateway is connected, whether the
-show plays, is paused or stopped. Turn **Forwarding** off to hold it back without losing its
+A route that is **Forwarding** sends the universe each time its values change, and once a second
+when they don't, while its gateway is connected, whether the show plays, is paused or stopped. Turn **Forwarding** off to hold it back without losing its
 settings: the list then reads "not forwarding".
 
 | Setting | Shown for | Description |
@@ -112,6 +127,7 @@ The dot next to **OUTPUT** in the toolbar sums up what is sent:
 | Grey | Nothing is sent: no route is on, or their gateways are disconnected |
 | Green | Every route that is on is sending |
 | Gold | A gateway is connecting or reconnecting |
+| Amber | A gateway can't keep up, so frames are being skipped. Hover the dot for its name |
 | Red | A gateway has been gone for more than 10 seconds, or reported an error. Hover the dot for its name |
 
 ## Check That It Works

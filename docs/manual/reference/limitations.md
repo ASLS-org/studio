@@ -11,6 +11,7 @@ it. The rest of the manual only describes what works. Found something else? Repo
 | **sACN**: the bundled gateway doesn't send it yet, and shows no error | Use Art-Net; most sACN nodes also accept Art-Net |
 | **DMX512** (USB and serial interfaces), **KiNET**, **Modbus**, **OSC** and **Raw** aren't verified yet | Prefer an Art-Net node |
 | Studio can't tell which protocols a gateway supports, so it offers them all | Check [What's verified](/rig/outputs#what-s-verified) |
+| A gateway can't carry any number of universes changing at once. The limit depends on its computer: on one laptop, 256 when plugged in, but only 64 on battery in low power mode. Above it, frames are skipped and OUTPUT turns amber | Plug the gateway's computer in, close other programs, or share the universes between gateways on several computers |
 
 ## Programming
 
