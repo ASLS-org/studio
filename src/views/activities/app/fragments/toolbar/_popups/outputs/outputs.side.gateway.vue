@@ -46,6 +46,19 @@
       />
     </outputs-row>
 
+    <template v-if="traffic.length">
+      <outputs-row section="Traffic" />
+      <outputs-row
+        v-for="line in traffic"
+        :key="line.label"
+        :label="line.label"
+      >
+        <p :class="{ outputs_side_warning: line.warning }">
+          {{ line.value }}
+        </p>
+      </outputs-row>
+    </template>
+
     <template v-if="system.length">
       <outputs-row section="Gateway computer" />
       <outputs-row
@@ -108,8 +121,8 @@ function duration(seconds) {
 }
 
 /**
- * @component The Outputs side page of a gateway: where it runs, Connect on load, its session, the
- * computer it runs on, and what happened.
+ * @component The Outputs side page of a gateway: where it runs, Connect on load, its session, its
+ * traffic, the computer it runs on, and what happened.
  */
 export default {
   name: 'OutputsSideGateway',
@@ -154,6 +167,18 @@ export default {
         { label: 'Running for', value: info.uptime !== undefined ? duration(info.uptime) : '' },
         { label: 'CPU load', value: sys.cpuLoad !== undefined ? `${Math.round(sys.cpuLoad)} %` : '' },
       ].filter((line) => line.value);
+    },
+    /**
+     * What it was sent in the last second (while connected)
+     */
+    traffic() {
+      const { traffic } = this.session;
+      if (!traffic || this.session.status !== GATEWAY_STATUS.CONNECTED) return [];
+      return [
+        { label: 'Universes', value: `${traffic.universes}, ${traffic.changing} changing` },
+        { label: 'Frames sent', value: `${traffic.sent} /s` },
+        { label: 'Skipped', value: `${traffic.skipped} /s`, warning: traffic.skipped > 0 },
+      ];
     },
     activity() {
       return this.session.log.slice(-LOG_SHOWN);
@@ -214,6 +239,9 @@ export default {
 }
 .outputs_side_num {
   width: 64px;
+}
+.outputs_side_warning {
+  color: var(--accent-amber);
 }
 .outputs_log {
   flex: 1;

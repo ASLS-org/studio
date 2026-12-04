@@ -314,6 +314,10 @@ export default {
           || g.session.status === GATEWAY_STATUS.ERROR);
         return `Output lost: ${lost.map((g) => g.name).join(', ')}. Click to open Outputs`;
       }
+      if (this.outputState === OUTPUT_STATE.BUSY) {
+        const busy = pool.outputs.filter((g) => g.session.traffic?.skipped > 0);
+        return `A gateway can't keep up: frames are being skipped (${busy.map((g) => g.name).join(', ')}). Click to open Outputs`;
+      }
       return {
         [OUTPUT_STATE.IDLE]: 'Nothing is sent. Click to set up Outputs',
         [OUTPUT_STATE.CONNECTING]: 'Connecting to a gateway…',
@@ -620,6 +624,9 @@ export default {
 }
 .output_state_icon.connecting {
   background: var(--accent-gold);
+}
+.output_state_icon.busy {
+  background: var(--accent-amber);
 }
 .output_state_icon.lost {
   background: var(--accent-red);

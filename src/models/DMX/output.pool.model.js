@@ -3,6 +3,7 @@ import WscGateway, {
 } from '@/plugins/wsc.connection';
 import { WscTransport } from '@asls/wsc-sdk';
 import DmxRoute, { universeRange } from './route.model';
+import { DMX_UNIVERSE_LENGTH as FRAME_LENGTH } from './universe.model';
 import { markRaw, reactive, toRaw } from '../utils/reactivity';
 import History from './history';
 
@@ -15,8 +16,16 @@ export const OUTPUT_STATE = Object.freeze({
   IDLE: 'idle',
   SENDING: 'sending',
   CONNECTING: 'connecting',
+  BUSY: 'busy',
   LOST: 'lost',
 });
+
+/**
+ * An unchanged universe is sent again this often (ms), so receivers keep it
+ *
+ * @constant {Number} REFRESH_MS
+ */
+export const REFRESH_MS = 1000;
 
 const nextId = (items) => items.reduce((max, item) => Math.max(max, Number(item.id)), -1) + 1;
 
@@ -46,8 +55,12 @@ class OutputPool {
      * @type {Set<Number>}
      */
     this.conflicts = reactive(new Set());
-    // universe id → [{ route, gateway }] (raw): what the per-tick sender walks
+    // universe id → { last, changedAt, entries: [{ route, gateway, pending, sentAt, session }] }
+    // (raw): what the per-tick sender walks. `last` is the frame last seen, kept across refreshes
     this._sending = markRaw(new Map());
+    // The gateways with routes (raw), and the tick's time
+    this._gateways = markRaw([]);
+    this._now = 0;
     this._onRouteChange = (route) => toRaw(this).refresh(route);
   }
 
@@ -90,6 +103,8 @@ class OutputPool {
     if (!active.length) return OUTPUT_STATE.IDLE;
     if (active.some((g) => g.session.errored || g.session.lost
       || g.session.status === GATEWAY_STATUS.ERROR)) return OUTPUT_STATE.LOST;
+    if (active.some((g) => g.session.status === GATEWAY_STATUS.CONNECTED
+      && g.session.traffic?.skipped > 0)) return OUTPUT_STATE.BUSY;
     if (active.some((g) => g.session.status !== GATEWAY_STATUS.CONNECTED)) {
       return OUTPUT_STATE.CONNECTING;
     }
@@ -277,39 +292,114 @@ class OutputPool {
   refresh() {
     const raw = toRaw(this);
     const sending = raw._sending;
-    sending.clear();
+    sending.forEach((universe) => { universe.entries = []; });
+    const gateways = raw._gateways;
+    gateways.length = 0;
+    raw.outputs.forEach((g) => { toRaw(g).traffic.universes = []; });
     const keys = new Map();
     const { conflicts } = raw;
     conflicts.clear();
     raw.routes.forEach((r) => {
       const route = toRaw(r);
       if (!route.enabled) return;
-      const gateway = raw.outputs.find((g) => g.id === route.gatewayId);
-      if (!gateway) return;
+      const found = raw.outputs.find((g) => g.id === route.gatewayId);
+      if (!found) return;
+      const gateway = toRaw(found);
       const key = route.conflictKey;
       if (keys.has(key)) {
         conflicts.add(route.id);
         conflicts.add(keys.get(key));
       } else keys.set(key, route.id);
-      if (!sending.has(route.universeId)) sending.set(route.universeId, []);
-      sending.get(route.universeId).push(markRaw({ route, gateway: toRaw(gateway) }));
+      let universe = sending.get(route.universeId);
+      if (!universe) {
+        universe = markRaw({
+          last: new Uint8Array(FRAME_LENGTH), changedAt: -Infinity, entries: [],
+        });
+        sending.set(route.universeId, universe);
+      }
+      // A route (re)built sends at once
+      universe.entries.push(markRaw({
+        route, gateway, pending: true, sentAt: -Infinity, session: gateway.traffic.session,
+      }));
+      if (!gateways.includes(gateway)) gateways.push(gateway);
+      const { universes } = gateway.traffic;
+      if (!universes.includes(universe)) universes.push(universe);
+    });
+    sending.forEach((universe, id) => {
+      if (!universe.entries.length) sending.delete(id);
     });
   }
 
   /**
-   * Sends a packed universe frame on the universe's enabled routes whose gateway is connected.
-   * Per tick, on raw objects.
+   * Starts a tick's sending (called by the universe pool before its universes): notes the time
+   * and decides, once per gateway, whether it can take frames this tick. Per tick, on raw
+   * objects.
+   *
+   * @public
+   * @param {Number} now performance.now()
+   */
+  startFrame(now) {
+    this._now = now;
+    const gateways = this._gateways;
+    for (let i = 0; i < gateways.length; i++) {
+      const gateway = gateways[i];
+      gateway.traffic.busy = gateway.isConnected && gateway.busy(now);
+    }
+  }
+
+  /**
+   * Sends a packed universe frame on the universe's enabled routes whose gateway is connected:
+   * when it changed, else once a second; a route just built or a gateway just (re)connected
+   * sends at once. A busy gateway's frames are skipped (the newest goes once it takes frames
+   * again), and a send the connection refuses is a skip. Per tick, on raw objects.
    *
    * @public
    * @param {Number} universeId
    * @param {Uint8Array} frame
    */
   forward(universeId, frame) {
-    const entries = this._sending.get(universeId);
-    if (!entries) return;
+    const universe = this._sending.get(universeId);
+    if (!universe) return;
+    const { last, entries } = universe;
+    let changed = false;
+    for (let i = 0; i < FRAME_LENGTH; i++) {
+      if (last[i] !== frame[i]) {
+        changed = true;
+        break;
+      }
+    }
+    const now = this._now;
+    if (changed) {
+      last.set(frame);
+      universe.changedAt = now;
+    }
     for (let i = 0; i < entries.length; i++) {
-      const { route, gateway } = entries[i];
-      if (route.transport && gateway.isConnected) route.forward(gateway.client, frame);
+      const entry = entries[i];
+      const { route, gateway } = entry;
+      const { traffic } = gateway;
+      if (changed) entry.pending = true;
+      if (entry.session !== traffic.session) {
+        entry.session = traffic.session;
+        entry.pending = true;
+      }
+      if (route.transport && gateway.isConnected
+        && (entry.pending || now - entry.sentAt >= REFRESH_MS)) {
+        if (traffic.busy) {
+          entry.pending = true;
+          traffic.skipped += 1;
+        } else {
+          try {
+            route.forward(gateway.client, frame);
+            entry.pending = false;
+            entry.sentAt = now;
+            traffic.sent += 1;
+          } catch (err) {
+            // The connection refused it (its queue is full): the next tick sends the newest
+            entry.pending = true;
+            traffic.skipped += 1;
+          }
+        }
+      }
     }
   }
 
