@@ -4643,6 +4643,123 @@ const SCENARIOS = {
     check('the universe\'s Output widget lists its routes', widget === 1, widget);
     await click(page, '.universe_output .uikit_list_body .uikit_list_item_check');
     check('its check turns the route\'s forwarding off', await page.evaluate(() => window.__check.show.outputPool.routes[0].enabled === false));
+
+    // Sending, with stub clients on two gateways: A gets universes 0 and 1, B universe 0 too
+    await page.evaluate(() => {
+      const { show } = window.__check;
+      const pool = show.outputPool;
+      const raw = (o) => o.__v_raw || o;
+      while (pool.outputs.length) pool.delete(pool.outputs[0]);
+      const [a, b] = ['Stub A', 'Stub B'].map((name) => {
+        const gateway = raw(pool.addRaw({ name }));
+        const client = {
+          state: 2,
+          throws: false,
+          dataChannels: new Map([['WSC!DC:STREAM_CHANNELS', { bufferedAmount: 0 }]]),
+          send(message) {
+            if (message.typeName() === 'STATE_QUERY') {
+              setTimeout(() => { gateway._query.inFlight = false; }, 2);
+            } else if (client.throws) throw new Error('RTCDataChannel send queue is full');
+          },
+          stopKeepaliveSession() {},
+          close() {},
+        };
+        gateway.client = client;
+        gateway._onOpen(client);
+        return gateway;
+      });
+      const [u, v] = show.universePool.universes;
+      const s = {
+        a, b, counts: [0, 0, 0], value: null,
+      };
+      [[u, a, 0], [v, a, 1], [u, b, 2]].forEach(([universe, gateway, universeNumber], i) => {
+        const route = raw(pool.addRoute({
+          universe: universe.id, output: gateway.id, universeNumber,
+        }));
+        const { forward } = route;
+        route.forward = (client, frame) => {
+          forward.call(route, client, frame);
+          s.counts[i] += 1;
+          if (i === 0) s.value = frame[u.fixturePool.fixtures[0].chStart];
+        };
+      });
+      const channel = raw(u.fixturePool.fixtures[0].channels[0]);
+      // Counts the frames sent in `ms`, the first channel of universe 0 moving or not
+      s.count = (ms, moving) => new Promise((done) => {
+        s.counts = [0, 0, 0];
+        const timer = moving && setInterval(() => {
+          channel.programmed = ((channel.programmed || 0) + 7) % 250;
+        }, 5);
+        setTimeout(() => {
+          clearInterval(timer);
+          done({ counts: [...s.counts], last: channel.programmed });
+        }, ms);
+      });
+      s.queue = (bytes) => { a.client.dataChannels.get('WSC!DC:STREAM_CHANNELS').bufferedAmount = bytes; };
+      window.__stub = s;
+    });
+    const sendFor = (ms, moving) => page.evaluate((t, m) => window.__stub.count(t, m), ms, moving);
+    await wait(600);
+    const still = await sendFor(4000, false);
+    check('a universe that doesn\'t change is sent about once a second', still.counts.every((n) => n >= 3 && n <= 5), still);
+    const moving = await sendFor(1000, true);
+    check(
+      'a changing universe is sent as it changes, on both its gateways; the other one stays at once a second',
+      moving.counts[0] >= 20 && moving.counts[2] >= 20 && moving.counts[1] <= 2,
+      moving,
+    );
+    await wait(200);
+    await page.evaluate(() => { window.__stub.a.traffic.session += 1; });
+    const reconnected = await sendFor(100, false);
+    check('a gateway that reconnects is sent everything at once', reconnected.counts[0] >= 1 && reconnected.counts[1] >= 1, reconnected);
+    await page.evaluate(() => window.__stub.queue(100000));
+    const full = await sendFor(800, true);
+    check('a gateway whose queue is full is skipped, the other still receives', !full.counts[0] && !full.counts[1] && full.counts[2] >= 15, full);
+    await page.evaluate(() => window.__stub.queue(0));
+    const drained = await sendFor(100, false);
+    const newest = await page.evaluate(() => window.__stub.value);
+    check('once it takes frames again it gets the newest one', drained.counts[0] >= 1 && newest === full.last, { drained, newest, full });
+    await page.evaluate(() => { window.__stub.b.client.throws = true; });
+    const refused = await sendFor(2300, true);
+    check('a gateway refusing frames doesn\'t stop the other', refused.counts[0] >= 40 && !refused.counts[2], refused);
+    await page.click('.output_container');
+    await wait(600);
+    await page.evaluate(() => {
+      window.__stub.timer = setInterval(() => {
+        const [universe] = window.__check.show.universePool.universes;
+        const channel = universe.fixturePool.fixtures[0].channels[0];
+        (channel.__v_raw || channel).programmed = Date.now() % 250;
+      }, 5);
+      [...document.querySelectorAll('.outputs_flow_gateway .uikit_list_item')]
+        .find((r) => r.textContent.includes('Stub B')).click();
+    });
+    await wait(2300);
+    const busy = await page.evaluate(() => ({
+      state: window.__check.show.outputPool.state,
+      dot: document.querySelector('.output_state_icon').className,
+      title: document.querySelector('.output_container').getAttribute('title'),
+      warning: document.querySelector('.outputs_side_warning')?.textContent.trim(),
+      side: document.querySelector('.outputs_side').textContent,
+      log: window.__stub.b.session.log.filter((l) => l.text.startsWith('Can\'t keep up')).length,
+      saved: JSON.stringify(window.__check.show.showData.outputs).includes('traffic'),
+    }));
+    check(
+      'skipping shows: OUTPUT busy with the gateway\'s name, its Traffic, one log line; never saved',
+      busy.state === 'busy' && busy.dot.includes('busy') && busy.title.includes('Stub B')
+        && /^[1-9]\d* \/s$/.test(busy.warning || '') && busy.side.includes('Traffic') && busy.log === 1 && !busy.saved,
+      busy,
+    );
+    await page.evaluate(() => { window.__stub.b.client.throws = false; });
+    await wait(2600);
+    const back = await page.evaluate(() => {
+      clearInterval(window.__stub.timer);
+      return {
+        state: window.__check.show.outputPool.state,
+        log: window.__stub.b.session.log.at(-1).text,
+        warning: !!document.querySelector('.outputs_side_warning'),
+      };
+    });
+    check('it keeps up again: OUTPUT sending, a log line, no warning', back.state === 'sending' && back.log === 'Keeping up again' && !back.warning, back);
   },
 };
 

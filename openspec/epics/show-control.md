@@ -79,7 +79,8 @@ Studio never speaks Art-Net, OSC or MIDI itself: the gateway does.
 | 7b | `add-wsc-addressing` | Every playback and master in Studio gets a WSC address: cues as `lighting.cue.<id>` (per group), group masters and playback faders as `...intensity`, the grand master, chases and cue lists. One registry, shown in the UI and the manual, so inbound controls can target it without learning, and outbound feedback can name it | To explore (foundation for 8 to 10b) |
 | 8 | `add-show-triggers` | Cues and cue-list steps send WSC `CONTROL_CUE` / `CONTROL_PARAM` to other systems (QLab, media servers, Companion) through a chosen output and transport, with ACK and error feedback | To explore |
 | 9 | `add-timecode` | A timecode track per show driving cue lists and chases. Studio is either master (an internal clock sent as `STREAM_TIMECODE` over MTC, Art-Net or OSC) or chase (follows `STREAM_TIMECODE` from the gateway, with freewheel on dropouts and an offset). Frame rates 24, 25, 30 and 60 | To explore |
-| 10 | `add-output-scale` | Dozens of universes per gateway without frame drops (one `STREAM_CHANNELS` per universe per tick, packets reused), several gateways (a universe sent to two for redundancy), sACN priority, input merge (`STREAM_CHANNELS` in, HTP or LTP with Studio's output), node discovery and an output monitor (`STATE_*`) | To explore |
+| 10 | `add-output-scale` | Output under load, Studio side only: send a universe when it changes (at most 44 per second, refreshed once a second), skip a frame instead of queueing when a gateway is busy (send errors caught), a Traffic section on the gateway's page (universes, frames sent, skipped) and an amber OUTPUT state; a universe sent to two gateways checked. Rescoped 2026-12-02 from a bench (below) | Done (archived 2026-12-04) |
+| 10d | `add-output-network` | sACN priority, input merge (`STREAM_CHANNELS` in, HTP or LTP with Studio's output), node discovery. Split from 10: each needs gateway support first (upstream wishlist) | Waiting on WSC |
 | 10b | `add-external-control` | Studio driven from outside: MIDI and OSC controllers (`CONTROL_PARAM` in for faders and encoders, `CONTROL_CUE` in for buttons), MSC GO/Stop/Resume, Companion, keyboard mapping. A learn mode maps a received message to a Studio address. Feedback goes back out (controller LEDs and motor faders through `CONTROL_PARAM`) | To explore |
 | 10c | `add-rdm` | RDM over WSC: discover fixtures on a line, read and set their DMX addresses and modes, compare them with the patch | To explore |
 | 11 | `add-mvr-import` | MVR import (GDTF + positions from Vectorworks or Capture): patch and place a whole rig at once | To explore |
@@ -107,6 +108,21 @@ Found while building `rework-outputs`; work for the WSC spec and `asls-server`, 
 - Wire the existing sACN, serial and USB DMX forwarders into the stream gateway.
 - `WscClientManager.createClient` passes `onError` into the `onClose` slot.
 - A query id on `STATE_QUERY`, echoed by `STATE_ANSWER`, to time keepalives exactly.
+
+Found by the unit 10 bench (2026-12-02, this Mac, localhost, bundled gateway 2.2.0-rc.6, Art-Net,
+every universe sent every tick): up to 256 universes every frame arrived (delay p95 33 ms, Studio
+1.3 ms per tick); from about 300 universes (~9 MB/s) the gateway saturates (~150 % CPU), queues
+everything (delay 1 to 3 s, memory growing) and the session is lost when keepalives starve; at
+1024 the browser's send queue fills and `send()` throws. The limit follows the computer's power
+state: rerun on battery in Low Power Mode (2026-12-03), only 64 changing universes kept up. Spec 06
+says streams drop rather than queue; the implementation doesn't yet:
+
+- `STREAM_CHANNELS` on an unreliable, unordered data channel (`maxRetransmits: 0`,
+  `ordered: false`); the client opens every channel with the reliable, ordered default.
+- The gateway keeps the newest frame per universe and drops older ones, instead of queueing.
+- `WscClient.send()` throws "send queue is full" when the channel's buffer is full: drop the
+  packet (and report it) instead.
+- `getDataChannel`'s channel limit never triggers (`Object.keys` on a `Map`).
 
 ## Candidates (not planned yet)
 

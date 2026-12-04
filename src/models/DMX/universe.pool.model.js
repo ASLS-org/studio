@@ -35,6 +35,7 @@ class UniversePool {
    */
   processFrame() {
     if (this.master) this.master.prepare();
+    if (this.sink) this.sink.startFrame(performance.now());
     for (let i = 0; i < this.universes.length; i++) {
       const universe = this.universes[i];
       const frame = universe.packFrame(this.master);
