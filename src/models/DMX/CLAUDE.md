@@ -16,6 +16,7 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 │                │            Scene: per-fixture channel values + Fade (Bézier in/out)
 │                │            Effect: EffectPreset waves (sine/triangle/square), phase, spread
 │                └─ chasePool ChasePool → Chase → CueItemPool → CueItem (bar-grid timeline)
+├─ palettePool  PalettePool → Palette (named Colour, Position or Beam values per fixture)
 ├─ master       Master: chase "rows" across all groups; grand master, DBO, group factors
 ├─ outputPool   OutputPool → WscGateway (plugins/wsc.connection.js) + DmxRoute (route.model.js)
 └─ Live         live.model.js: singleton clock, BPM, tap tempo, animation pool
@@ -97,6 +98,13 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   held values of a group's fixtures into scenes (one per family, `writeEntry`) in one
   `History.step`, starts them with `Cue.startAtFull()` (Fade In skipped, first update run at
   once: a new Live animation waits a frame), then clears those channels.
+- **Palettes (palette.model.js, palettes.js):** copy, then link. A scene's `FixtureValue` keeps
+  real values plus `palettes` (`{family: paletteId}`, saved only when not empty); applying or
+  updating a palette writes its values into linked entries (`Palettes.update`, one step), so
+  playback never reads palettes. `valuesFor(fixture)`: its own saved values, else a saved
+  fixture's of the same type (`Palette.typeOf`), else null. Scene editor edits unlink their
+  family; `Programmer.links` remembers what was applied live, and Record keeps a link while the
+  held values still equal the palette's (`Palettes.heldPalette`).
 - **Masters (master.model.js):** applied in `Universe.packFrame` too, never written to channels
   (they'd leak into fades, kept values and the rest). `Master.prepare()` runs once per tick
   (`UniversePool.processFrame`) and sets each group's raw `output.factor` (knob, Blackout,
