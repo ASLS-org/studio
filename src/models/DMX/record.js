@@ -2,6 +2,7 @@ import { CUE_TYPES } from './cue.model';
 import { FAMILY_KEYS, familyAt } from './families';
 import History from './history';
 import Programmer from './programmer';
+import Palettes from './palettes';
 
 /**
  * How a recording goes into an existing scene
@@ -78,10 +79,12 @@ const Record = {
    * @param {?Scene} [options.into] an existing scene of the one family, else new scenes
    * @param {String} [options.mode] RECORD_MODES, for an existing scene
    * @param {Function} [options.name] `(familyKey) => String`, a new scene's name
+   * @param {PalettePool} [options.palettes] the show's palettes: a fixture still at the palette
+   * it took live is recorded linked to it
    * @returns {Array<Scene>} the scenes recorded into
    */
   record({
-    group, families, into = null, mode = RECORD_MODES.MERGE, name = (key) => key,
+    group, families, into = null, mode = RECORD_MODES.MERGE, name = (key) => key, palettes = null,
   }) {
     const fixtures = group.fixturePool.fixtures.filter((fixture) => Programmer.holds(fixture));
     const held = fixtures.map(heldChannels);
@@ -102,6 +105,9 @@ const Record = {
         if (!scene.getFixtureValueFromId(fixture.id)) scene.addFixture(fixture);
         const values = scene.getFixtureValueFromId(fixture.id);
         indexes.forEach((i) => values.writeEntry(i, fixture.channels[i].programmed));
+        const palette = Palettes.heldPalette(fixture, key, palettes);
+        if (palette) values.link(key, palette.id);
+        else values.unlink(key);
       });
       return scene;
     }));

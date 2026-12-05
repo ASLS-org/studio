@@ -1,4 +1,5 @@
 import { markRaw, reactive } from '../utils/reactivity';
+import { FAMILY_KEYS, familyAt } from './families';
 
 const MAX_DMX_VALUE = 255;
 
@@ -28,6 +29,35 @@ const Programmer = {
 
   // id → fixture (as the UI handed it), to clear them
   fixtures: markRaw(new Map()),
+
+  // id → { [familyKey]: paletteId }: the palette a fixture's family took live (Record keeps the
+  // link while the values still are the palette's)
+  links: markRaw(new Map()),
+
+  /**
+   * Notes the palette a fixture's family was given
+   *
+   * @public
+   * @param {Fixture} fixture
+   * @param {String} family a family key
+   * @param {Number} id the palette's ID
+   */
+  link(fixture, family, id) {
+    this.links.set(fixture.id, { ...(this.links.get(fixture.id) || {}), [family]: id });
+  },
+
+  /**
+   * The palette a fixture's family was given live, if any
+   *
+   * @public
+   * @param {Fixture} fixture
+   * @param {String} family a family key
+   * @returns {?Number} the palette's ID
+   */
+  linkOf(fixture, family) {
+    const links = this.links.get(fixture.id);
+    return links && family in links ? links[family] : null;
+  },
 
   /**
    * Writes into the programmer: `write(fixture)` for each fixture, its channel writes
@@ -80,6 +110,7 @@ const Programmer = {
     const list = fixtures || [...this.fixtures.values()];
     list.forEach((fixture) => {
       fixture.channels.forEach((channel) => { channel.programmed = null; });
+      this.links.delete(fixture.id);
       this.track(fixture);
     });
   },
@@ -96,6 +127,13 @@ const Programmer = {
     if (!own) return;
     own.programmed = null;
     own.fineChannels.forEach((fine) => { fixture.channels[fine.id - 1].programmed = null; });
+    // Its family no longer holds the palette it was given
+    const links = this.links.get(fixture.id);
+    const family = FAMILY_KEYS[familyAt(fixture.channels, fixture.channels.indexOf(own))];
+    if (links && family in links) {
+      const { [family]: gone, ...rest } = links;
+      this.links.set(fixture.id, rest);
+    }
     this.track(fixture);
   },
 
@@ -107,6 +145,7 @@ const Programmer = {
    */
   drop(fixture) {
     this.fixtures.delete(fixture.id);
+    this.links.delete(fixture.id);
     this.state.held = this.state.held.filter((id) => id !== fixture.id);
     this.state.parked = this.state.parked.filter((id) => id !== fixture.id);
   },
@@ -118,6 +157,7 @@ const Programmer = {
    */
   reset() {
     this.fixtures.clear();
+    this.links.clear();
     this.state.held = [];
     this.state.parked = [];
   },
