@@ -260,6 +260,12 @@ The channels widget then shows the selected cells' channels plus those of the wh
 master dimmer, a strobe). Fixtures without cells, such as the demo rig's heads, don't show the
 widget. [Cells](/rig/fixtures#cells) shows them on a 12-pixel bar.
 
+### Palettes
+
+The **Palettes** widget, after the fixture pool, puts a saved colour, position or beam on the
+selected fixtures in one click. Its **add** buttons save what they show as a new palette
+([Palettes](/programming/palettes)).
+
 ## Supported Channel Types
 
 Every channel is sent to your lights; which ones the visualizer draws is listed in

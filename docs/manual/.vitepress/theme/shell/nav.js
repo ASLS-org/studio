@@ -32,6 +32,7 @@ const PAGE_ICONS = {
   '/programming/patching': 'patch',
   '/programming/groups': 'fixture',
   '/programming/scenes': 'mixer',
+  '/programming/palettes': 'colorpreset',
   '/programming/effects': 'wave',
   '/programming/chases': 'line',
   '/programming/playback': 'control',
