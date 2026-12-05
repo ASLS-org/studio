@@ -79,8 +79,50 @@ class FixtureValue {
     // Keeping the original quickChannelsAccessors structure intact preserves
     // the public API while avoiding Object.keys()/nested iteration per frame.
     this._channels = [];
+    // The palette each family's values come from, by family key ({ colour: 3 }): saved
+    this._palettes = {};
 
     this.channelValues = channelValues;
+  }
+
+  /**
+   * The palettes its families link to, `{ [familyKey]: paletteId }`. Replaced whole, never
+   * edited in place
+   *
+   * @type {Object<String, Number>}
+   */
+  set palettes(palettes) {
+    if (History.on) History.record(this, 'palettes');
+    this._palettes = palettes || {};
+  }
+
+  get palettes() {
+    return this._palettes;
+  }
+
+  /**
+   * Links a family's values to a palette
+   *
+   * @public
+   * @param {String} family a family key
+   * @param {Number} id the palette's ID
+   */
+  link(family, id) {
+    if (this._palettes[family] === id) return;
+    this.palettes = { ...this._palettes, [family]: id };
+  }
+
+  /**
+   * Unlinks a family's values from its palette (they stay as they are)
+   *
+   * @public
+   * @param {String} family a family key
+   */
+  unlink(family) {
+    if (!(family in this._palettes)) return;
+    const next = { ...this._palettes };
+    delete next[family];
+    this.palettes = next;
   }
 
   /**
@@ -511,6 +553,8 @@ class Scene extends Cue {
 
         if (fixtureValue) {
           fixtureValue.channelValues = fixtureValueData.channelValues;
+          // Older shows have no links
+          if (fixtureValueData.palettes) fixtureValue.palettes = { ...fixtureValueData.palettes };
         }
       }
     }
@@ -557,6 +601,8 @@ class Scene extends Cue {
           id: fv.fixture.id,
         },
         channelValues: fv.channelValues,
+        // Only when linked: a scene without links saves as it always did
+        ...(Object.keys(fv.palettes).length ? { palettes: { ...fv.palettes } } : {}),
       })),
     });
   }

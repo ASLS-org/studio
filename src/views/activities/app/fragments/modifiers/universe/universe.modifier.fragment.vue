@@ -13,6 +13,13 @@
       @selection="selectFixtures"
       @delete="deleteFixtures"
     />
+    <palettes-widget
+      v-show="selectedFixture"
+      owner="universe"
+      @apply="applyPalette"
+      @add="addPalette"
+      @update="updatePalette"
+    />
     <fixture-settings-widget
       v-show="selectedFixture"
       ref="settings"
@@ -84,9 +91,11 @@ import modal from '@/views/mixins/modal.mixin';
 import LiveMixin from '@/views/mixins/live.mixin';
 import Programmer from '@/models/DMX/programmer';
 import History from '@/models/DMX/history';
+import Palettes from '@/models/DMX/palettes';
 import { channelSource } from '@/views/utils/channel.source';
 import { angleRange } from '@/views/utils/effect.scope';
 import FixturePoolWidget from '../_widgets/modifier.widget.fixture.pool.vue';
+import PalettesWidget from '../_widgets/modifier.widget.palettes.vue';
 import FixtureChannelsWidget from '../_widgets/modifier.widget.fixture.channels.vue';
 import WidgetColorPicker from '../_widgets/modifier.widget.colorpicker.vue';
 import PanTiltWidget from '../_widgets/modifier.widget.pantilt.vue';
@@ -110,6 +119,7 @@ export default {
     UniverseSettingsWidget,
     UniverseOutputWidget,
     FixturePoolWidget,
+    PalettesWidget,
     FixtureSettingsWidget,
     PositionToolWidget,
     FixtureChannelsWidget,
@@ -372,6 +382,41 @@ export default {
       });
       this.$show.refreshSaveState();
       this.$liveTicker.bump();
+    },
+    /**
+     * Puts a palette on the selected fixtures, in the programmer
+     *
+     * @public
+     * @param {Object} palette
+     */
+    applyPalette(palette) {
+      Palettes.applyLive(palette, this.selectedFixtures);
+      this.$liveTicker.bump();
+    },
+    /**
+     * Saves the selected fixtures' values on stage as a new palette
+     *
+     * @public
+     * @param {Object} add `{ family, name }`
+     */
+    addPalette({ family, name }) {
+      History.step('Add Palette', () => this.$show.palettePool.addRaw({
+        name,
+        family,
+        values: Palettes.capture(this.selectedFixtures, family, Palettes.stageValue),
+      }));
+      this.$show.refreshSaveState();
+    },
+    /**
+     * Saves the selected fixtures' values on stage into a palette: linked scenes follow
+     *
+     * @public
+     * @param {Object} palette
+     */
+    updatePalette(palette) {
+      const values = Palettes.capture(this.selectedFixtures, palette.family, Palettes.stageValue);
+      Palettes.update(palette, values, this.$show.groupPool.groups);
+      this.$show.refreshSaveState();
     },
     /**
      * Clears the selected fixtures from the programmer: they follow playback again

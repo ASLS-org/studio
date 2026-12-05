@@ -120,7 +120,9 @@ You can also build a look live and then save it as a scene, the way a lighting d
 
 The scene starts playing at full straight away, and those values leave the programmer, so nothing
 on stage moves. Values you set for other families, or on fixtures outside the group, stay in the
-programmer. **Edit → Undo** takes the recording back.
+programmer. **Edit → Undo** takes the recording back. Fixtures you set with a
+[palette](/programming/palettes#using-a-palette), and didn't change after, stay linked to it in the
+new scene.
 
 ## Cue Settings
 
@@ -174,6 +176,10 @@ click a head in **Scene Fixtures** to see its values (each has its own colour, f
 
 When several fixtures are selected, the channels widget shows every channel any of them has; a value
 goes to the fixtures that have that channel.
+
+To reuse a look you saved, click it in the **Palettes** widget, after **Scene Fixtures**: the
+selected fixtures take its values and stay linked to it, so they change when the palette does
+([Palettes](/programming/palettes)).
 
 > **Note:** In this release, <kbd>Ctrl</kbd>-selecting several fixtures doesn't work in the group's
 > first cue (the one selected when the group opens): set its fixtures one at a time

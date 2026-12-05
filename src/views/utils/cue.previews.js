@@ -12,6 +12,7 @@
 import { computed, effectScope, reactive } from 'vue';
 import { FAMILIES, FAMILY_KEYS, familyIndex } from '@/models/DMX/families';
 import { toRaw } from '@/models/utils/reactivity';
+import show from '@/singletons/show.singleton';
 import { rangeLabel } from './channel.presets';
 import {
   matchFixtures, mixColour, rangesOf, shapeKey, valueAt, viewAxis,
@@ -144,7 +145,8 @@ function sceneEntries(scene) {
     });
     if (entries.length) {
       items.push({
-        fixture, fixtureValue: toRaw(fixtureValue), entries,
+        // Its palette links, read reactively: linking or unlinking changes the line
+        fixture, fixtureValue: toRaw(fixtureValue), entries, links: fixtureValue.palettes || {},
       });
     }
   });
@@ -374,6 +376,24 @@ export function colourName(rgb) {
 const percent = (level) => Math.round(level * 100);
 
 /**
+ * The name of the palette every fixture of a scene's family links to, if they all link to one
+ * (read reactively, so a rename shows)
+ *
+ * @param {Array<Object>} fixtures the scene's entries of the family per fixture
+ * @param {Number} family family index
+ * @returns {?String}
+ */
+function linkedPalette(fixtures, family) {
+  const key = FAMILY_KEYS[family];
+  const ids = new Set(fixtures.map((item) => item.links[key]));
+  if (ids.size !== 1) return null;
+  const [id] = ids;
+  if (id === undefined) return null;
+  const palette = reactive(show).palettePool.palettes.find((p) => p.id === id);
+  return palette ? palette.name : null;
+}
+
+/**
  * Value line of a scene, for one family
  *
  * @param {Array<Object>} items the scene's entries per fixture (sceneEntries)
@@ -388,6 +408,8 @@ function sceneSummary(items, family) {
     }))
     .filter((item) => item.entries.length);
   if (!fixtures.length) return 'Empty';
+  const palette = linkedPalette(fixtures, family);
+  if (palette) return palette;
   if (family === FAMILIES.INTENSITY) {
     const levels = fixtures.map((item) => percent(levelOf(item.entries)));
     const low = Math.min(...levels);
