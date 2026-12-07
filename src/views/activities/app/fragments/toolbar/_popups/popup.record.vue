@@ -235,6 +235,7 @@ export default {
         into: this.into,
         mode: this.mode,
         name: this.nameOf,
+        palettes: this.$show.palettePool,
       });
       this.$liveTicker.bump();
       this.$show.refreshSaveState();

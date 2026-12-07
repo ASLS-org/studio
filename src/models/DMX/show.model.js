@@ -15,6 +15,8 @@ import Live from './live.model';
 import Claims from './claims';
 import Programmer from './programmer';
 import OutputPool from './output.pool.model';
+import PalettePool from './palette.pool.model';
+import Palettes from './palettes';
 import ShowStore from './show.store';
 import History from './history';
 import FixtureLibrary, { MissingFixtureError } from '../fixtures/fixture.library';
@@ -64,6 +66,7 @@ class Show extends EventEmitter {
     this.groupPool = new GroupPool();
     this.master = new Master(this.groupPool, this.fixturePool);
     this.outputPool = new OutputPool();
+    this.palettePool = new PalettePool();
     this.universePool.sink = this.outputPool;
     this.universePool.master = this.master;
     this.running = false;
@@ -111,6 +114,7 @@ class Show extends EventEmitter {
       fixtures: this.fixturePool.fixtures.map((f) => f.showData),
       universes: this.universePool.universes.map((u) => u.showData),
       groups: this.groupPool.groups.map((g) => g.showData),
+      palettes: this.palettePool.showData,
       visualizer: this.visualizerHandle.showData,
       outputs: this.outputPool.showData,
       routes: this.outputPool.routesData,
@@ -411,6 +415,17 @@ class Show extends EventEmitter {
   }
 
   /**
+   * Prepares the show's palettes from show data (an older show has none)
+   *
+   * @param {Object} showData show configuration object
+   */
+  preparePalettes(showData) {
+    (showData.palettes || []).forEach((data) => {
+      Palettes.fillLook(this.palettePool.addRaw(data), this.fixturePool.fixtures);
+    });
+  }
+
+  /**
    * Prepares show outputs from show data.
    *
    * @param {Object} showData hande toa show configuration object
@@ -469,6 +484,7 @@ class Show extends EventEmitter {
    */
   clearShowData() {
     this.groupPool.clearAll();
+    this.palettePool.clearAll();
     // The cleared show's claims on the stage and its programmer go with it
     Claims.reset();
     Programmer.reset();
@@ -610,6 +626,8 @@ class Show extends EventEmitter {
     this.loading.message = 'Loading groups data';
     this.loading.percentage = 90;
     this.prepareGroups(showData);
+
+    this.preparePalettes(showData);
 
     this.loading.message = 'Loading outputs';
     this.loading.percentage = 90;

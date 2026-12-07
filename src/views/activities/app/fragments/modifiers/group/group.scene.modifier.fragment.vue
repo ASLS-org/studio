@@ -18,6 +18,15 @@
       :selection="selectedIds"
       @selection="selectFixtures"
     />
+    <palettes-widget
+      v-show="fixtureValue"
+      owner="group"
+      :family="scene ? scene.family || null : null"
+      :savable="savableFamilies"
+      @apply="applyPalette"
+      @add="addPalette"
+      @update="updatePalette"
+    />
     <modifier-widget-cells
       v-if="fixtureValue && sceneCells.length"
       :key="selectionKey"
@@ -39,6 +48,7 @@
       ref="colorPicker"
       tabindex="0"
       :rgb-data="fixtureValue ? fixtureValue.getColor(selectedCells) : undefined"
+      :model-value="fixtureValue ? fixtureValue.getColor(selectedCells) : undefined"
       @input="updateFixtureColor"
     />
     <widget-pan-tilt
@@ -54,13 +64,17 @@
 <script>
 import { sameRanges } from '@/views/utils/channel.presets';
 import {
-  FAMILIES, familyIndex, familyOfAttribute,
+  FAMILIES, FAMILY_KEYS, familyAt, familyIndex, familyOfAttribute,
 } from '@/models/DMX/families';
+import History from '@/models/DMX/history';
+import Palettes from '@/models/DMX/palettes';
+import { PALETTE_FAMILIES } from '@/models/DMX/palette.model';
 import WidgetCurve from '../_widgets/modifier.widget.curve.vue';
 import WidgetColorPicker from '../_widgets/modifier.widget.colorpicker.vue';
 import WidgetPanTilt from '../_widgets/modifier.widget.pantilt.vue';
 import WidgetFixtureChannels from '../_widgets/modifier.widget.fixture.channels.vue';
 import ModifierWidgetCells from '../_widgets/modifier.widget.cells.vue';
+import PalettesWidget from '../_widgets/modifier.widget.palettes.vue';
 
 import WidgetSceneFixtures from './_widgets/group.scene.modifier.widget.fixtures.vue';
 
@@ -77,6 +91,7 @@ export default {
     WidgetColorPicker,
     WidgetPanTilt,
     ModifierWidgetCells,
+    PalettesWidget,
   },
   props: {
     /**
@@ -101,6 +116,19 @@ export default {
      *
      * @type {Array<Object>}
      */
+    /**
+     * The families a palette can be saved for from this scene: its own, when a selected fixture
+     * has an active value in it
+     *
+     * @type {Array<String>}
+     */
+    savableFamilies() {
+      const fixtures = this.selectedFixtureValues.map((fixtureValue) => fixtureValue.fixture);
+      const reader = this.scene ? Palettes.sceneReader(this.scene) : () => null;
+      const own = this.scene?.family;
+      return PALETTE_FAMILIES.filter((family) => (!own || family === own)
+        && Object.keys(Palettes.capture(fixtures, family, reader).values).length > 0);
+    },
     selectedFixtureValues() {
       const values = this.scene?.fixtureValues || [];
       const found = this.selectedIds
@@ -251,12 +279,19 @@ export default {
      */
     updateFixtureChannels(channel) {
       channel.targets.forEach((target) => {
-        target.fixtureValue.setQuickAccessor({
+        const { fixtureValue } = target;
+        fixtureValue.setQuickAccessor({
           type: target.type,
           qaIndex: target.qaIndex,
           value: channel.value,
           active: channel.active,
         });
+        // A value set by hand: the fixture no longer follows its palette for that family
+        const accessor = fixtureValue.getQuickAccessor(target);
+        if (accessor) {
+          const { channels } = fixtureValue.fixture;
+          fixtureValue.unlink(FAMILY_KEYS[familyAt(channels, accessor.id - 1)]);
+        }
       });
     },
     /**
@@ -268,6 +303,7 @@ export default {
     updateFixtureColor(rgbValue) {
       this.selectedFixtureValues.forEach((fixtureValue) => {
         fixtureValue.setColor(rgbValue, this.selectedCells);
+        fixtureValue.unlink('colour');
       });
     },
     /**
@@ -283,7 +319,48 @@ export default {
     updateFixturePanTilt(panTilt) {
       this.selectedFixtureValues.forEach((fixtureValue) => {
         fixtureValue.setPanTilt(panTilt, this.selectedCells);
+        fixtureValue.unlink('position');
       });
+    },
+    /**
+     * Links the selected fixtures to a palette: they take its values for its family
+     *
+     * @public
+     * @param {Object} palette
+     */
+    applyPalette(palette) {
+      // A scene sets its own family only
+      if (this.scene?.family && palette.family !== this.scene.family) return;
+      Palettes.applyScene(palette, this.selectedFixtureValues);
+      this.$show.refreshSaveState();
+    },
+    /**
+     * Saves the scene's values of the selected fixtures as a new palette
+     *
+     * @public
+     * @param {Object} add `{ family, name }`
+     */
+    addPalette({ family, name }) {
+      const fixtures = this.selectedFixtureValues.map((fixtureValue) => fixtureValue.fixture);
+      const captured = Palettes.capture(fixtures, family, Palettes.sceneReader(this.scene));
+      if (!Object.keys(captured.values).length) return;
+      History.step('Add Palette', () => this.$show.palettePool.addRaw({
+        name, family, ...captured,
+      }));
+      this.$show.refreshSaveState();
+    },
+    /**
+     * Saves the scene's values of the selected fixtures into a palette: linked scenes follow
+     *
+     * @public
+     * @param {Object} palette
+     */
+    updatePalette(palette) {
+      const fixtures = this.selectedFixtureValues.map((fixtureValue) => fixtureValue.fixture);
+      const captured = Palettes.capture(fixtures, palette.family, Palettes.sceneReader(this.scene));
+      if (!Object.keys(captured.values).length) return;
+      Palettes.update(palette, captured, this.$show.groupPool.groups);
+      this.$show.refreshSaveState();
     },
   },
 };

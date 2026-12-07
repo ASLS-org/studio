@@ -61,7 +61,7 @@ rules:
       (e.g. 'n/a: refactor, nothing users see changes')."
   specs:
     - "Capabilities are organised by product area. Reuse these paths before inventing new ones:
-      patching, fixtures, grouping, scenes, effects, chases, playback, live-engine, master,
+      patching, fixtures, grouping, scenes, palettes, effects, chases, playback, live-engine, master,
       showfile, undo-redo, output-wsc, visualizer, desktop-app, uikit."
     - Requirements describe user-observable behaviour (what the operator sees or the hardware
       receives), not class or file names.
