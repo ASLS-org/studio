@@ -21,10 +21,10 @@ icon.
 
 | Action | Does |
 | --- | --- |
-| **add** in a column | Saves the selected fixtures' values of that family as a new palette. Give it a name and press **Add** |
+| **add** in a column | Saves the selected fixtures' values of that family as a new palette. Give it a name and press **Add**. Greyed out when the selected fixtures have nothing of that family to save |
 | Click a palette | Puts it on the selected fixtures (see below). It is also the palette **Rename** and **Update** act on |
 | **Rename** (header) | Renames the palette you clicked last |
-| **Update** (header) | Saves the selected fixtures' values into the palette you clicked last: every scene linked to it changes |
+| **Update** (header) | Saves the selected fixtures' values into the palette you clicked last: every scene linked to it changes. Other fixture models in the palette keep their values |
 | Its trash icon, or <kbd>Delete</kbd> | Deletes the palette after a confirmation. Scenes linked to it keep their values |
 
 **Edit → Undo** takes back any of these in one step.
@@ -38,10 +38,23 @@ icon.
 Only that family is saved. In the universe view the palette takes what the stage shows; in the
 scene editor it takes the scene's active channels.
 
-**One fixture is enough for a whole type.** A palette remembers each fixture it was saved from,
-and its type (the same fixture model in the same mode). Put on a fixture it doesn't know, it uses
-the values of a saved fixture of the same type. So a colour saved on one *MAC Aura* works on every
-*MAC Aura*. A fixture with no saved fixture of its type is left alone.
+**A palette works on any fixture.** It remembers the exact values of each fixture it was saved
+from, so every fixture of the same model (in the same mode) gets exactly those. A colour saved on
+one *MAC Aura* works on every *MAC Aura*. Other models get the same look on their own channels:
+
+| Family | What another model gets |
+| --- | --- |
+| **Colour** | The same colour, mixed on its own colour channels (RGB, RGBW, CMY…) |
+| **Position** | The same angle, when both fixtures' pan and tilt ranges are known; otherwise the same pan and tilt values |
+| **Beam** | The same value on each channel of the same kind (zoom on zoom, focus on focus) |
+
+A position's angle is measured from each fixture's own body, not from the stage: a head hung
+another way, or with a profile that gives no angles, may point elsewhere. For hand-focused
+positions, aim one fixture of each model and press **Update** for each.
+
+Colour wheels, gobos and prisms are numbered differently on each model, so only fixtures of a
+model you saved get them. To set them on another model, save from that model too: one palette can
+hold several models.
 
 ## Using a Palette
 
@@ -50,8 +63,9 @@ the values of a saved fixture of the same type. So a colour saved on one *MAC Au
 values by hand.
 
 **In the scene editor**, a click writes the palette's values into the scene for the selected
-fixtures and links them to it. The cue pool's line for the scene shows the palette's name when
-all its fixtures use the same palette.
+fixtures and links them to it. A scene sets one family, so only its own column works there: in a
+Position scene, the Colour and Beam columns are greyed out. The cue pool's line for the scene
+shows the palette's name when all its fixtures use the same palette.
 
 **Recording** keeps the link. If you put a palette on fixtures in the universe view and then
 [record](/programming/scenes#recording-from-the-stage), the new scene is linked to that palette
