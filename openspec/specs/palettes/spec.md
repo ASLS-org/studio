@@ -7,15 +7,26 @@ live or linked from scenes, and every linked scene follows when a palette is upd
 ## Requirements
 
 ### Requirement: Palettes are saved looks for one family
-A palette SHALL have a name, a family (Colour, Position or Beam) and, for each fixture it was saved
-from, that fixture's values of the family. A fixture that isn't in the palette SHALL use the values
-of a saved fixture of the same type (same fixture model and mode); a fixture with neither SHALL be
-left unchanged. Palettes SHALL be saved with the show, and an older showfile SHALL open with none.
+A palette SHALL have a name, a family (Colour, Position or Beam), each saved fixture's values of
+that family, and a look that doesn't depend on the fixture model. A fixture SHALL take, in order:
+its own saved values while its model and mode are unchanged; else the values of a saved fixture of
+the same model and mode; else the look, put on its own channels. For Colour, the look is mixed on
+the fixture's colour channels; for Position, the aim is at the same angle when both fixtures' pan
+and tilt ranges are known, else the same pan and tilt values; for Beam, each channel takes the
+value of the saved channel of the same kind. A fixture with nothing to take SHALL be left
+unchanged. Palettes SHALL be saved with the show, and an older showfile SHALL open with none. A
+palette saved without a look SHALL get one when the show opens, from a fixture of a saved model,
+and the show SHALL stay saved.
 
 #### Scenario: Same type fills in
 - **GIVEN** a Colour palette saved from one MAC Aura set to blue
 - **WHEN** it is applied to three MAC Auras
 - **THEN** all three take blue
+
+#### Scenario: Another model
+- **GIVEN** a Colour palette saved from a MAC Aura set to blue
+- **WHEN** it is applied to a generic RGB par
+- **THEN** the par's red, green and blue channels read 0, 0 and 255
 
 #### Scenario: Reload
 - **GIVEN** a show with two palettes, saved
@@ -26,13 +37,19 @@ left unchanged. Palettes SHALL be saved with the show, and an older showfile SHA
 The universe view and the scene editor SHALL show a **Palettes** widget after the Fixture Pool,
 with one column per family (Colour, Position, Beam). Each column SHALL have **ADD** (asks for a
 name, prefilled like "Colour 1") and its palettes as rows with a bin. The header SHALL have
-**RENAME** and **UPDATE**, acting on the palette clicked last. Each add, update, rename and
-delete SHALL be one undo step.
+**RENAME** and **UPDATE**, acting on the palette clicked last. **ADD** and **UPDATE** SHALL be
+greyed out while the selected fixtures have nothing of that family to save: no channel of it in
+the universe view, no active value of it in the scene editor. Each add, update, rename and delete
+SHALL be one undo step.
 
 #### Scenario: Add from the stage
 - **GIVEN** the universe view with three fixtures selected, set to blue
 - **WHEN** the operator presses ADD in Colour and confirms the name
 - **THEN** the Colour column lists the new palette, holding those three fixtures' colour
+
+#### Scenario: Nothing to save
+- **GIVEN** the universe view with only fixtures that have no pan or tilt selected
+- **THEN** ADD in the Position column is greyed out
 
 #### Scenario: Delete
 - **WHEN** the operator deletes a palette with its bin and confirms
@@ -49,24 +66,36 @@ programmer, like any hand-set value.
 
 ### Requirement: Scenes link to palettes
 In the scene editor, clicking a palette SHALL set the scene's selected fixtures to its values for
-its family and link them to it. Editing a linked fixture's values of that family in the scene
-editor SHALL break its link. A scene whose fixtures with values in its family all link to one
-palette SHALL show that palette's name as its value line in the cue pool.
+its family and link them to it. Only palettes of the scene's family SHALL apply there; the other
+columns SHALL be greyed out. Editing a linked fixture's values of that family in the scene editor
+SHALL break its link. A scene whose fixtures with values in its family all link to one palette
+SHALL show that palette's name as its value line in the cue pool.
 
 #### Scenario: Link
 - **GIVEN** a Colour scene open with two fixtures selected
 - **WHEN** the operator clicks "Deep blue"
 - **THEN** both fixtures take its colour and link to it
 
+#### Scenario: Another family
+- **GIVEN** a Position scene open in the scene editor
+- **THEN** the Colour and Beam columns are greyed out, and a click on their palettes changes
+  nothing
+
 ### Requirement: Linked scenes follow their palette
 Updating a palette SHALL rewrite the values of every fixture linked to it, in every scene, at
-once, even while the scene plays. Deleting a palette SHALL leave linked scenes their values,
-unlinked.
+once, even while the scene plays. An update SHALL replace the saved values of the fixture models
+it saves and the look, and keep the saved values of other models. Deleting a palette SHALL leave
+linked scenes their values, unlinked.
 
 #### Scenario: Update follows
 - **GIVEN** two Colour scenes whose fixtures link to "Deep blue"
 - **WHEN** the operator updates "Deep blue" to green
 - **THEN** both scenes now set those fixtures to green
+
+#### Scenario: Update keeps other models
+- **GIVEN** a Colour palette saved from a MAC Aura and a generic RGB par, both blue
+- **WHEN** the operator updates it to green from the par alone
+- **THEN** the par's saved values are green, and the MAC Aura's are still blue
 
 #### Scenario: Editing breaks the link
 - **GIVEN** a scene whose fixtures link to "Deep blue"

@@ -102,7 +102,9 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   real values plus `palettes` (`{family: paletteId}`, saved only when not empty); applying or
   updating a palette writes its values into linked entries (`Palettes.update`, one step), so
   playback never reads palettes. `valuesFor(fixture)`: its own saved values, else a saved
-  fixture's of the same type (`Palette.typeOf`), else null. Scene editor edits unlink their
+  fixture's of the same type (`Palette.typeOf`), else `lookFor` (the model-free `look`: rgb mix,
+  angle via `cell.access`, beam kinds; `fillLook` builds a missing one on load), else null.
+  `update` replaces only the models it saves. Scene editor edits unlink their
   family; `Programmer.links` remembers what was applied live, and Record keeps a link while the
   held values still equal the palette's (`Palettes.heldPalette`).
 - **Masters (master.model.js):** applied in `Universe.packFrame` too, never written to channels
