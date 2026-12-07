@@ -4830,6 +4830,85 @@ const SCENARIOS = {
     }, g.id, ids, PAGE_MODULES);
     check('Record links the fixtures still at the palette, not the one changed after', same(recorded, [0, 0, null]), recorded);
 
+    // Another model takes it: a generic RGB par patched now, its colour mixed from the palette
+    await openUniverse(page, u.id);
+    const par = await page.evaluate(async (uid, modules) => {
+      const { default: FL } = await window.__check.module(modules.library);
+      const { show } = window.__check;
+      const universe = show.universePool.universes.find((x) => x.id === uid);
+      const profile = await FL.getProfile('ofl', 'generic', 'rgb-fader');
+      const f = show.fixturePool.addRaw({
+        profile,
+        manufacturer: 'generic',
+        model: 'rgb-fader',
+        name: 'Par',
+        mode: 0,
+        universe: uid,
+        chStart: universe.findChStartAutoPatch(profile.modes[0].channels.length, 1),
+      });
+      universe.patchFixture(f);
+      return f.id;
+    }, u.id, PAGE_MODULES);
+    await select([par]);
+    await wait(300);
+    await reveal();
+    // Which columns' ADD is on, in the widget of the panel in view
+    const adds = () => page.evaluate(() => [...[...document.querySelectorAll('.palettes_widget')]
+      .find((e) => e.offsetParent).querySelectorAll('.palette_column_add')]
+      .map((b) => !b.classList.contains('disabled')));
+    check('a par with no pan, tilt or beam: only Colour\'s ADD is on', same(await adds(), [true, false, false]), await adds());
+    await pick('Lime');
+    check('a model the palette wasn\'t saved from takes its colour', same(await colours([par]), [[255, 255, 255]]), await colours([par]));
+    await handSet([par], [0, 255, 0]);
+    await click(page, '.palettes_widget .widget_header_actions .uikit_button', /update/i);
+    const models = await page.evaluate((list) => {
+      const { show } = window.__check;
+      const palette = show.palettePool.palettes[0];
+      return {
+        models: Object.values(palette.values).map((v) => v.type.split('/')[2]).sort(),
+        aura: palette.valuesFor(show.fixturePool.getFromId(list[0])),
+        swatch: palette.look && Array.from(palette.look.rgb),
+      };
+    }, ids);
+    check(
+      'UPDATE from the par alone keeps the MAC Aura\'s values, and the swatch turns green',
+      same(models.models, ['mac-aura', 'rgb-fader']) && Object.values(models.aura).some((v) => v === 255)
+        && same(models.swatch, [0, 255, 0]),
+      models,
+    );
+    await page.evaluate(async (modules) => {
+      const { default: P } = await window.__check.module(modules.programmer);
+      P.clear();
+    }, PAGE_MODULES);
+
+    // A Position scene: the Colour column is greyed out and a click on it changes nothing
+    const posScene = await page.evaluate((gid) => {
+      const group = window.__check.show.groupPool.groups.find((x) => x.id === gid);
+      const cue = group.cuePool.cues.find((c) => c.type === 0 && c.family === 'position');
+      return { id: cue.id };
+    }, g.id);
+    await openGroup(page, g.name);
+    await selectCueTile(page, posScene);
+    await wait(300);
+    await reveal();
+    const greyed = await page.evaluate(() => [...[...document.querySelectorAll('.palettes_widget')]
+      .find((e) => e.offsetParent).querySelectorAll('.palette_column_list')]
+      .map((l) => l.classList.contains('disabled')));
+    await pick('Lime');
+    const posUses = await page.evaluate((gid, cid) => {
+      const cue = window.__check.show.groupPool.groups.find((x) => x.id === gid)
+        .cuePool.cues.find((c) => c.id === cid);
+      return {
+        colour: cue.usedFamilies[1],
+        linked: cue.fixtureValues.some((fv) => 'colour' in fv.palettes),
+      };
+    }, g.id, posScene.id);
+    check(
+      'in a Position scene Colour and Beam are greyed out; a click on a colour palette changes nothing',
+      same(greyed, [true, false, true]) && !posUses.colour && !posUses.linked,
+      { greyed, posUses },
+    );
+
     // Saved with the show, back after a reload, the show still saved
     // Ctrl+S, as the operator saves (no recovery copy is left to offer), out of the field
     await page.evaluate(() => document.activeElement?.blur());
