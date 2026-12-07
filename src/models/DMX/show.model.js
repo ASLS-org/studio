@@ -16,6 +16,7 @@ import Claims from './claims';
 import Programmer from './programmer';
 import OutputPool from './output.pool.model';
 import PalettePool from './palette.pool.model';
+import Palettes from './palettes';
 import ShowStore from './show.store';
 import History from './history';
 import FixtureLibrary, { MissingFixtureError } from '../fixtures/fixture.library';
@@ -419,7 +420,9 @@ class Show extends EventEmitter {
    * @param {Object} showData show configuration object
    */
   preparePalettes(showData) {
-    (showData.palettes || []).forEach((data) => this.palettePool.addRaw(data));
+    (showData.palettes || []).forEach((data) => {
+      Palettes.fillLook(this.palettePool.addRaw(data), this.fixturePool.fixtures);
+    });
   }
 
   /**

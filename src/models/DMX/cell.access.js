@@ -185,3 +185,31 @@ export function hasPanTilt(channels, cells = null) {
   return targets(channels, cells, (c) => isAxisChannel(c, 'Pan')).length > 0
     && targets(channels, cells, (c) => isAxisChannel(c, 'Tilt')).length > 0;
 }
+
+/**
+ * Angle range (degrees) of a fixture's Pan or Tilt channel, from its profile's capabilities
+ *
+ * @public
+ * @param {Object} fixture Fixture
+ * @param {String} kind 'Pan' or 'Tilt'
+ * @returns {?Number} null when the profile gives no angles
+ */
+export function angleRange(fixture, kind) {
+  const channels = fixture?.mode?.channels || [];
+  const channel = channels.find((c) => !c.isFine && (c.attribute === kind || c.type === kind));
+  if (!channel) return null;
+  const key = kind.toLowerCase();
+  let min = Infinity;
+  let max = -Infinity;
+  (channel.capabilities || []).forEach((capability) => {
+    const entity = capability.entities && capability.entities[key];
+    if (!entity) return;
+    [entity.start, entity.end, entity.value].forEach((v) => {
+      if (Number.isFinite(v)) {
+        min = Math.min(min, v);
+        max = Math.max(max, v);
+      }
+    });
+  });
+  return max > min ? max - min : null;
+}

@@ -49,16 +49,18 @@ function linkedValues(groups, id, family) {
  */
 const Palettes = {
   /**
-   * The family's values of fixtures as a palette saves them, read through `read(fixture, index)`
+   * The family's values of fixtures as a palette saves them, read through `read(fixture, index)`,
+   * and the look other models take (from the first fixture that has one)
    *
    * @public
    * @param {Array<Fixture>} fixtures
    * @param {String} family a family key
    * @param {Function} read `(fixture, index) => ?Number` (null: not saved)
-   * @returns {Object} palette values
+   * @returns {{values: Object, look: ?Object}} `values` empty when there is nothing to save
    */
   capture(fixtures, family, read) {
     const values = {};
+    let look = null;
     fixtures.forEach((fixture) => {
       const channels = {};
       familyIndexes(fixture, family).forEach((i) => {
@@ -67,9 +69,39 @@ const Palettes = {
       });
       if (Object.keys(channels).length) {
         values[fixture.id] = { type: Palette.typeOf(fixture), channels };
+        look = look || Palette.lookOf(fixture, family, channels);
       }
     });
-    return values;
+    return { values, look };
+  },
+
+  /**
+   * Whether any of the fixtures has a channel of a family (something a palette could save)
+   *
+   * @public
+   * @param {Array<Fixture>} fixtures
+   * @param {String} family a family key
+   * @returns {Boolean}
+   */
+  hasFamily(fixtures, family) {
+    return fixtures.some((fixture) => familyIndexes(fixture, family).length > 0);
+  },
+
+  /**
+   * Gives a palette loaded without a look one, from a show fixture of a model it saved (palettes
+   * saved before looks existed). Not an edit: the show stays saved
+   *
+   * @public
+   * @param {Palette} palette
+   * @param {Array<Fixture>} fixtures the show's fixtures
+   */
+  fillLook(palette, fixtures) {
+    if (palette.look) return;
+    const saved = Object.values(palette.values);
+    for (let i = 0; i < fixtures.length && !palette.look; i++) {
+      const entry = saved.find((s) => s.type === Palette.typeOf(fixtures[i]));
+      if (entry) palette.look = Palette.lookOf(fixtures[i], palette.family, entry.channels);
+    }
   },
 
   /**
@@ -168,16 +200,21 @@ const Palettes = {
   },
 
   /**
-   * Gives a palette new values: every scene fixture value linked to it takes them
+   * Gives a palette new values: those of the models saved replace theirs, other models keep
+   * theirs, the look is the new one. Every scene fixture value linked to it takes them
    *
    * @public
    * @param {Palette} palette
-   * @param {Object} values palette values (see capture)
+   * @param {{values: Object, look: ?Object}} captured what `capture` read
    * @param {Array<Group>} groups the show's groups
    */
-  update(palette, values, groups) {
+  update(palette, captured, groups) {
     History.step(`Update ${palette.name}`, () => {
-      palette.values = values;
+      const types = Object.values(captured.values).map((saved) => saved.type);
+      const kept = Object.fromEntries(Object.entries(palette.values)
+        .filter(([, saved]) => !types.includes(saved.type)));
+      palette.values = { ...kept, ...captured.values };
+      if (captured.look) palette.look = captured.look;
       Palettes.write(palette, linkedValues(groups, palette.id, palette.family));
     });
   },
