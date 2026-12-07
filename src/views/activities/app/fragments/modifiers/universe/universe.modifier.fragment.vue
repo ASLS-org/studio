@@ -16,6 +16,7 @@
     <palettes-widget
       v-show="selectedFixture"
       owner="universe"
+      :savable="savableFamilies"
       @apply="applyPalette"
       @add="addPalette"
       @update="updatePalette"
@@ -92,6 +93,7 @@ import LiveMixin from '@/views/mixins/live.mixin';
 import Programmer from '@/models/DMX/programmer';
 import History from '@/models/DMX/history';
 import Palettes from '@/models/DMX/palettes';
+import { PALETTE_FAMILIES } from '@/models/DMX/palette.model';
 import { channelSource } from '@/views/utils/channel.source';
 import { angleRange } from '@/views/utils/effect.scope';
 import FixturePoolWidget from '../_widgets/modifier.widget.fixture.pool.vue';
@@ -181,6 +183,15 @@ export default {
     selectedFixtures() {
       const ids = new Set(this.selectedIds);
       return (this.universe.fixturePool?.fixtures || []).filter((fixture) => ids.has(fixture.id));
+    },
+    /**
+     * The families a palette can be saved for from the stage: those the selected fixtures have
+     * channels of
+     *
+     * @type {Array<String>}
+     */
+    savableFamilies() {
+      return PALETTE_FAMILIES.filter((family) => Palettes.hasFamily(this.selectedFixtures, family));
     },
     /**
      * Fixtures of the other universes (faint on the Position Tool's map)
@@ -400,10 +411,10 @@ export default {
      * @param {Object} add `{ family, name }`
      */
     addPalette({ family, name }) {
+      const captured = Palettes.capture(this.selectedFixtures, family, Palettes.stageValue);
+      if (!Object.keys(captured.values).length) return;
       History.step('Add Palette', () => this.$show.palettePool.addRaw({
-        name,
-        family,
-        values: Palettes.capture(this.selectedFixtures, family, Palettes.stageValue),
+        name, family, ...captured,
       }));
       this.$show.refreshSaveState();
     },
@@ -414,8 +425,9 @@ export default {
      * @param {Object} palette
      */
     updatePalette(palette) {
-      const values = Palettes.capture(this.selectedFixtures, palette.family, Palettes.stageValue);
-      Palettes.update(palette, values, this.$show.groupPool.groups);
+      const captured = Palettes.capture(this.selectedFixtures, palette.family, Palettes.stageValue);
+      if (!Object.keys(captured.values).length) return;
+      Palettes.update(palette, captured, this.$show.groupPool.groups);
       this.$show.refreshSaveState();
     },
     /**

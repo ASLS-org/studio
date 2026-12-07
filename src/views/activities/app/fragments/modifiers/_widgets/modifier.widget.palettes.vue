@@ -13,7 +13,10 @@
         class="palette_column"
         :class="`palette_column_${column.key}`"
       >
-        <div class="palette_column_title">
+        <div
+          class="palette_column_title"
+          :title="column.hint"
+        >
           <span
             class="palette_column_icon"
             :class="maskIcons[column.icon]"
@@ -25,7 +28,10 @@
             class="palette_column_add"
             icon="new"
             label="add"
-            :title="`Saves the selected fixtures' ${column.label.toLowerCase()} as a palette`"
+            :disabled="!column.savable"
+            :title="column.savable
+              ? `Saves the selected fixtures' ${column.label.toLowerCase()} as a palette`
+              : `The selected fixtures have no ${column.label.toLowerCase()} to save`"
             @click="openAdd(column)"
           />
         </div>
@@ -33,6 +39,7 @@
           class="palette_column_list"
           :items="column.items"
           :selection="markedId === null ? [] : [markedId]"
+          :disabled="column.disabled"
           deletable
           no-highlight
           empty-text="No palettes"
@@ -76,14 +83,8 @@ import { maskClass } from '@/views/components/uikit/icons/icon.mask';
 import { readColor } from '@/models/DMX/cell.access';
 import Palettes from '@/models/DMX/palettes';
 import History from '@/models/DMX/history';
+import { PALETTE_FAMILIES } from '@/models/DMX/palette.model';
 import PopupPalette from './modifier.popup.palette.vue';
-
-/**
- * The families a palette can be made for, in column order
- *
- * @constant {Array<String>} PALETTE_FAMILIES
- */
-const PALETTE_FAMILIES = ['colour', 'position', 'beam'];
 
 /**
  * Icons of the heads and rows, as mask classes
@@ -115,6 +116,20 @@ export default {
     owner: {
       type: String,
       default: 'universe',
+    },
+    /**
+     * The only family whose palettes apply here (a scene's), null for all
+     */
+    family: {
+      type: String,
+      default: null,
+    },
+    /**
+     * The families the selected fixtures have something of to save (ADD and UPDATE)
+     */
+    savable: {
+      type: Array,
+      default: () => PALETTE_FAMILIES,
     },
   },
   emits: ['apply', 'add', 'update'],
@@ -176,16 +191,29 @@ export default {
           icon: 'save',
           title: "Saves the selected fixtures' values into the palette clicked last: every scene "
             + 'linked to it follows',
-          disabled: !this.marked,
+          disabled: !this.marked || !this.savable.includes(this.marked.family)
+            || (!!this.family && this.marked.family !== this.family),
           callback: () => this.$emit('update', this.marked),
         },
       ];
+    },
+    /**
+     * The name of the only family that applies here
+     *
+     * @type {String}
+     */
+    familyLabel() {
+      return this.family && FAMILY_LOOKS[this.family] ? FAMILY_LOOKS[this.family].label : '';
     },
     columns() {
       return PALETTE_FAMILIES.map((key) => ({
         key,
         label: FAMILY_LOOKS[key].label,
         icon: FAMILY_LOOKS[key].icon,
+        disabled: !!this.family && key !== this.family,
+        hint: this.family && key !== this.family
+          ? `This scene sets ${this.familyLabel}: only its palettes apply` : null,
+        savable: (!this.family || key === this.family) && this.savable.includes(key),
         items: this.pool.ofFamily(key).map((palette) => ({
           id: palette.id,
           name: palette.name,
@@ -197,13 +225,14 @@ export default {
   },
   methods: {
     /**
-     * A colour palette's colour, from its first saved fixture still in the show
+     * A colour palette's colour: its look, else from its first saved fixture still in the show
      *
      * @public
      * @param {Object} palette
      * @returns {?String} CSS colour
      */
     swatchOf(palette) {
+      if (palette.look && palette.look.rgb) return `rgb(${palette.look.rgb.join(',')})`;
       const ids = Object.keys(palette.values);
       for (let i = 0; i < ids.length; i++) {
         const fixture = this.$show.fixturePool.fixtures.find((f) => f.id === Number(ids[i]));

@@ -21,6 +21,8 @@
     <palettes-widget
       v-show="fixtureValue"
       owner="group"
+      :family="scene ? scene.family || null : null"
+      :savable="savableFamilies"
       @apply="applyPalette"
       @add="addPalette"
       @update="updatePalette"
@@ -66,6 +68,7 @@ import {
 } from '@/models/DMX/families';
 import History from '@/models/DMX/history';
 import Palettes from '@/models/DMX/palettes';
+import { PALETTE_FAMILIES } from '@/models/DMX/palette.model';
 import WidgetCurve from '../_widgets/modifier.widget.curve.vue';
 import WidgetColorPicker from '../_widgets/modifier.widget.colorpicker.vue';
 import WidgetPanTilt from '../_widgets/modifier.widget.pantilt.vue';
@@ -113,6 +116,19 @@ export default {
      *
      * @type {Array<Object>}
      */
+    /**
+     * The families a palette can be saved for from this scene: its own, when a selected fixture
+     * has an active value in it
+     *
+     * @type {Array<String>}
+     */
+    savableFamilies() {
+      const fixtures = this.selectedFixtureValues.map((fixtureValue) => fixtureValue.fixture);
+      const reader = this.scene ? Palettes.sceneReader(this.scene) : () => null;
+      const own = this.scene?.family;
+      return PALETTE_FAMILIES.filter((family) => (!own || family === own)
+        && Object.keys(Palettes.capture(fixtures, family, reader).values).length > 0);
+    },
     selectedFixtureValues() {
       const values = this.scene?.fixtureValues || [];
       const found = this.selectedIds
@@ -313,6 +329,8 @@ export default {
      * @param {Object} palette
      */
     applyPalette(palette) {
+      // A scene sets its own family only
+      if (this.scene?.family && palette.family !== this.scene.family) return;
       Palettes.applyScene(palette, this.selectedFixtureValues);
       this.$show.refreshSaveState();
     },
@@ -324,10 +342,10 @@ export default {
      */
     addPalette({ family, name }) {
       const fixtures = this.selectedFixtureValues.map((fixtureValue) => fixtureValue.fixture);
+      const captured = Palettes.capture(fixtures, family, Palettes.sceneReader(this.scene));
+      if (!Object.keys(captured.values).length) return;
       History.step('Add Palette', () => this.$show.palettePool.addRaw({
-        name,
-        family,
-        values: Palettes.capture(fixtures, family, Palettes.sceneReader(this.scene)),
+        name, family, ...captured,
       }));
       this.$show.refreshSaveState();
     },
@@ -339,8 +357,9 @@ export default {
      */
     updatePalette(palette) {
       const fixtures = this.selectedFixtureValues.map((fixtureValue) => fixtureValue.fixture);
-      const values = Palettes.capture(fixtures, palette.family, Palettes.sceneReader(this.scene));
-      Palettes.update(palette, values, this.$show.groupPool.groups);
+      const captured = Palettes.capture(fixtures, palette.family, Palettes.sceneReader(this.scene));
+      if (!Object.keys(captured.values).length) return;
+      Palettes.update(palette, captured, this.$show.groupPool.groups);
       this.$show.refreshSaveState();
     },
   },
