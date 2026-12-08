@@ -2,7 +2,9 @@
   <uk-widget
     :default-docked="defaultDocked"
     :header="headerData"
+    :action="noPresets ? null : addAction"
     class="pantilt_widget"
+    :class="{ no_presets: noPresets }"
     dockable
   >
     <div
@@ -78,10 +80,20 @@
         />
       </uk-flex>
     </uk-flex>
+    <!-- Saved positions (the show's presets), at the right end -->
+    <modifier-presets
+      v-if="!noPresets"
+      ref="presets"
+      family="position"
+      @preset="pickPreset"
+      @save-preset="(data) => $emit('save-preset', data)"
+    />
   </uk-widget>
 </template>
 
 <script>
+import ModifierPresets from './modifier.presets.vue';
+
 /**
  * @component PanTilt
  * @namespace activities/app/fragments/modifiers/widgets
@@ -93,7 +105,22 @@ export default {
     // or, for full vue 3 compat in this component:
     MODE: 3,
   },
+  components: {
+    ModifierPresets,
+  },
   props: {
+    /**
+     * Opt-in: no presets list and no ADD, at the widget's old width (a page without a show, such
+     * as the manual's home)
+     */
+    noPresets: Boolean,
+    /**
+     * Whether the selection has a pan or tilt to save as a preset (the header's ADD)
+     */
+    presetsSavable: {
+      type: Boolean,
+      default: true,
+    },
     panTilt: {
       type: Object,
       default: () => ({
@@ -105,7 +132,7 @@ export default {
     },
     defaultDocked: Boolean,
   },
-  emits: ['input'],
+  emits: ['input', 'preset', 'save-preset'],
   data() {
     return {
       headerData: {
@@ -122,6 +149,22 @@ export default {
     };
   },
   computed: {
+    /**
+     * The header's ADD: saves the selection's position as a preset
+     *
+     * @type {Object}
+     */
+    addAction() {
+      return {
+        icon: 'new',
+        text: 'add',
+        title: this.presetsSavable
+          ? "Saves the selection's position as a preset"
+          : 'The selection has no position to save',
+        disabled: !this.presetsSavable,
+        callback: () => this.$refs.presets?.openSave(),
+      };
+    },
     tickStyle() {
       const width = this.grid ? this.grid.clientWidth - 12 : 0;
       const height = this.grid ? this.grid.clientHeight - 12 : 0;
@@ -160,6 +203,15 @@ export default {
     this.tiltFine = this.panTilt.tiltFine;
   },
   methods: {
+    /**
+     * A saved position picked: the panel puts it on the selection (or links the scene's fixtures)
+     *
+     * @public
+     * @param {Palette} preset
+     */
+    pickPreset(preset) {
+      this.$emit('preset', preset);
+    },
     update() {
       this.$emit('input', {
         pan: this.pan,
@@ -214,14 +266,20 @@ export default {
 <style scoped>
 /* Crosshair and guide lines are drawing, not borders: they stay 1px */
 .pantilt_widget {
-  min-width: var(--widget-width-lg);
-  width: fit-content;
+  /* Its old width plus the presets list: the grid keeps its square */
+  min-width: calc(var(--widget-width-xl) + var(--widget-width-sm));
+  width: calc(var(--widget-width-xl) + var(--widget-width-sm));
+}
+.pantilt_widget.no_presets {
+  min-width: var(--widget-width-xl);
+  width: var(--widget-width-xl);
 }
 .textual {
   padding: var(--space-5);
   height: 100%;
 }
 .pan_tilt {
+  flex-shrink: 0;
   overflow: hidden;
   position: relative;
   top: -1px;

@@ -35,10 +35,10 @@ The terms this manual uses, in alphabetical order.
 | **Mode** (fixture) | A fixture's DMX setup: how many channels it uses and in what order. It must match the mode set on the light itself. [Fixture Library](/rig/fixtures#finding-a-fixture) |
 | **NOW** | The line in each cue pool column's head: what the stage shows of that family and where it comes from (a cue, a chase's item, **kept** from a stopped cue, or **rest**). It only shows. [The Cue Pool](/programming/scenes#the-cue-pool) |
 | **OFL (Open Fixture Library)** | A free, community-made library of fixture descriptions. Studio has 480 of them built in. [Fixture Library](/rig/fixtures) |
-| **Palette** | A named colour, position or beam, saved once and put on fixtures in one click. Scenes that use it stay linked and change when it is updated. [Palettes](/programming/palettes) |
 | **Park** | Locks a channel at a value above everything else (cues, the programmer, **Clear**) until you unpark it; saved with the show. [Parking a channel](/programming/playback#parking-a-channel) |
 | **Patch** | Telling Studio which lights you have, at which addresses, in which universes. [Patching](/programming/patching) |
 | **Phase** | Where a fixture is on an effect's waveform, in degrees. Spreading phases makes a movement travel across the rig. [Effects](/programming/effects#how-an-effect-moves) |
+| **Preset** | A named colour or position, saved once and put on fixtures in one click. Scenes that use it stay linked and change when it is overwritten. [Presets](/programming/palettes) |
 | **Programmer** | Where the values you set by hand in the universe view go: they win over every cue until you **Clear** them, and aren't saved. [The programmer](/programming/playback#the-programmer) |
 | **Quantize** | When a chase you start actually begins: at once, or on the next bar, half bar, beat or half beat. [Chases](/programming/chases#chase-settings) |
 | **Record** | Saves the values you set by hand (the programmer) into a group's scenes, one per family. The scenes play at once and the programmer lets go, so the stage doesn't change. [Recording from the stage](/programming/scenes#recording-from-the-stage) |

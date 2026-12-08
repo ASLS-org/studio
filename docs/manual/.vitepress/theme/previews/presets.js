@@ -142,9 +142,9 @@ const PRESETS = {
   },
   'fixture-color': {
     title: 'Color Picker',
-    width: 560,
+    width: 810,
     height: STRIP,
-    componentWidth: 560,
+    componentWidth: 810,
     componentHeight: STRIP,
     stage: true,
     component: FixtureControl,
@@ -153,9 +153,9 @@ const PRESETS = {
   },
   'fixture-pantilt': {
     title: 'Pan/Tilt',
-    width: 350,
+    width: 650,
     height: STRIP,
-    componentWidth: 350,
+    componentWidth: 650,
     componentHeight: STRIP,
     stage: true,
     component: FixtureControl,

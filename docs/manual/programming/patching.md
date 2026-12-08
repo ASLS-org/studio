@@ -239,12 +239,19 @@ the **Mode** list switches them between HSV, RGB and CMY. **Hex code** shows the
 (red 255, green 128, blue 128 gives white 128 and red 127). Amber, UV and lime stay on their
 faders.
 
+The list on the right holds the show's **colour presets**: click one to put it on the selected
+fixtures, or press **ADD** in the header to save the current colour as a new one
+([Presets](/programming/palettes)).
+
 <LivePreview preset="fixture-color" />
 
 ### Pan/Tilt
 
 Drag the point to aim a moving head. **Set fine channels** also moves the fine pan and tilt
 channels, for 256 steps between two coarse values, on fixtures that have them.
+
+The list on the right holds the show's **position presets**, used the same way as colour presets
+([Presets](/programming/palettes)).
 
 <LivePreview preset="fixture-pantilt" />
 
@@ -260,11 +267,6 @@ The channels widget then shows the selected cells' channels plus those of the wh
 master dimmer, a strobe). Fixtures without cells, such as the demo rig's heads, don't show the
 widget. [Cells](/rig/fixtures#cells) shows them on a 12-pixel bar.
 
-### Palettes
-
-The **Palettes** widget, after the fixture pool, puts a saved colour, position or beam on the
-selected fixtures in one click. Its **add** buttons save what they show as a new palette
-([Palettes](/programming/palettes)).
 
 ## Supported Channel Types
 

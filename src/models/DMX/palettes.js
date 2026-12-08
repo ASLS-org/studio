@@ -49,6 +49,25 @@ function linkedValues(groups, id, family) {
  */
 const Palettes = {
   /**
+   * The scenes with a fixture linked to a palette, each once, in group and cue order
+   *
+   * @public
+   * @param {Palette} palette
+   * @param {Array<Group>} groups the show's groups
+   * @returns {Array<{group: Group, scene: Scene}>}
+   */
+  linkedScenes(palette, groups) {
+    const scenes = [];
+    groups.forEach((group) => group.cuePool.cues.forEach((cue) => {
+      if (cue.type !== CUE_TYPES.SCENE) return;
+      if (cue.fixtureValues.some((values) => values.palettes[palette.family] === palette.id)) {
+        scenes.push({ group, scene: cue });
+      }
+    }));
+    return scenes;
+  },
+
+  /**
    * The family's values of fixtures as a palette saves them, read through `read(fixture, index)`,
    * and the look other models take (from the first fixture that has one)
    *
@@ -207,9 +226,11 @@ const Palettes = {
    * @param {Palette} palette
    * @param {{values: Object, look: ?Object}} captured what `capture` read
    * @param {Array<Group>} groups the show's groups
+   * @param {String} [name] a new name, in the same undo step
    */
-  update(palette, captured, groups) {
+  update(palette, captured, groups, name = null) {
     History.step(`Update ${palette.name}`, () => {
+      if (name && name !== palette.name) palette.name = name;
       const types = Object.values(captured.values).map((saved) => saved.type);
       const kept = Object.fromEntries(Object.entries(palette.values)
         .filter(([, saved]) => !types.includes(saved.type)));
@@ -228,11 +249,24 @@ const Palettes = {
    * @param {Array<Group>} groups the show's groups
    */
   remove(palette, pool, groups) {
-    History.step('Delete Palette', () => {
+    Palettes.removeAll([palette], pool, groups);
+  },
+
+  /**
+   * Deletes palettes, as one undo step: linked scenes keep their values, unlinked
+   *
+   * @public
+   * @param {Array<Palette>} palettes
+   * @param {PalettePool} pool
+   * @param {Array<Group>} groups the show's groups
+   */
+  removeAll(palettes, pool, groups) {
+    const label = palettes.length > 1 ? `Delete ${palettes.length} Presets` : 'Delete Preset';
+    History.step(label, () => palettes.forEach((palette) => {
       linkedValues(groups, palette.id, palette.family)
         .forEach((values) => values.unlink(palette.family));
       pool.delete(palette);
-    });
+    }));
   },
 
   /**

@@ -582,8 +582,9 @@ export default {
 .uikit_cue_container_empty_cue:nth-child(even) {
   background: var(--primary-light-alt);
 }
+/* A selected group keeps its rows striped, one step lighter than the others */
 .selected .uikit_cue_container_empty_cue {
-  background: var(--primary-lighter-alt);
+  background: color-mix(in srgb, var(--primary-lighter-alt) 70%, var(--primary-lighter));
 }
 .selected .uikit_cue_container_empty_cue:nth-child(even) {
   background: var(--primary-lighter-alt);

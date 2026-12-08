@@ -34,6 +34,7 @@
         :label="action.text"
         :icon="action.icon"
         :title="action.title || null"
+        :disabled="!!action.disabled"
         @click="action.callback"
       />
       <uk-icon
@@ -86,8 +87,8 @@ export default {
     },
     /**
      * An action configuration object:
-     * {text: "String", icon: "String", title: "String" (optional tooltip),
-     * callback: ()=>{console.log("Hello World")}}
+     * {text: "String", icon: "String", title: "String" (optional tooltip), disabled: Boolean
+     * (optional), callback: ()=>{console.log("Hello World")}}
      */
     action: {
       type: Object,

@@ -128,7 +128,7 @@ Nothing on stage changes: the new scene is saved but doesn't play, and the value
 stay until you press **CLEAR**. Each family is saved whole (every colour channel, for example), so
 the scene looks the same whatever else plays. The group masters and the grand master are left
 out: a scene recorded with the grand master at half plays at full. **Edit → Undo** takes the
-recording back. Fixtures you set with a [palette](/programming/palettes#using-a-palette), and
+recording back. Fixtures you set with a [preset](/programming/palettes#using-a-preset), and
 didn't change after, stay linked to it in the new scene.
 
 ## Cue Settings
@@ -184,9 +184,9 @@ click a head in **Scene Fixtures** to see its values (each has its own colour, f
 When several fixtures are selected, the channels widget shows every channel any of them has; a value
 goes to the fixtures that have that channel.
 
-To reuse a look you saved, click it in the **Palettes** widget, after **Scene Fixtures**: the
-selected fixtures take its values and stay linked to it, so they change when the palette does
-([Palettes](/programming/palettes)).
+To reuse a look you saved, click it in the list at the right end of the **Color Picker** or
+**Pan/Tilt**. The selected fixtures take its values and stay linked to it, so they change when the
+preset does ([Presets](/programming/palettes)).
 
 > **Note:** In this release, <kbd>Ctrl</kbd>-selecting several fixtures doesn't work in the group's
 > first cue (the one selected when the group opens): set its fixtures one at a time

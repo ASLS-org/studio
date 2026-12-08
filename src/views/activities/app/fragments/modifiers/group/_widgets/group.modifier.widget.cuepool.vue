@@ -565,10 +565,6 @@ export default {
 .cue_column_add {
   flex-shrink: 0;
 }
-/* Kept: nobody holds the family, the stage keeps a stopped cue's value */
-.cue_column_now.now_kept {
-  background: var(--idle-stripes);
-}
 .cue_column_now_text {
   flex: 1;
   min-width: 0;
