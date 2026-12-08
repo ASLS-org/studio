@@ -220,6 +220,8 @@ class Master {
         chase.onEnd = () => {
           chaseCount--;
           if (chaseCount === 0) {
+            // The row's chases all ended: no row plays (the Master column reads it live)
+            this.playingRow = -1;
             this.onEnd();
           }
         };
