@@ -111,15 +111,14 @@ export default {
       default: null,
     },
     /**
-     * Live mode: what the selected fixtures hold, `{ programmer, parked }`, and whether any
-     * fixture holds hand-set values, `any` (enables the buttons)
+     * Live mode: what the selected fixtures hold, `{ programmer, parked }` (enables the buttons)
      */
     held: {
       type: Object,
-      default: () => ({ programmer: false, parked: false, any: false }),
+      default: () => ({ programmer: false, parked: false }),
     },
   },
-  emits: ['input', 'park', 'clear-channel', 'clear', 'unpark', 'record'],
+  emits: ['input', 'park', 'clear-channel', 'clear', 'unpark'],
   data() {
     return {
       /**
@@ -133,19 +132,11 @@ export default {
   },
   computed: {
     /**
-     * Live mode's header actions: Record (the whole programmer), then Clear programmer and Unpark
-     * for the selected fixtures
+     * Live mode's header actions: Clear programmer and Unpark, for the selected fixtures
      */
     headerActions() {
       if (!this.sources) return [];
       return [
-        {
-          text: 'record',
-          icon: 'circle',
-          title: 'Records the hand-set values into a group\'s cues',
-          disabled: !this.held.any,
-          callback: () => this.$emit('record'),
-        },
         {
           text: 'clear programmer',
           icon: 'close',

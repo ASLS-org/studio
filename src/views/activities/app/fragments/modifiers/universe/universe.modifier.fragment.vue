@@ -55,7 +55,6 @@
       @clear-channel="clearChannel"
       @clear="clearSelection"
       @unpark="unparkSelection"
-      @record="recordPopupDisplayState = true"
     />
     <widget-color-picker
       v-if="selectedFixture && selectedFixture.hasColor"
@@ -147,10 +146,6 @@ export default {
      */
     arrangePopupDisplayState: modal('universe.arrange', 'universe'),
     /**
-     * Record popup display state (the toolbar holds it: Record works from anywhere)
-     */
-    recordPopupDisplayState: modal('toolbar.record', 'app'),
-    /**
      * Universe in view (the last one, while another panel is in view)
      *
      * @type {Object}
@@ -239,7 +234,6 @@ export default {
       return {
         programmer: this.selectedFixtures.some((fixture) => held.includes(fixture.id)),
         parked: this.selectedFixtures.some((fixture) => parked.includes(fixture.id)),
-        any: held.length > 0,
       };
     },
     /**

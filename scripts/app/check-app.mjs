@@ -4467,19 +4467,43 @@ const SCENARIOS = {
     );
   },
 
-  /** Record: the programmer into a group's scenes, with the stage kept still */
+  /** Record: what is on stage into a group's scenes, from the toolbar; nothing on stage moves */
   async record(page) {
     const d = await demo(page);
     const u = d.universes[0];
     const g = d.groups[0];
-    const [fa, fb, fc, fd, fe] = g.fixtures;
+    const [fa, fb, fc, fd, fe] = g.fixtures.filter((id) => u.fixtures.includes(id));
     await openUniverse(page, u.id);
-    await clickRow(page, '.modifier_widget_fixture_pool', u.fixtures[0]);
-    const header = () => page.evaluate(() => Object.fromEntries([...document
-      .querySelectorAll('.channels_widget .widget_header_actions .uikit_button')]
-      .filter((b) => b.offsetParent)
-      .map((b) => [b.textContent.trim().toLowerCase(), !b.classList.contains('disabled')])));
+    await clickRow(page, '.modifier_widget_fixture_pool', fa);
+    const toolbar = () => page.evaluate(() => {
+      const block = (cls) => {
+        const el = document.querySelector(`.navigation_header .${cls}`);
+        return el && { text: el.textContent.replace(/\s+/g, ' ').trim(), on: !el.classList.contains('toolbar_block_disabled') };
+      };
+      const prefs = [...document.querySelectorAll('.navigation_header .menu')]
+        .find((m) => m.querySelector('.header_menu h3')?.textContent.trim() === 'Preferences');
+      return {
+        record: block('record_container'),
+        clear: block('clear_container'),
+        prefs: prefs ? prefs.querySelector('.menu_list').textContent.replace(/\s+/g, ' ').trim() : null,
+        header: [...document.querySelectorAll('.channels_widget .widget_header_actions .uikit_button')]
+          .filter((b) => b.offsetParent).map((b) => b.textContent.trim().toLowerCase()),
+      };
+    });
     const popupOpen = () => page.evaluate(() => !!document.querySelector('.record_popup')?.offsetParent);
+    const popup = () => page.evaluate(() => {
+      const root = document.querySelector('.record_popup');
+      return root && {
+        group: root.querySelector('.record_popup_group')?.textContent.replace(/\s+/g, ' ').trim(),
+        fixtures: [...root.querySelectorAll('.record_popup_fixtures .uikit_choice_option')].map((o) => ({
+          label: o.textContent.trim(), on: o.classList.contains('selected'), off: o.classList.contains('disabled'),
+        })),
+        ticked: [...root.querySelectorAll('.uikit_checkbox')]
+          .filter((c) => c.querySelector('.uikit_checkbox_tickbox').classList.contains('active'))
+          .map((c) => c.textContent.trim()),
+        into: root.querySelector('.record_popup_into')?.textContent.replace(/\s+/g, ' ').trim(),
+      };
+    });
     // Hand-sets fixtures through the programmer (as the universe view's controls do)
     const handSet = (ids, color, panTilt) => page.evaluate(async (list, rgb, pt, modules) => {
       const { default: P } = await window.__check.module(modules.programmer);
@@ -4502,37 +4526,50 @@ const SCENARIOS = {
           .filter((fv) => fv.channelValues.some((e) => e.active)).map((fv) => fv.fixture.id) : null,
       })), g.id);
 
-    check('Record is disabled while nothing is hand-set', (await header()).record === false, await header());
+    // The toolbar holds RECORD and CLEAR; Preferences and the channels header no longer do
+    const idle = await toolbar();
+    check(
+      'the toolbar shows RECORD (on) and CLEAR (greyed); Preferences has neither; the channels header has no Record',
+      idle.record?.on && idle.record.text === 'RECORD' && idle.clear && !idle.clear.on && idle.clear.text === 'CLEAR'
+        && !/Record|Clear programmer/.test(idle.prefs || '') && /Visualizer/.test(idle.prefs || '')
+        && same(idle.header, ['clear programmer', 'unpark']),
+      idle,
+    );
     await press(page, 'KeyR', [MOD_KEY, 'Shift']);
-    check('Ctrl+Shift+R does nothing while nothing is hand-set', !await popupOpen());
+    await wait(400);
+    const empty = await popup();
+    check(
+      'Ctrl+Shift+R with nothing hand-set opens Record: the selected fixture\'s group, Selected (1), every family ticked',
+      !!empty && /Group 0 · \d+ fixtures/.test(empty.group)
+        && empty.fixtures[0]?.label === 'Selected (1)' && empty.fixtures[0].on
+        && empty.ticked.length > 1 && /New cue/.test(empty.into),
+      empty,
+    );
+    await press(page, 'Escape');
+    await wait(200);
 
-    // Blue on three fixtures, over a playing colour scene; the shortcut from the group view
+    // Blue on three fixtures, over a playing colour scene; the three selected
     await page.evaluate((id) => {
       const group = window.__check.show.groupPool.groups.find((x) => x.id === id);
       group.cuePool.cues.find((c) => c.family === 'colour' && c.type === 0).cue(true);
     }, g.id);
     await wait(1500);
     await handSet([fa, fb, fc], [0, 0, 255]);
-    await wait(200);
-    check('Record is enabled once fixtures are hand-set', (await header()).record === true, await header());
+    await clickRow(page, '.modifier_widget_fixture_pool', fb, [MOD_KEY]);
+    await clickRow(page, '.modifier_widget_fixture_pool', fc, [MOD_KEY]);
+    await wait(300);
+    const busy = await toolbar();
+    check('CLEAR reads "CLEAR 3" and is on once three fixtures are hand-set', busy.clear?.on && busy.clear.text === 'CLEAR 3', busy.clear);
+
+    // RECORD from the group view: that group, the three selected, Colour only
     await openGroup(page, g.name);
-    await press(page, 'KeyR', [MOD_KEY, 'Shift']);
+    await click(page, '.navigation_header .record_container');
     await wait(400);
-    const shown = await page.evaluate(() => {
-      const root = document.querySelector('.record_popup');
-      return root && {
-        group: root.querySelector('.record_popup_group')?.textContent.replace(/\s+/g, ' ').trim(),
-        families: [...root.querySelectorAll('.uikit_checkbox')].map((c) => ({
-          label: c.textContent.trim(),
-          on: c.querySelector('.uikit_checkbox_tickbox').classList.contains('active'),
-        })),
-        into: root.querySelector('.record_popup_into')?.textContent.replace(/\s+/g, ' ').trim(),
-      };
-    });
+    const shown = await popup();
     check(
-      'Ctrl+Shift+R in the group view opens Record: the group with 3 fixtures, Colour ticked, New cue',
-      !!shown && /Group 0 · 3 fixtures/.test(shown.group) && same(shown.families, [{ label: 'Colour', on: true }])
-        && /New cue/.test(shown.into),
+      'RECORD in the group view opens Record: the group, Selected (3), Colour ticked, New cue',
+      !!shown && /Group 0/.test(shown.group) && shown.fixtures[0]?.label === 'Selected (3)' && shown.fixtures[0].on
+        && same(shown.ticked, ['Colour']) && /New cue/.test(shown.into),
       shown,
     );
 
@@ -4565,14 +4602,13 @@ const SCENARIOS = {
     const after = await cues();
     const added = after[after.length - 1];
     check(
-      'Enter records a new Colour scene of those three fixtures, playing; the programmer is empty',
+      'Enter records a new Colour scene of those three fixtures, not playing; the programmer keeps them',
       after.length === before.length + 1 && added.family === 'colour'
-        && /^Colour \d+$/.test(added.name) && added.state === 1
-        && same(added.fixtures, [fa, fb, fc]) && await held() === 0 && !await popupOpen(),
+        && /^Colour \d+$/.test(added.name) && added.state === 0
+        && same(added.fixtures, [fa, fb, fc]) && await held() === 3 && !await popupOpen(),
       { added, held: await held() },
     );
     check('no frame sent changes across Record', frames.after > 5 && frames.moved === 0, frames);
-    const label = await page.evaluate(() => document.querySelector('.uikit_menu')?.textContent || '');
     await press(page, 'z', [MOD_KEY]);
     await wait(200);
     const undone = (await cues()).length;
@@ -4581,10 +4617,10 @@ const SCENARIOS = {
     check(
       'one Undo removes the recorded scene, Redo brings it back',
       undone === before.length && (await cues()).length === after.length,
-      { undone, label },
+      { undone },
     );
 
-    // Merge and Replace into that scene, two families, other values kept (the engine)
+    // The engine: Merge, Replace, two families, an effect frozen, the masters left out
     const engine = await page.evaluate(async (args, modules) => {
       const { default: Record } = await window.__check.module(modules.record);
       const { default: P } = await window.__check.module(modules.programmer);
@@ -4594,36 +4630,81 @@ const SCENARIOS = {
       const scene = group.cuePool.cues[group.cuePool.cues.length - 1];
       const lit = (c) => c.showData.fixtureValues
         .filter((fv) => fv.channelValues.some((e) => e.active)).map((fv) => fv.fixture.id);
+      const written = (c, id) => c.getFixtureValueFromId(id).channelValues
+        .filter((e) => e.active).map((e) => e.DMX ?? e.value);
       P.run([fixture(args.fd)], (f) => f.setColor([255, 0, 0]));
       Record.record({
-        group, families: ['colour'], into: scene, mode: 'merge',
+        group, fixtures: [fixture(args.fd)], families: ['colour'], into: scene, mode: 'merge',
       });
       const merged = lit(scene);
       P.run([fixture(args.fe)], (f) => f.setColor([0, 255, 0]));
       Record.record({
-        group, families: ['colour'], into: scene, mode: 'replace',
+        group, fixtures: [fixture(args.fe)], families: ['colour'], into: scene, mode: 'replace',
       });
       const replaced = lit(scene);
+      P.clear();
       const pt = {
         pan: 100, tilt: 50, panFine: 0, tiltFine: 0,
       };
       P.run([fixture(args.fd)], (f) => { f.setColor([1, 2, 3]); f.setPanTilt(pt); });
-      const two = Record.record({ group, families: ['colour', 'position'], name: (k) => k })
-        .map((c) => c.family);
-      P.run([fixture(args.fe)], (f) => { f.setColor([4, 5, 6]); f.setPanTilt(pt); });
-      Record.record({ group, families: ['colour'], name: (k) => k });
-      const left = Record.recordable(show.groupPool.groups).map((e) => e.families);
+      const families = Record.families([fixture(args.fd)]);
+      const two = Record.record({
+        group, fixtures: [fixture(args.fd)], families: ['colour', 'position'], name: (k) => k,
+      }).map((c) => c.family);
+      const kept = P.state.held.length;
+      P.clear();
+      // A position effect running, nothing hand-set: its values now
+      show.state = 1;
+      const effect = group.cuePool.cues.find((c) => c.type === 1 && c.family === 'position');
+      let frozen = null;
+      if (effect) {
+        effect.cue(true);
+        await new Promise((r) => { setTimeout(r, 1500); });
+        const f = fixture(args.fa);
+        const [rec] = Record.record({
+          group, fixtures: [f], families: ['position'], name: () => 'frozen',
+        });
+        const now = f.channels.map((c, i) => [i, c.value.DMX]);
+        const values = rec.getFixtureValueFromId(f.id);
+        frozen = {
+          same: now.every(([i, v]) => {
+            const e = values.entryOf(i);
+            return !e || !e.active || (e.DMX ?? e.value) === v;
+          }),
+          count: written(rec, f.id).length,
+          playing: effect.state === 1,
+          scene: rec.state,
+        };
+        effect.stopNow();
+      }
+      // A dimmer hand-set at 200 with the grand master at 50%: 200 is recorded
+      const f = fixture(args.fb);
+      const dimmer = f.channels.findIndex((c) => /dimmer|intensity/i.test(c.type || c.name));
+      P.run([f], (x) => P.program(x, x.channels[dimmer], 200));
+      show.master.level = 128;
+      const [lvl] = Record.record({
+        group, fixtures: [f], families: ['intensity'], name: () => 'level',
+      });
+      const level = lvl.getFixtureValueFromId(f.id).entryOf(dimmer);
+      show.master.level = 255;
       P.clear();
       return {
-        merged, replaced, two, left,
+        merged, replaced, two, kept, families, frozen, level: level && (level.DMX ?? level.value),
       };
     }, {
-      group: g.id, fd, fe,
+      group: g.id, fa, fb, fd, fe,
     }, PAGE_MODULES);
     check('Merge adds a fixture and keeps the scene\'s others', same(engine.merged, [fa, fb, fc, fd]), engine);
     check('Replace keeps only the recorded fixture', same(engine.replaced, [fe]), engine);
-    check('two families record a Colour and a Position scene', same(engine.two, ['colour', 'position']), engine);
-    check('recording Colour only leaves the position hand-set', same(engine.left, [['position']]), engine);
+    check('a fixture hand-set in Colour and Position offers both as hand-set', same(engine.families.handSet, ['colour', 'position']), engine.families);
+    check('two families record a Colour and a Position scene; hand-set values stay', same(engine.two, ['colour', 'position']) && engine.kept === 1, engine);
+    check(
+      'a running Position effect is recorded at its current values; it keeps playing and the scene does not',
+      !!engine.frozen && engine.frozen.same && engine.frozen.count > 0
+        && engine.frozen.playing && engine.frozen.scene === 0,
+      engine.frozen,
+    );
+    check('a dimmer at 200 is recorded at 200 with the grand master at 50%', engine.level === 200, engine.level);
   },
 
   /** Palettes: saved from the stage, put on fixtures, linked from scenes and kept in step */
@@ -4824,7 +4905,7 @@ const SCENARIOS = {
       Pal.applyLive(show.palettePool.palettes[0], fixtures);
       P.run([fixtures[2]], (f) => f.setColor([9, 9, 9]));
       const [cue] = Record.record({
-        group, families: ['colour'], name: () => 'rec', palettes: show.palettePool,
+        group, fixtures, families: ['colour'], name: () => 'rec', palettes: show.palettePool,
       });
       return list.map((id) => cue.getFixtureValueFromId(id).palettes.colour ?? null);
     }, g.id, ids, PAGE_MODULES);

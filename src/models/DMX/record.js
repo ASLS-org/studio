@@ -17,64 +17,77 @@ export const RECORD_MODES = Object.freeze({
 });
 
 /**
- * A fixture's hand-set channels, by family key: `{ colour: [index, ...] }` (fine channels
- * included)
+ * A fixture's channels by family key: `{ colour: [index, ...] }` (fine channels included), all of
+ * them, or only those holding hand-set values
  *
  * @param {Fixture} fixture
+ * @param {Boolean} [handSet] only the channels in the programmer
  * @returns {Object<String, Array<Number>>}
  */
-function heldChannels(fixture) {
-  const held = {};
+function familyChannels(fixture, handSet = false) {
+  const byFamily = {};
   const channels = fixture.channels || [];
   for (let i = 0; i < channels.length; i++) {
-    if (channels[i].programmed !== null && channels[i].programmed !== undefined) {
+    if (!handSet || (channels[i].programmed !== null && channels[i].programmed !== undefined)) {
       const key = FAMILY_KEYS[familyAt(channels, i)];
-      if (key) (held[key] ||= []).push(i);
+      if (key) (byFamily[key] ||= []).push(i);
     }
   }
-  return held;
+  return byFamily;
 }
 
 /**
- * Record: the programmer's hand-set values written into a group's scenes, one scene per family.
- * The recorded values leave the programmer and the scenes play at full at once, so the stage
- * doesn't change. One undo step
+ * What a channel sends now before the masters: its hand-set value, else what playback gives it
+ * (a parked channel gives the value under it)
+ *
+ * @param {Channel} channel
+ * @returns {Number} DMX 0-255
+ */
+function stageValue(channel) {
+  const { programmed } = channel;
+  return programmed !== null && programmed !== undefined ? programmed : channel.value.DMX;
+}
+
+/**
+ * Record: what fixtures send now (hand-set values, else what the cues give them, before the
+ * masters) written into a group's scenes, one scene per family. Nothing on stage changes: the
+ * scenes are saved without playing and hand-set values stay in the programmer. One undo step
  *
  * @module models/DMX/record
  */
 const Record = {
   /**
-   * The groups that can be recorded into: those with fixtures holding hand-set values, each with
-   * those fixtures and the families their values touch (in family order)
+   * The families some fixtures can be recorded for, in family order, and those among them
+   * holding hand-set values (ticked at first in the Record popup)
    *
    * @public
-   * @param {Array<Group>} groups the show's groups
-   * @returns {Array<{group: Group, fixtures: Array<Fixture>, families: Array<String>}>}
+   * @param {Array<Fixture>} fixtures
+   * @returns {{families: Array<String>, handSet: Array<String>}}
    */
-  recordable(groups) {
-    if (!Programmer.state.held.length) return [];
-    return groups.map((group) => {
-      const fixtures = [];
-      const touched = new Set();
-      group.fixturePool.fixtures.forEach((fixture) => {
-        if (!Programmer.holds(fixture)) return;
-        const keys = Object.keys(heldChannels(fixture));
-        if (!keys.length) return;
-        fixtures.push(fixture);
-        keys.forEach((key) => touched.add(key));
-      });
-      return { group, fixtures, families: FAMILY_KEYS.filter((key) => touched.has(key)) };
-    }).filter((entry) => entry.fixtures.length);
+  families(fixtures) {
+    const all = new Set();
+    const handSet = new Set();
+    fixtures.forEach((fixture) => {
+      Object.keys(familyChannels(fixture)).forEach((key) => all.add(key));
+      if (Programmer.holds(fixture)) {
+        Object.keys(familyChannels(fixture, true)).forEach((key) => handSet.add(key));
+      }
+    });
+    return {
+      families: FAMILY_KEYS.filter((key) => all.has(key)),
+      handSet: FAMILY_KEYS.filter((key) => handSet.has(key)),
+    };
   },
 
   /**
-   * Records the group's hand-set values of the given families: into new scenes (one per family),
-   * or into one existing scene (one family). Then those values leave the programmer and the
-   * scenes play, at full at once
+   * Records the fixtures' values of the given families, every channel of each family at what it
+   * sends now: into new scenes of the group (one per family), or into one existing scene (one
+   * family)
    *
    * @public
    * @param {Object} options
    * @param {Group} options.group
+   * @param {Array<Fixture>} options.fixtures the fixtures to record, all in the group
    * @param {Array<String>} options.families family keys
    * @param {?Scene} [options.into] an existing scene of the one family, else new scenes
    * @param {String} [options.mode] RECORD_MODES, for an existing scene
@@ -84,13 +97,13 @@ const Record = {
    * @returns {Array<Scene>} the scenes recorded into
    */
   record({
-    group, families, into = null, mode = RECORD_MODES.MERGE, name = (key) => key, palettes = null,
+    group, fixtures, families, into = null, mode = RECORD_MODES.MERGE, name = (key) => key,
+    palettes = null,
   }) {
-    const fixtures = group.fixturePool.fixtures.filter((fixture) => Programmer.holds(fixture));
-    const held = fixtures.map(heldChannels);
-    const keys = families.filter((key) => held.some((h) => h[key]));
+    const byFamily = fixtures.map((fixture) => familyChannels(fixture));
+    const keys = families.filter((key) => byFamily.some((f) => f[key]));
     if (!keys.length) return [];
-    const scenes = History.step('Record', () => keys.map((key) => {
+    return History.step('Record', () => keys.map((key) => {
       const scene = into || group.addCue({
         name: name(key),
         type: CUE_TYPES.SCENE,
@@ -100,23 +113,17 @@ const Record = {
       });
       if (into && mode === RECORD_MODES.REPLACE) Record.clearFamily(scene, key);
       fixtures.forEach((fixture, f) => {
-        const indexes = held[f][key];
+        const indexes = byFamily[f][key];
         if (!indexes) return;
         if (!scene.getFixtureValueFromId(fixture.id)) scene.addFixture(fixture);
         const values = scene.getFixtureValueFromId(fixture.id);
-        indexes.forEach((i) => values.writeEntry(i, fixture.channels[i].programmed));
+        indexes.forEach((i) => values.writeEntry(i, stageValue(fixture.channels[i])));
         const palette = Palettes.heldPalette(fixture, key, palettes);
         if (palette) values.link(key, palette.id);
         else values.unlink(key);
       });
       return scene;
     }));
-    // The scenes hold the look before the programmer lets it go: nothing on stage moves
-    scenes.forEach((scene) => scene.startAtFull());
-    fixtures.forEach((fixture, f) => keys.forEach((key) => {
-      (held[f][key] || []).forEach((i) => Programmer.clearChannel(fixture, fixture.channels[i]));
-    }));
-    return scenes;
   },
 
   /**

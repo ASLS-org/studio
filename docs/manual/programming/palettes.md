@@ -68,9 +68,9 @@ Position scene, the Colour and Beam columns are greyed out. The cue pool's line 
 shows the palette's name when all its fixtures use the same palette.
 
 **Recording** keeps the link. If you put a palette on fixtures in the universe view and then
-[record](/programming/scenes#recording-from-the-stage), the new scene is linked to that palette
-for those fixtures. A fixture you changed by hand after the palette is recorded with its own
-values, not linked.
+[record](/programming/scenes#recording-from-the-stage) them, the new scene is linked to that
+palette for those fixtures. A fixture you changed by hand after the palette is recorded with its
+own values, not linked.
 
 ## Linked Scenes
 
