@@ -262,10 +262,12 @@
             v-else-if="panel.id === 'color'"
             :rgb-data="color"
             :model-value="color"
+            no-presets
           />
           <PanTilt
             v-else-if="panel.id === 'pantilt'"
             :pan-tilt="panTilt"
+            no-presets
           />
           <CuePool
             v-else-if="panel.id === 'cues'"

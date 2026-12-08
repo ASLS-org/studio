@@ -20,6 +20,7 @@ it. The rest of the manual only describes what works. Found something else? Repo
 | In **Scene Fixtures**, <kbd>Ctrl</kbd>+click selecting several fixtures doesn't work in a group's first cue (the one selected when the group opens) | Set that cue's fixtures one at a time |
 | A cue made for **Intensity** doesn't dim fixtures with no dimmer channel (RGB-only PARs, pixel bars): their brightness is their colour | Use a **Colour** cue for them |
 | Opening a scene of a group whose fixtures aren't the show's first ones can log an error | The scene panel works anyway |
+| **Beam palettes** saved in an older show can't be picked or changed: there are no Beam presets | Scenes that use them keep their values. Set the beam with the channel faders |
 
 ## Patch Bay
 

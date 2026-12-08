@@ -4707,7 +4707,7 @@ const SCENARIOS = {
     check('a dimmer at 200 is recorded at 200 with the grand master at 50%', engine.level === 200, engine.level);
   },
 
-  /** Palettes: saved from the stage, put on fixtures, linked from scenes and kept in step */
+  /** Presets: lists in the colour picker and Pan/Tilt, saved from the stage, linked from scenes */
   async palettes(page) {
     const d = await demo(page);
     const u = d.universes[0];
@@ -4719,6 +4719,10 @@ const SCENARIOS = {
       const { default: P } = await window.__check.module(modules.programmer);
       P.run(l.map((id) => window.__check.show.fixturePool.getFromId(id)), (f) => f.setColor(c));
     }, list, rgb, PAGE_MODULES);
+    const clearProgrammer = () => page.evaluate(async (modules) => {
+      const { default: P } = await window.__check.module(modules.programmer);
+      P.clear();
+    }, PAGE_MODULES);
     // What the stage shows for fixtures, or a scene's values of them, as [r, g, b]
     const colours = (list, cueId = null) => page.evaluate(async (l, cid, gid, modules) => {
       const { readColor } = await window.__check.module(modules.cells);
@@ -4732,81 +4736,108 @@ const SCENARIOS = {
         return readColor(f.channels, null, (i) => fv.entryOf(i)?.value ?? 0);
       });
     }, list, cueId, g.id, PAGE_MODULES);
-    // The palette each fixture of a scene follows for Colour (null: none)
+    // The preset each fixture of a scene follows for Colour (null: none)
     const links = (list, cueId) => page.evaluate((l, cid, gid) => {
       const scene = window.__check.show.groupPool.groups.find((x) => x.id === gid)
         .cuePool.cues.find((c) => c.id === cid);
       return l.map((id) => scene.getFixtureValueFromId(id).palettes.colour ?? null);
     }, list, cueId, g.id);
-    const pool = () => page.evaluate(() => window.__check.show.palettePool.palettes
+    const all = () => page.evaluate(() => window.__check.show.palettePool.palettes
       .map((p) => ({
         id: p.id, name: p.name, family: p.family, saved: Object.keys(p.values).length,
       })));
-    // The palettes widget of the panel in view, scrolled into the modifier strip
+    // The colour picker's preset list (its right end) of the panel in view, scrolled into view
     const reveal = () => page.evaluate(() => {
-      const w = [...document.querySelectorAll('.palettes_widget')].find((e) => e.offsetParent);
-      for (let e = w.parentElement; e; e = e.parentElement) {
-        if (e.scrollWidth > e.clientWidth + 5) { e.scrollLeft = w.offsetLeft - 100; break; }
-      }
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      w.querySelector('.presets').scrollIntoView({ inline: 'nearest', block: 'nearest' });
     }).then(() => wait(300));
+    const exact = (name) => new RegExp(`^${name}$`);
     const pick = async (name) => {
       await reveal();
-      return click(page, '.palettes_widget .palette_row_name', name);
+      return click(page, '.color_picker_widget .presets_row_name', exact(name));
     };
-    const header = () => page.evaluate(() => Object.fromEntries([...document
-      .querySelectorAll('.palettes_widget .widget_header_actions .uikit_button')]
-      .filter((b) => b.offsetParent)
-      .map((b) => [b.textContent.trim().toLowerCase(), !b.classList.contains('disabled')])));
-    const nameField = async (text) => {
-      const field = await page.evaluateHandle(() => [...document.querySelectorAll('.palette_popup input')]
+    // The visible colour list's rows: name and what the row says on its right
+    const rows = () => page.evaluate(() => {
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      return [...w.querySelectorAll('.presets_list .uikit_list_item')].map((r) => ({
+        name: r.querySelector('.presets_row_name')?.textContent.trim(),
+        more: r.querySelector('.presets_row_more')?.textContent.trim() || '',
+      }));
+    });
+    // Whether the colour picker's ADD (its header's action) is on
+    const addOn = () => page.evaluate(() => {
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      const b = w.querySelector('.header > .uikit_button');
+      return !!b && !b.classList.contains('disabled');
+    });
+    // ADD's popup: a name typed, and where it goes (a new preset, else an existing one)
+    const save = async (name, into = null) => {
+      await reveal();
+      await click(page, '.color_picker_widget .header > .uikit_button', /add/i);
+      await wait(300);
+      if (into) {
+        await click(page, '.preset_popup_into .uikit_select_textbox_wrapper');
+        await wait(200);
+        await click(page, '.uikit_select_option', exact(into));
+        await wait(200);
+      }
+      const field = await page.evaluateHandle(() => [...document.querySelectorAll('.preset_popup_name input')]
         .find((e) => e.offsetParent));
       const value = await field.evaluate((e) => e.value);
       await field.asElement().click({ clickCount: 3 });
-      await page.keyboard.type(text);
+      await page.keyboard.type(name);
       // Enter stays in a field (as in every popup): the popup's button submits
-      await click(page, '.popup .popup_validation .uikit_button, .popup .popup_validation button', /^(add|ok)$/i);
+      await click(page, '.popup .popup_validation .uikit_button, .popup .popup_validation button', /^save$/i);
+      await wait(300);
       return value;
     };
     // Selects fixtures in the panel in view, as clicks in its fixture list would
     const select = (list) => page.evaluate((l) => document.querySelector('#app').__vue_app__
       .config.globalProperties.$view.selectFixtures(l), list);
 
+    // The demo show comes with its own colour presets, and opens saved
+    const demoPresets = await all();
+    check(
+      'the demo show opens with 39 colour presets of its own, and stays saved',
+      demoPresets.length === 39 && demoPresets.every((p) => p.family === 'colour')
+        && await page.evaluate(() => {
+          window.__check.show.refreshSaveState();
+          return window.__check.show.isSaved;
+        }),
+      { count: demoPresets.length },
+    );
+    const base = demoPresets.length;
+
     // ADD in the universe view: the selected fixtures' colour on stage
     await openUniverse(page, u.id);
     await select(ids);
     await handSet(ids, [0, 0, 255]);
     await reveal();
-    check('RENAME and UPDATE are off while no palette is clicked', same(await header(), { rename: false, update: false }), await header());
-    await click(page, '.palettes_widget .palette_column_colour .palette_column_add');
-    await wait(300);
-    const prefilled = await nameField('Deep blue');
-    const added = await pool();
+    check('ADD is on while the selected fixtures have a colour', await addOn());
+    const prefilled = await save('Deep blue');
+    const added = (await all()).slice(base);
+    const deepId = added[0]?.id;
     check(
-      'ADD in the Colour column, named in its popup (offered "Colour 1"), saves the 3 fixtures',
-      prefilled === 'Colour 1' && same(added, [{
-        id: 0, name: 'Deep blue', family: 'colour', saved: 3,
-      }]),
+      'ADD saves the 3 fixtures as a preset (named in its popup, offered "Colour 40"), last in the list',
+      prefilled === `Colour ${base + 1}` && added.length === 1 && added[0].name === 'Deep blue'
+        && added[0].saved === 3 && (await rows()).pop()?.name === 'Deep blue',
       { prefilled, added },
     );
 
     // A click puts it on the selected fixtures, in the programmer
-    await page.evaluate(async (modules) => {
-      const { default: P } = await window.__check.module(modules.programmer);
-      P.clear();
-    }, PAGE_MODULES);
+    await clearProgrammer();
     await wait(200);
     const cleared = await colours(ids);
     await pick('Deep blue');
     await wait(200);
     const live = await colours(ids);
     check(
-      'a click on Deep blue turns the selected fixtures blue on stage; RENAME and UPDATE turn on',
-      cleared.some((c) => !same(c, [0, 0, 255])) && live.every((c) => same(c, [0, 0, 255]))
-        && same(await header(), { rename: true, update: true }),
-      { cleared, live, header: await header() },
+      'a click on Deep blue turns the selected fixtures blue on stage',
+      cleared.some((c) => !same(c, [0, 0, 255])) && live.every((c) => same(c, [0, 0, 255])),
+      { cleared, live },
     );
 
-    // The scene editor: a click links the scene's fixtures to it
+    // The scene editor: a click links the scene's fixtures to it; its row counts the scene
     const scene = await page.evaluate((gid, list) => {
       const group = window.__check.show.groupPool.groups.find((x) => x.id === gid);
       const cue = group.cuePool.cues.find((c) => c.type === 0 && c.family === 'colour'
@@ -4821,33 +4852,34 @@ const SCENARIOS = {
     await wait(300);
     const linked = await links(scene.all, scene.id);
     const line = () => page.evaluate((id) => document.querySelector(`.cuepool_widget .cue_chip[data-cue="${id}"] .cue_chip_value`)?.textContent.trim(), scene.id);
+    const deepRow = (await rows()).find((r) => r.name === 'Deep blue');
     check(
-      'in the scene editor a click links every fixture to Deep blue (same type fills in): the cue line reads its name',
-      linked.every((id) => id === 0)
+      'in the scene editor a click links every fixture to Deep blue: the cue line reads its name, its row "1 scene"',
+      linked.every((id) => id === deepId)
         && (await colours(scene.all, scene.id)).every((c) => same(c, [0, 0, 255]))
-        && await line() === 'Deep blue',
-      { linked, line: await line() },
+        && await line() === 'Deep blue' && deepRow?.more === '1 scene',
+      { linked, line: await line(), deepRow },
     );
 
-    // UPDATE from the stage: the scene follows, while it plays too, as one undo step
+    // ADD into Deep blue from the stage: the scene follows, while it plays too, as one undo step
     await page.evaluate((gid, cid) => window.__check.show.groupPool.groups.find((x) => x.id === gid)
       .cuePool.cues.find((c) => c.id === cid).cue(true), g.id, scene.id);
     await wait(1200);
     await openUniverse(page, u.id);
     await select(ids);
-    await pick('Deep blue');
     await handSet(ids, [0, 255, 0]);
-    await click(page, '.palettes_widget .widget_header_actions .uikit_button', /update/i);
-    await page.evaluate(async (modules) => {
-      const { default: P } = await window.__check.module(modules.programmer);
-      P.clear();
-    }, PAGE_MODULES);
+    await save('Deep blue', 'Deep blue');
+    await clearProgrammer();
     await wait(600);
-    const followed = { scene: await colours(scene.all, scene.id), stage: await colours(ids) };
+    const followed = {
+      scene: await colours(scene.all, scene.id),
+      stage: await colours(ids),
+      count: (await all()).length,
+    };
     check(
-      'UPDATE saves the stage\'s green: the linked scene, playing, turns green on stage',
+      'ADD into Deep blue saves the stage\'s green, no preset added: the linked scene, playing, turns green',
       followed.scene.every((c) => same(c, [0, 255, 0]))
-        && followed.stage.every((c) => same(c, [0, 255, 0])),
+        && followed.stage.every((c) => same(c, [0, 255, 0])) && followed.count === base + 1,
       followed,
     );
     await press(page, 'z', [MOD_KEY]);
@@ -4860,13 +4892,23 @@ const SCENARIOS = {
       { undone, redone },
     );
 
-    // RENAME: the cue line follows
+    // A double-click on its name renames it: the cue line follows
     await openGroup(page, g.name);
     await reveal();
-    await click(page, '.palettes_widget .widget_header_actions .uikit_button', /rename/i);
+    await page.evaluate(() => {
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      const name = [...w.querySelectorAll('.presets_row_name')].find((e) => e.textContent.trim() === 'Deep blue');
+      name.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
     await wait(300);
-    await nameField('Lime');
-    check('RENAME renames it, and the cue line follows', same((await pool()).map((p) => p.name), ['Lime']) && await line() === 'Lime', { pool: await pool(), line: await line() });
+    await page.keyboard.down(MOD_KEY);
+    await page.keyboard.press('a');
+    await page.keyboard.up(MOD_KEY);
+    await page.keyboard.type('Moss');
+    await page.keyboard.press('Enter');
+    await wait(300);
+    const renamed = (await all()).find((p) => p.id === deepId)?.name;
+    check('a double-click on its name renames it, and the cue line follows', renamed === 'Moss' && await line() === 'Moss', { renamed, line: await line() });
 
     // A hand edit in the scene unlinks that fixture only
     await select([fa]);
@@ -4879,39 +4921,39 @@ const SCENARIOS = {
     await press(page, 'Enter');
     const unlinked = await links([fa, fb], scene.id);
     const typed = await colours([fa], scene.id);
-    await page.evaluate(async (modules) => {
+    await page.evaluate(async (pid, modules) => {
       const { default: Pal } = await window.__check.module(modules.palettes);
       const { show } = window.__check;
-      const palette = show.palettePool.palettes[0];
+      const palette = show.palettePool.getFromId(pid);
       const fixture = show.fixturePool.getFromId(Object.keys(palette.values)[0]);
       Pal.update(palette, Pal.capture([fixture], 'colour', () => 255), show.groupPool.groups);
-    }, PAGE_MODULES);
+    }, deepId, PAGE_MODULES);
     const after = await colours([fa, fb], scene.id);
     check(
       'a colour typed in the scene unlinks that fixture: the next update leaves it, the others follow',
-      same(unlinked, [null, 0]) && !same(typed[0], [0, 255, 0]) && same(after[0], typed[0])
+      same(unlinked, [null, deepId]) && !same(typed[0], [0, 255, 0]) && same(after[0], typed[0])
         && same(after[1], [255, 255, 255]),
       { unlinked, typed, after },
     );
 
-    // Record keeps the link of fixtures still at the palette's values
-    const recorded = await page.evaluate(async (gid, list, modules) => {
+    // Record keeps the link of fixtures still at the preset's values
+    const recorded = await page.evaluate(async (gid, list, pid, modules) => {
       const { default: Pal } = await window.__check.module(modules.palettes);
       const { default: P } = await window.__check.module(modules.programmer);
       const { default: Record } = await window.__check.module(modules.record);
       const { show } = window.__check;
       const group = show.groupPool.groups.find((x) => x.id === gid);
       const fixtures = list.map((id) => show.fixturePool.getFromId(id));
-      Pal.applyLive(show.palettePool.palettes[0], fixtures);
+      Pal.applyLive(show.palettePool.getFromId(pid), fixtures);
       P.run([fixtures[2]], (f) => f.setColor([9, 9, 9]));
       const [cue] = Record.record({
         group, fixtures, families: ['colour'], name: () => 'rec', palettes: show.palettePool,
       });
       return list.map((id) => cue.getFixtureValueFromId(id).palettes.colour ?? null);
-    }, g.id, ids, PAGE_MODULES);
-    check('Record links the fixtures still at the palette, not the one changed after', same(recorded, [0, 0, null]), recorded);
+    }, g.id, ids, deepId, PAGE_MODULES);
+    check('Record links the fixtures still at the preset, not the one changed after', same(recorded, [deepId, deepId, null]), recorded);
 
-    // Another model takes it: a generic RGB par patched now, its colour mixed from the palette
+    // Another model takes it: a generic RGB par patched now, its colour mixed from the preset
     await openUniverse(page, u.id);
     const par = await page.evaluate(async (uid, modules) => {
       const { default: FL } = await window.__check.module(modules.library);
@@ -4933,36 +4975,31 @@ const SCENARIOS = {
     await select([par]);
     await wait(300);
     await reveal();
-    // Which columns' ADD is on, in the widget of the panel in view
-    const adds = () => page.evaluate(() => [...[...document.querySelectorAll('.palettes_widget')]
-      .find((e) => e.offsetParent).querySelectorAll('.palette_column_add')]
-      .map((b) => !b.classList.contains('disabled')));
-    check('a par with no pan, tilt or beam: only Colour\'s ADD is on', same(await adds(), [true, false, false]), await adds());
-    await pick('Lime');
-    check('a model the palette wasn\'t saved from takes its colour', same(await colours([par]), [[255, 255, 255]]), await colours([par]));
+    const panTiltShown = await page.evaluate(() => [...document.querySelectorAll('.pantilt_widget')]
+      .some((e) => e.offsetParent && e.getBoundingClientRect().width > 0));
+    check('a par with no pan or tilt: the colour picker\'s ADD is on, Pan/Tilt doesn\'t show', await addOn() && !panTiltShown, { panTiltShown });
+    await pick('Moss');
+    check('a model the preset wasn\'t saved from takes its colour', same(await colours([par]), [[255, 255, 255]]), await colours([par]));
     await handSet([par], [0, 255, 0]);
-    await click(page, '.palettes_widget .widget_header_actions .uikit_button', /update/i);
-    const models = await page.evaluate((list) => {
+    await save('Moss', 'Moss');
+    const models = await page.evaluate((list, pid) => {
       const { show } = window.__check;
-      const palette = show.palettePool.palettes[0];
+      const palette = show.palettePool.getFromId(pid);
       return {
         models: Object.values(palette.values).map((v) => v.type.split('/')[2]).sort(),
         aura: palette.valuesFor(show.fixturePool.getFromId(list[0])),
         swatch: palette.look && Array.from(palette.look.rgb),
       };
-    }, ids);
+    }, ids, deepId);
     check(
-      'UPDATE from the par alone keeps the MAC Aura\'s values, and the swatch turns green',
+      'saving into it from the par alone keeps the MAC Aura\'s values, and the swatch turns green',
       same(models.models, ['mac-aura', 'rgb-fader']) && Object.values(models.aura).some((v) => v === 255)
         && same(models.swatch, [0, 255, 0]),
       models,
     );
-    await page.evaluate(async (modules) => {
-      const { default: P } = await window.__check.module(modules.programmer);
-      P.clear();
-    }, PAGE_MODULES);
+    await clearProgrammer();
 
-    // A Position scene: the Colour column is greyed out and a click on it changes nothing
+    // A Position scene: no colour picker, so no colour preset to pick
     const posScene = await page.evaluate((gid) => {
       const group = window.__check.show.groupPool.groups.find((x) => x.id === gid);
       const cue = group.cuePool.cues.find((c) => c.type === 0 && c.family === 'position');
@@ -4971,24 +5008,11 @@ const SCENARIOS = {
     await openGroup(page, g.name);
     await selectCueTile(page, posScene);
     await wait(300);
-    await reveal();
-    const greyed = await page.evaluate(() => [...[...document.querySelectorAll('.palettes_widget')]
-      .find((e) => e.offsetParent).querySelectorAll('.palette_column_list')]
-      .map((l) => l.classList.contains('disabled')));
-    await pick('Lime');
-    const posUses = await page.evaluate((gid, cid) => {
-      const cue = window.__check.show.groupPool.groups.find((x) => x.id === gid)
-        .cuePool.cues.find((c) => c.id === cid);
-      return {
-        colour: cue.usedFamilies[1],
-        linked: cue.fixtureValues.some((fv) => 'colour' in fv.palettes),
-      };
-    }, g.id, posScene.id);
-    check(
-      'in a Position scene Colour and Beam are greyed out; a click on a colour palette changes nothing',
-      same(greyed, [true, false, true]) && !posUses.colour && !posUses.linked,
-      { greyed, posUses },
-    );
+    const shown = await page.evaluate(() => ({
+      colour: [...document.querySelectorAll('.group_modifier .color_picker_widget')].some((e) => e.offsetParent),
+      position: [...document.querySelectorAll('.group_modifier .pantilt_widget')].some((e) => e.offsetParent),
+    }));
+    check('a Position scene shows Pan/Tilt and its presets, not the colour picker', !shown.colour && shown.position, shown);
 
     // Saved with the show, back after a reload, the show still saved
     // Ctrl+S, as the operator saves (no recovery copy is left to offer), out of the field
@@ -5000,39 +5024,124 @@ const SCENARIOS = {
       && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
     await wait(1500);
     await page.evaluate(installProbes);
-    const back = await page.evaluate((gid, cid) => {
+    const back = await page.evaluate((gid, cid, pid) => {
       const { show } = window.__check;
       show.refreshSaveState();
       const cue = show.groupPool.groups.find((x) => x.id === gid)
         .cuePool.cues.find((c) => c.id === cid);
       return {
-        palettes: show.palettePool.palettes.map((p) => p.name),
-        linked: cue.fixtureValues.filter((fv) => fv.palettes.colour === 0).length,
+        count: show.palettePool.palettes.length,
+        moss: show.palettePool.palettes.find((p) => p.id === pid)?.name,
+        linked: cue.fixtureValues.filter((fv) => fv.palettes.colour === pid).length,
         saved: show.isSaved,
       };
-    }, g.id, scene.id);
+    }, g.id, scene.id, deepId);
     check(
-      'after a reload the palette and the links are back, and the show is saved',
-      same(back.palettes, ['Lime']) && back.linked === scene.all.length - 1 && back.saved,
+      'after a reload the presets and the links are back, and the show is saved',
+      back.count === base + 1 && back.moss === 'Moss' && back.linked === scene.all.length - 1
+        && back.saved,
       back,
     );
+
+    // The second preset dragged by its grip above the first: they swap, saved in that order
+    await openUniverse(page, u.id);
+    await select(ids);
+    await reveal();
+    const firstTwo = (await all()).slice(0, 2).map((p) => p.name);
+    const grip = await page.evaluate(() => {
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      w.querySelector('.presets_list .uikit_list_body').scrollTop = 0;
+      const items = [...w.querySelectorAll('.presets_list .uikit_list_item')];
+      const handle = items[1].querySelector('.uikit_list_item_handle').getBoundingClientRect();
+      const first = items[0].getBoundingClientRect();
+      return {
+        x: handle.x + handle.width / 2, y: handle.y + handle.height / 2, top: first.y + 4,
+      };
+    });
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.mouse.move(grip.x, grip.y - 10, { steps: 3 });
+    await page.mouse.move(grip.x, grip.top, { steps: 8 });
+    await page.mouse.up();
+    await page.mouse.move(2, 2);
+    await wait(SETTLE_MS);
+    const order = await page.evaluate(() => window.__check.show.showData.palettes
+      .map((p) => p.name));
+    check(
+      `dragging ${firstTwo[1]} above ${firstTwo[0]} swaps them, saved in that order`,
+      same(order.slice(0, 2), [firstTwo[1], firstTwo[0]]),
+      order.slice(0, 3),
+    );
+
+    // The search box keeps the matching rows
+    await click(page, '.color_picker_widget .presets_list .uikit_list_searchbox input');
+    await page.keyboard.type('crim');
+    await wait(300);
+    const found = (await rows()).map((r) => r.name);
+    await page.click('.universe_modifier .color_picker_widget .presets_list .uikit_list_searchbox input', { clickCount: 3 });
+    await page.keyboard.press('Backspace');
+    await page.evaluate(() => document.activeElement?.blur());
+    await wait(300);
+    const cleared2 = (await rows()).length;
+    check(
+      'typing "crim" in the search box leaves Crimson only; clearing it brings every row back',
+      same(found, ['Crimson']) && cleared2 === base + 1,
+      { found, cleared2 },
+    );
+
+    // Two presets at once: a click, a Ctrl-click, Delete, one confirmation; one Undo gives both
+    await pick('Tomato Red');
+    await click(page, '.color_picker_widget .presets_row_name', exact('Fire Brick'), { modifiers: [MOD_KEY] });
+    await press(page, 'Delete');
+    await wait(300);
+    await submitTopPopup(page);
+    await wait(300);
+    const afterBatch = (await all()).map((p) => p.name);
+    await press(page, 'z', [MOD_KEY]);
+    await wait(300);
+    const afterUndo = (await all()).map((p) => p.name);
+    check(
+      'a click and a Ctrl-click, then Delete, delete both after one confirmation; one Undo brings both back',
+      !afterBatch.includes('Tomato Red') && !afterBatch.includes('Fire Brick')
+        && afterBatch.length === base - 1 && afterUndo.includes('Tomato Red')
+        && afterUndo.includes('Fire Brick') && afterUndo.length === base + 1,
+      { before: base + 1, afterBatch: afterBatch.length, afterUndo: afterUndo.length },
+    );
+    await clearProgrammer();
 
     // The bin deletes it: linked scenes keep their values, unlinked; Undo gives both back
     await openGroup(page, g.name);
     await selectCueTile(page, scene);
     await reveal();
     const kept = await colours([fb], scene.id);
-    const trashed = await click(page, '.palettes_widget .uikit_list_item .uikit_list_item_delete');
+    // Its bin, clicked as the operator does
+    const bin = await page.evaluate(() => {
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      const row = [...w.querySelectorAll('.presets_list .uikit_list_item')]
+        .find((r) => r.querySelector('.presets_row_name')?.textContent.trim() === 'Moss');
+      if (!row) return null;
+      row.scrollIntoView({ block: 'nearest' });
+      const r = row.querySelector('.uikit_list_item_delete').getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    const trashed = !!bin;
+    if (bin) await page.mouse.click(bin.x, bin.y);
+    await wait(300);
     await submitTopPopup(page);
+    await wait(300);
     const gone = {
-      pool: await pool(), links: await links([fb], scene.id), colour: await colours([fb], scene.id),
+      moss: (await all()).some((p) => p.id === deepId),
+      links: await links([fb], scene.id),
+      colour: await colours([fb], scene.id),
     };
     await press(page, 'z', [MOD_KEY]);
-    const restored = { pool: (await pool()).length, links: await links([fb], scene.id) };
+    const restored = {
+      moss: (await all()).some((p) => p.id === deepId), links: await links([fb], scene.id),
+    };
     check(
-      'the bin deletes the palette: the scene keeps its colour, unlinked; Undo restores both',
-      trashed && gone.pool.length === 0 && same(gone.links, [null]) && same(gone.colour, kept)
-        && restored.pool === 1 && same(restored.links, [0]),
+      'the bin deletes the preset: the scene keeps its colour, unlinked; Undo restores both',
+      trashed && !gone.moss && same(gone.links, [null]) && same(gone.colour, kept)
+        && restored.moss && same(restored.links, [deepId]),
       { gone, restored },
     );
   },

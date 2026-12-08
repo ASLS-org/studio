@@ -2,7 +2,9 @@
   <uk-widget
     :default-docked="defaultDocked"
     :header="headerData"
+    :action="noPresets ? null : addAction"
     class="color_picker_widget"
+    :class="{ no_presets: noPresets }"
     dockable
   >
     <uk-flex class="body">
@@ -64,26 +66,6 @@
         gap="8"
         class="textual"
       >
-        <uk-flex
-          gap="8"
-          center-both
-          style="width:100%"
-        >
-          <uk-select-input
-            v-model="swatch"
-            label="Color Presets"
-            class="field"
-            style="max-width: 100px; min-width: 100px"
-            :options="paletteOptions"
-            @input="onSwatchSelect"
-          />
-          <uk-button
-            square
-            label="save"
-            style="min-width:64px; height: var(--control-height); margin-top:22px"
-            @click="$emit('save', currentRgb)"
-          />
-        </uk-flex>
         <uk-select-input
           v-model="mode"
           label="Mode"
@@ -133,13 +115,21 @@
           />
         </div>
       </template>
+      <!-- The show's colour presets, at the right end -->
+      <modifier-presets
+        v-if="!noPresets"
+        ref="presets"
+        family="colour"
+        @preset="pickPreset"
+        @save-preset="(data) => $emit('save-preset', data)"
+      />
     </uk-flex>
   </uk-widget>
 </template>
 
 <script>
 import colorMixin from '@/views/mixins/color.mixin';
-import palette from '@/views/utils/palette';
+import ModifierPresets from './modifier.presets.vue';
 
 // ---------------------------------------------------------------------------
 // Pure color-math helpers. Kept outside the component so they're trivially
@@ -216,16 +206,13 @@ function cmyToRgb(c, m, y) {
  * Refactor notes:
  * - Single canonical pipeline (`applyColor`) replaces the old
  *   setFromRgb/setFromCMY/rgbValue/update tangle. Every input path
- *   (typed value, drag, swatch pick, external v-model change) now
- *   funnels through one function, so there's exactly one place that
- *   updates RGB/HSV/CMY/hex/palette and schedules the emit.
+ *   (typed value, drag, external v-model change) now funnels through
+ *   one function, so there's exactly one place that updates
+ *   RGB/HSV/CMY/hex and schedules the emit.
  * - The "HSL" tab was mislabeled: the math underneath has always been
  *   HSV (value = max(r,g,b)), so the label now matches the math.
- * - `palette` used to be the *imported module object itself*, mutated
- *   in place on every color change — every instance of this component
- *   shared (and clobbered) the same swatch list. Now cloned per-instance.
- * - `$emit('save', {r,g,b})` referenced undefined bare identifiers
- *   (there was no local r/g/b) — replaced with a `currentRgb` computed.
+ * - Colour presets are the show's (a list at the right end, ADD in the
+ *   header): the widget asks, the panel applies and saves them.
  * - The "copy" button used to just re-fire `save` — it now actually
  *   copies the hex code to the clipboard.
  * - Hex output is now zero-padded (`#050505`, not a truncated `#555`
@@ -261,8 +248,23 @@ export default {
   compatConfig: {
     MODE: 3,
   },
+  components: {
+    ModifierPresets,
+  },
   mixins: [colorMixin],
   props: {
+    /**
+     * Opt-in: no presets list and no ADD, at the widget's old width (a page without a show, such
+     * as the manual's home)
+     */
+    noPresets: Boolean,
+    /**
+     * Whether the selection has a colour to save as a preset
+     */
+    presetsSavable: {
+      type: Boolean,
+      default: true,
+    },
     rgbData: {
       type: Array,
       default: () => [0, 0, 0],
@@ -273,14 +275,13 @@ export default {
       default: () => [0, 0, 0],
     },
   },
-  emits: ['update:modelValue', 'input', 'save', 'copy'],
+  emits: ['update:modelValue', 'input', 'copy', 'preset', 'save-preset'],
   data() {
     return {
       headerData: {
         title: 'Color Picker',
         icon: 'pipette',
       },
-      swatch: 0,
       modes: [
         {
           name: 'HSV',
@@ -368,14 +369,25 @@ export default {
       mode: 0,
       draggingHue: false,
       draggingLightness: false,
-      isCustom: true,
-      // Clone on init — `palette` is a shared module import. Mutating it
-      // directly (as the previous version did) corrupted the swatch list
-      // for every other instance of this component on the page.
-      palette: palette.map((p) => ({ ...p })),
     };
   },
   computed: {
+    /**
+     * The header's ADD: saves the selection's colour as a preset
+     *
+     * @type {Object}
+     */
+    addAction() {
+      return {
+        icon: 'new',
+        text: 'add',
+        title: this.presetsSavable
+          ? "Saves the selection's colour as a preset"
+          : 'The selection has no colour to save',
+        disabled: !this.presetsSavable,
+        callback: () => this.$refs.presets?.openSave(),
+      };
+    },
     dragging() {
       return this.draggingHue || this.draggingLightness;
     },
@@ -388,30 +400,16 @@ export default {
     satBg() {
       return `linear-gradient(-180deg,hsla(${this.modes[0].channels[0].val}deg,100%,50%,80%) 0%,hsla(${this.modes[0].channels[0].val}deg,0%,50%, 80%) 100%)`;
     },
-    currentRgb() {
-      const [r, g, b] = this.modes[1].channels.map((c) => c.val);
-      return { r, g, b };
-    },
     hexVal() {
       const [r, g, b] = this.modes[1].channels.map((c) => c.val);
       return `#${toHexByte(r)}${toHexByte(g)}${toHexByte(b)}`.toUpperCase();
-    },
-    paletteOptions() {
-      // TODO: this raw HTML-string option format is a legacy quirk of
-      // uk-select-input — worth replacing with a slot-based API so this
-      // component doesn't need to hand-build markup strings.
-      return this.palette.map((item) => `
-        <span style="border: 1px solid var(--secondary-light);height:12px;min-width:12px;background:rgb(${item.r},${item.g},${item.b});margin-right:8px"></span>
-        <h4 style="max-width:60%">${item.name}</h4>
-      `);
     },
   },
   watch: {
     modelValue(rgbData) {
       if (this.dragging) return;
       const [r, g, b] = rgbData;
-      this.isCustom = true;
-      this.applyColor(r, g, b, { fromMode: null, markCustom: false, emit: false });
+      this.applyColor(r, g, b, { fromMode: null, emit: false });
     },
   },
   created() {
@@ -423,7 +421,7 @@ export default {
   },
   mounted() {
     const [r, g, b] = this.rgbData;
-    this.applyColor(r, g, b, { fromMode: null, markCustom: false, emit: false });
+    this.applyColor(r, g, b, { fromMode: null, emit: false });
   },
   beforeUnmount() {
     window.removeEventListener('pointermove', this.dragHueTick);
@@ -456,7 +454,7 @@ export default {
      * jitter under the pointer.
      */
     applyColor(r, g, b, {
-      fromMode = null, markCustom = true, reposition = true, emit = true,
+      fromMode = null, reposition = true, emit = true,
     } = {}) {
       const rr = clamp(Math.round(r), 0, 255);
       const gg = clamp(Math.round(g), 0, 255);
@@ -481,12 +479,6 @@ export default {
         this.modes[2].channels[1].val = m;
         this.modes[2].channels[2].val = y;
       }
-
-      this.palette[0].r = rr;
-      this.palette[0].g = gg;
-      this.palette[0].b = bb;
-
-      if (markCustom && this.isCustom) this.swatch = 0;
 
       if (reposition) this.schedulePosition();
 
@@ -546,13 +538,14 @@ export default {
     // Swatches / hex
     // -----------------------------------------------------------------
 
-    onSwatchSelect(index) {
-      if (index !== 0) {
-        const { r, g, b } = this.palette[index];
-        this.isCustom = false;
-        this.applyColor(r, g, b, { fromMode: null, markCustom: false });
-      }
-      this.swatch = index;
+    /**
+     * A saved preset picked: the panel puts it on the selection (or links the scene's fixtures)
+     *
+     * @public
+     * @param {Palette} preset
+     */
+    pickPreset(preset) {
+      this.$emit('preset', preset);
     },
     copyHex() {
       const value = this.hexVal;
@@ -739,6 +732,11 @@ export default {
 <style scoped>
 /* Crosshair and guide lines are drawing, not borders: they stay 1px */
 .color_picker_widget {
+  /* As before, plus the presets column */
+  min-width: calc(560px + var(--widget-width-sm));
+  max-width: calc(560px + var(--widget-width-sm));
+}
+.color_picker_widget.no_presets {
   min-width: 560px;
   max-width: 560px;
 }
@@ -780,6 +778,7 @@ export default {
   border-left: 1px solid var(--primary-dark);
 }
 .picker {
+  flex-shrink: 0;
   display: flex;
   flex-direction: row;
   align-items: center;

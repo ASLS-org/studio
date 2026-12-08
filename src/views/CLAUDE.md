@@ -31,7 +31,8 @@ views/
                          name, icon and hint); cue.previews.js (a cue pool chip's
                          picture and value line: colour, level, aims, beam, wave or path,
                          "75%", "Pan 30° Tilt 45°"; waves over one cycle; cached per cue); cue.now.js (NOW: a family's source and value,
-                         the kept cue); channel.source.js (what drives a channel: parked,
+                         the kept cue); presets.js (saving a preset from the stage or a scene,
+                         new or overwritten; deleting presets); channel.source.js (what drives a channel: parked,
                          programmer, cue, kept, rest, with its colour); chase.outcome.js
                          (who holds what along a chase's timeline); outputs.js (gateway and route states for
                          the Outputs views)

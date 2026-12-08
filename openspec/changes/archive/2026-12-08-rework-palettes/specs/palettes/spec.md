@@ -1,0 +1,102 @@
+## RENAMED Requirements
+
+- FROM: `### Requirement: The Palettes widget`
+- TO: `### Requirement: Presets in the colour picker and Pan/Tilt`
+
+- FROM: `### Requirement: A palette goes on stage from the universe view`
+- TO: `### Requirement: A preset goes on stage from the universe view`
+
+- FROM: `### Requirement: Scenes link to palettes`
+- TO: `### Requirement: Scenes link to presets`
+
+## MODIFIED Requirements
+
+### Requirement: Presets in the colour picker and Pan/Tilt
+Palettes SHALL be shown as presets. The colour picker and the Pan/Tilt widget SHALL each end with
+a searchable list of the show's presets of their family (Colour, Position), each row showing its
+colour or the family's icon, and how many scenes link to it. Each widget's header SHALL have
+**ADD**, greyed while the selection has nothing of that family, opening a popup with a name
+(prefilled like "Colour 3") and **Into**: a new preset, or an existing one to overwrite. Beam
+presets SHALL NOT be offered. A show SHALL have no presets but its own.
+
+#### Scenario: Add from the stage
+- **GIVEN** the universe view with three fixtures selected, set to blue
+- **WHEN** the operator presses ADD in the colour picker's header, keeps New preset, names it
+  "Deep blue" and confirms
+- **THEN** the colour picker's list ends with "Deep blue", holding those three fixtures' colour
+
+#### Scenario: Nothing to save
+- **GIVEN** the universe view with only fixtures that have no pan or tilt selected
+- **THEN** the Pan/Tilt widget doesn't show, so no position can be saved
+
+#### Scenario: Delete
+- **WHEN** the operator deletes a preset with its bin and confirms
+- **THEN** it is gone, and Undo brings it back
+
+#### Scenario: Search
+- **GIVEN** colour presets "Deep blue" and "Night"
+- **WHEN** the operator types "nig" in the list's search box
+- **THEN** only "Night" shows
+
+#### Scenario: Overwrite
+- **GIVEN** a preset "Deep blue", and the selected fixtures set to green
+- **WHEN** the operator presses ADD and chooses Into "Deep blue"
+- **THEN** "Deep blue" now holds green, and no preset is added
+
+#### Scenario: No Palettes widget
+- **WHEN** the operator opens the universe view, then a scene in the scene editor
+- **THEN** neither shows a Palettes widget
+
+#### Scenario: A new show
+- **WHEN** the operator starts a new show
+- **THEN** the colour picker's list is empty; the demo show comes with its own colour presets
+
+### Requirement: A preset goes on stage from the universe view
+In the universe view, clicking a preset in the colour picker's or Pan/Tilt's list SHALL put its
+values on the selected fixtures in the programmer, like any hand-set value.
+
+#### Scenario: Apply live
+- **GIVEN** three fixtures selected in the universe view
+- **WHEN** the operator clicks the preset "Deep blue" in the colour picker's list
+- **THEN** the three fixtures turn deep blue on stage and their colour channels read Programmer
+
+### Requirement: Scenes link to presets
+In the scene editor, clicking a preset SHALL set the scene's selected fixtures to its values for
+its family and link them to it. A scene only shows the widget of its own family, so only its
+family's presets can be picked. Editing a linked fixture's values of that family in the scene
+editor SHALL break its link. A scene whose fixtures with values in its family all link to one
+preset SHALL show that preset's name as its value line in the cue pool.
+
+#### Scenario: Link
+- **GIVEN** a Colour scene open with two fixtures selected
+- **WHEN** the operator clicks the preset "Deep blue"
+- **THEN** both fixtures take its colour and link to it, the programmer is untouched, and the
+  row reads "1 scene"
+
+#### Scenario: Another family
+- **GIVEN** a Position scene open in the scene editor
+- **THEN** the colour picker doesn't show, so no colour preset can be picked
+
+## ADDED Requirements
+
+### Requirement: Presets are edited in their list
+A widget's preset list SHALL let the operator drag a preset to reorder (the order is saved),
+double-click its name to rename it (Enter keeps, Escape cancels), and delete presets with a row's
+bin, or several at once with Ctrl/Shift-click then Delete, after one confirmation. Each reorder,
+rename, save, overwrite and delete SHALL be one undo step. Scenes linked to a deleted preset SHALL
+keep its values, unlinked.
+
+#### Scenario: Reorder
+- **GIVEN** colour presets "Red", "Deep blue", "Amber"
+- **WHEN** the operator drags "Amber" to the top
+- **THEN** the list reads "Amber", "Red", "Deep blue", and it stays so after saving and reopening
+  the show
+
+#### Scenario: Rename
+- **WHEN** the operator double-clicks "Amber", types "Warm amber" and presses Enter
+- **THEN** the preset is called "Warm amber", and Undo brings back "Amber"
+
+#### Scenario: Batch delete
+- **GIVEN** "Red" clicked, then "Lavender" Ctrl-clicked
+- **WHEN** the operator presses Delete and confirms
+- **THEN** both are gone, and one Undo brings both back

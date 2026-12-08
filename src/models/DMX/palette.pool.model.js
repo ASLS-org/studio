@@ -54,6 +54,39 @@ class PalettePool {
   }
 
   /**
+   * Moves a palette within its family's order (the order the presets menus list them in), as an
+   * undoable change
+   *
+   * @public
+   * @param {String} family a family key
+   * @param {Number} from the palette's index among its family's
+   * @param {Number} to where it goes, among its family's
+   */
+  moveInFamily(family, from, to) {
+    const ofFamily = this.ofFamily(family);
+    const moved = ofFamily[from];
+    const target = ofFamily[to];
+    if (!moved || !target || moved === target) return;
+    this.moveItem(this.palettes.indexOf(moved), this.palettes.indexOf(target));
+  }
+
+  /**
+   * Moves a palette in the pool, as an undoable change
+   *
+   * @public
+   * @param {Number} originalIndex
+   * @param {Number} finalIndex
+   */
+  moveItem(originalIndex, finalIndex) {
+    History.change(
+      () => reactive(this).moveItem(finalIndex, originalIndex),
+      () => reactive(this).moveItem(originalIndex, finalIndex),
+      () => this.palettes.splice(finalIndex, 0, this.palettes.splice(originalIndex, 1)[0]),
+      'Reorder Presets',
+    );
+  }
+
+  /**
    * Appends a palette, as an undoable change
    *
    * @private

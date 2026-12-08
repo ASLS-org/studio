@@ -18,15 +18,6 @@
       :selection="selectedIds"
       @selection="selectFixtures"
     />
-    <palettes-widget
-      v-show="fixtureValue"
-      owner="group"
-      :family="scene ? scene.family || null : null"
-      :savable="savableFamilies"
-      @apply="applyPalette"
-      @add="addPalette"
-      @update="updatePalette"
-    />
     <modifier-widget-cells
       v-if="fixtureValue && sceneCells.length"
       :key="selectionKey"
@@ -49,14 +40,20 @@
       tabindex="0"
       :rgb-data="fixtureValue ? fixtureValue.getColor(selectedCells) : undefined"
       :model-value="fixtureValue ? fixtureValue.getColor(selectedCells) : undefined"
+      :presets-savable="savable.colour"
       @input="updateFixtureColor"
+      @preset="applyPreset"
+      @save-preset="savePreset"
     />
     <widget-pan-tilt
       v-show="panTiltPickerState && fixtureValue"
       ref="panTiltPicker"
       tabindex="0"
       :pan-tilt="fixtureValue ? fixtureValue.getPanTilt(selectedCells) : undefined"
+      :presets-savable="savable.position"
       @input="updateFixturePanTilt"
+      @preset="applyPreset"
+      @save-preset="savePreset"
     />
   </uk-flex>
 </template>
@@ -66,15 +63,13 @@ import { sameRanges } from '@/views/utils/channel.presets';
 import {
   FAMILIES, FAMILY_KEYS, familyAt, familyIndex, familyOfAttribute,
 } from '@/models/DMX/families';
-import History from '@/models/DMX/history';
 import Palettes from '@/models/DMX/palettes';
-import { PALETTE_FAMILIES } from '@/models/DMX/palette.model';
+import { savePreset } from '@/views/utils/presets';
 import WidgetCurve from '../_widgets/modifier.widget.curve.vue';
 import WidgetColorPicker from '../_widgets/modifier.widget.colorpicker.vue';
 import WidgetPanTilt from '../_widgets/modifier.widget.pantilt.vue';
 import WidgetFixtureChannels from '../_widgets/modifier.widget.fixture.channels.vue';
 import ModifierWidgetCells from '../_widgets/modifier.widget.cells.vue';
-import PalettesWidget from '../_widgets/modifier.widget.palettes.vue';
 
 import WidgetSceneFixtures from './_widgets/group.scene.modifier.widget.fixtures.vue';
 
@@ -91,7 +86,6 @@ export default {
     WidgetColorPicker,
     WidgetPanTilt,
     ModifierWidgetCells,
-    PalettesWidget,
   },
   props: {
     /**
@@ -103,6 +97,18 @@ export default {
     },
   },
   computed: {
+    /**
+     * Whether the scene's selected fixtures have a colour, a position to save as a preset
+     *
+     * @type {{colour: Boolean, position: Boolean}}
+     */
+    savable() {
+      const fixtures = this.selectedFixtureValues.map((value) => value.fixture);
+      const read = this.scene ? Palettes.sceneReader(this.scene) : () => null;
+      const has = (family) => Object.keys(Palettes.capture(fixtures, family, read).values)
+        .length > 0;
+      return { colour: has('colour'), position: has('position') };
+    },
     /**
      * Fixture ids selected in the group (shared with its fixture pool)
      *
@@ -116,19 +122,6 @@ export default {
      *
      * @type {Array<Object>}
      */
-    /**
-     * The families a palette can be saved for from this scene: its own, when a selected fixture
-     * has an active value in it
-     *
-     * @type {Array<String>}
-     */
-    savableFamilies() {
-      const fixtures = this.selectedFixtureValues.map((fixtureValue) => fixtureValue.fixture);
-      const reader = this.scene ? Palettes.sceneReader(this.scene) : () => null;
-      const own = this.scene?.family;
-      return PALETTE_FAMILIES.filter((family) => (!own || family === own)
-        && Object.keys(Palettes.capture(fixtures, family, reader).values).length > 0);
-    },
     selectedFixtureValues() {
       const values = this.scene?.fixtureValues || [];
       const found = this.selectedIds
@@ -241,6 +234,35 @@ export default {
   },
   methods: {
     /**
+     * A saved preset picked: the scene's selected fixtures take its values and link to it
+     *
+     * @public
+     * @param {Palette} preset
+     */
+    applyPreset(preset) {
+      // A scene sets its own family only
+      if (this.scene?.family && preset.family !== this.scene.family) return;
+      Palettes.applyScene(preset, this.selectedFixtureValues);
+      this.$show.refreshSaveState();
+    },
+    /**
+     * SAVE in the colour picker or Pan/Tilt: the scene's values of its selected fixtures, as a
+     * new preset or into an existing one
+     *
+     * @public
+     * @param {Object} data `{ family, name, into }`
+     */
+    savePreset({ family, name, into }) {
+      if (!this.scene) return;
+      savePreset(this.$show, {
+        family,
+        name,
+        into,
+        fixtures: this.selectedFixtureValues.map((value) => value.fixture),
+        read: Palettes.sceneReader(this.scene),
+      });
+    },
+    /**
      * Whether the scene's editor shows a family: its own, and the channels of no family
      *
      * @public
@@ -321,46 +343,6 @@ export default {
         fixtureValue.setPanTilt(panTilt, this.selectedCells);
         fixtureValue.unlink('position');
       });
-    },
-    /**
-     * Links the selected fixtures to a palette: they take its values for its family
-     *
-     * @public
-     * @param {Object} palette
-     */
-    applyPalette(palette) {
-      // A scene sets its own family only
-      if (this.scene?.family && palette.family !== this.scene.family) return;
-      Palettes.applyScene(palette, this.selectedFixtureValues);
-      this.$show.refreshSaveState();
-    },
-    /**
-     * Saves the scene's values of the selected fixtures as a new palette
-     *
-     * @public
-     * @param {Object} add `{ family, name }`
-     */
-    addPalette({ family, name }) {
-      const fixtures = this.selectedFixtureValues.map((fixtureValue) => fixtureValue.fixture);
-      const captured = Palettes.capture(fixtures, family, Palettes.sceneReader(this.scene));
-      if (!Object.keys(captured.values).length) return;
-      History.step('Add Palette', () => this.$show.palettePool.addRaw({
-        name, family, ...captured,
-      }));
-      this.$show.refreshSaveState();
-    },
-    /**
-     * Saves the scene's values of the selected fixtures into a palette: linked scenes follow
-     *
-     * @public
-     * @param {Object} palette
-     */
-    updatePalette(palette) {
-      const fixtures = this.selectedFixtureValues.map((fixtureValue) => fixtureValue.fixture);
-      const captured = Palettes.capture(fixtures, palette.family, Palettes.sceneReader(this.scene));
-      if (!Object.keys(captured.values).length) return;
-      Palettes.update(palette, captured, this.$show.groupPool.groups);
-      this.$show.refreshSaveState();
     },
   },
 };

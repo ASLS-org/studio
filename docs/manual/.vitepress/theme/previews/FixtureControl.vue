@@ -19,11 +19,15 @@
     v-else-if="widget === 'color'"
     :model-value="liveColor"
     @update:model-value="setColor"
+    @preset="applyPreset"
+    @save-preset="savePreset"
   />
   <pan-tilt-widget
     v-else-if="widget === 'pantilt'"
     :pan-tilt="livePanTilt"
     @input="setPanTilt"
+    @preset="applyPreset"
+    @save-preset="savePreset"
   />
 </template>
 
@@ -31,6 +35,8 @@
 import LiveMixin from '@/views/mixins/live.mixin';
 import Programmer from '@/models/DMX/programmer';
 import { channelSource } from '@/views/utils/channel.source';
+import Palettes from '@/models/DMX/palettes';
+import { savePreset } from '@/views/utils/presets';
 import FixtureChannelsWidget from '@/views/activities/app/fragments/modifiers/_widgets/modifier.widget.fixture.channels.vue';
 import WidgetColorPicker from '@/views/activities/app/fragments/modifiers/_widgets/modifier.widget.colorpicker.vue';
 import PanTiltWidget from '@/views/activities/app/fragments/modifiers/_widgets/modifier.widget.pantilt.vue';
@@ -39,7 +45,8 @@ import ModifierWidgetCells from '@/views/activities/app/fragments/modifiers/_wid
 /**
  * One of the universe view's fixture controls (channels, colour, pan/tilt, cells) bound to one
  * fixture, wired as universe.modifier.fragment.vue wires them: live values in, writes into the
- * programmer through the fixture's own setters, Park and Clear. Keep it in step with that fragment.
+ * programmer through the fixture's own setters, Park and Clear, presets put on the fixture and
+ * saved from the stage. Keep it in step with that fragment.
  * @displayName FixtureControl
  */
 export default {
@@ -118,6 +125,23 @@ export default {
     },
   },
   methods: {
+    /**
+     * A preset clicked: its values on the fixture, in the programmer
+     * @param {Palette} preset
+     */
+    applyPreset(preset) {
+      Palettes.applyLive(preset, [this.fixture]);
+      this.$liveTicker.bump();
+    },
+    /**
+     * ADD's popup confirmed: the fixture's values on stage as a preset
+     * @param {Object} data `{ family, name, into }`
+     */
+    savePreset({ family, name, into }) {
+      savePreset(this.$show, {
+        family, name, into, fixtures: [this.fixture], read: Palettes.stageValue,
+      });
+    },
     /**
      * A fader moved
      * @param {Object} channel channel and its new value

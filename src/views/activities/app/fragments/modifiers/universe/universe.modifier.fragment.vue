@@ -13,14 +13,6 @@
       @selection="selectFixtures"
       @delete="deleteFixtures"
     />
-    <palettes-widget
-      v-show="selectedFixture"
-      owner="universe"
-      :savable="savableFamilies"
-      @apply="applyPalette"
-      @add="addPalette"
-      @update="updatePalette"
-    />
     <fixture-settings-widget
       v-show="selectedFixture"
       ref="settings"
@@ -60,8 +52,11 @@
       v-if="selectedFixture && selectedFixture.hasColor"
       ref="colorPicker"
       :model-value="liveColor"
+      :presets-savable="savable.colour"
       tabindex="0"
       @update:model-value="setFixtureColor"
+      @preset="applyPreset"
+      @save-preset="savePreset"
     />
     <!-- :rgb-data="selectedFixture ? selectedFixture.color : undefined"
       @input="setFixtureColor" -->
@@ -69,7 +64,10 @@
       v-show="selectedFixture && selectedFixture.hasPan && selectedFixture.hasTilt"
       ref="panTiltPicker"
       :pan-tilt="livePanTilt"
+      :presets-savable="savable.position"
       @input="setFixturePanTilt"
+      @preset="applyPreset"
+      @save-preset="savePreset"
     />
     <patch-popup
       v-model="patchPopupDisplayState"
@@ -91,12 +89,11 @@ import modal from '@/views/mixins/modal.mixin';
 import LiveMixin from '@/views/mixins/live.mixin';
 import Programmer from '@/models/DMX/programmer';
 import History from '@/models/DMX/history';
-import Palettes from '@/models/DMX/palettes';
-import { PALETTE_FAMILIES } from '@/models/DMX/palette.model';
 import { channelSource } from '@/views/utils/channel.source';
 import { angleRange } from '@/views/utils/effect.scope';
+import Palettes from '@/models/DMX/palettes';
+import { savePreset } from '@/views/utils/presets';
 import FixturePoolWidget from '../_widgets/modifier.widget.fixture.pool.vue';
-import PalettesWidget from '../_widgets/modifier.widget.palettes.vue';
 import FixtureChannelsWidget from '../_widgets/modifier.widget.fixture.channels.vue';
 import WidgetColorPicker from '../_widgets/modifier.widget.colorpicker.vue';
 import PanTiltWidget from '../_widgets/modifier.widget.pantilt.vue';
@@ -120,7 +117,6 @@ export default {
     UniverseSettingsWidget,
     UniverseOutputWidget,
     FixturePoolWidget,
-    PalettesWidget,
     FixtureSettingsWidget,
     PositionToolWidget,
     FixtureChannelsWidget,
@@ -133,6 +129,17 @@ export default {
   },
   mixins: [LiveMixin],
   computed: {
+    /**
+     * Whether the selected fixtures have a colour, a position to save as a preset
+     *
+     * @type {{colour: Boolean, position: Boolean}}
+     */
+    savable() {
+      return {
+        colour: Palettes.hasFamily(this.selectedFixtures, 'colour'),
+        position: Palettes.hasFamily(this.selectedFixtures, 'position'),
+      };
+    },
     /**
      * Patch popup display state
      */
@@ -178,15 +185,6 @@ export default {
     selectedFixtures() {
       const ids = new Set(this.selectedIds);
       return (this.universe.fixturePool?.fixtures || []).filter((fixture) => ids.has(fixture.id));
-    },
-    /**
-     * The families a palette can be saved for from the stage: those the selected fixtures have
-     * channels of
-     *
-     * @type {Array<String>}
-     */
-    savableFamilies() {
-      return PALETTE_FAMILIES.filter((family) => Palettes.hasFamily(this.selectedFixtures, family));
     },
     /**
      * Fixtures of the other universes (faint on the Position Tool's map)
@@ -263,6 +261,28 @@ export default {
     if (this.removeArrangeShortcut) this.removeArrangeShortcut();
   },
   methods: {
+    /**
+     * A saved preset picked: its values go on the selected fixtures, in the programmer
+     *
+     * @public
+     * @param {Palette} preset
+     */
+    applyPreset(preset) {
+      Palettes.applyLive(preset, this.selectedFixtures);
+      this.$liveTicker.bump();
+    },
+    /**
+     * SAVE in the colour picker or Pan/Tilt: the selected fixtures' values on stage, as a new
+     * preset or into an existing one
+     *
+     * @public
+     * @param {Object} data `{ family, name, into }`
+     */
+    savePreset({ family, name, into }) {
+      savePreset(this.$show, {
+        family, name, into, fixtures: this.selectedFixtures, read: Palettes.stageValue,
+      });
+    },
     /**
      * Selects fixtures of the universe (a new main fixture shows all its cells again)
      *
@@ -387,42 +407,6 @@ export default {
       });
       this.$show.refreshSaveState();
       this.$liveTicker.bump();
-    },
-    /**
-     * Puts a palette on the selected fixtures, in the programmer
-     *
-     * @public
-     * @param {Object} palette
-     */
-    applyPalette(palette) {
-      Palettes.applyLive(palette, this.selectedFixtures);
-      this.$liveTicker.bump();
-    },
-    /**
-     * Saves the selected fixtures' values on stage as a new palette
-     *
-     * @public
-     * @param {Object} add `{ family, name }`
-     */
-    addPalette({ family, name }) {
-      const captured = Palettes.capture(this.selectedFixtures, family, Palettes.stageValue);
-      if (!Object.keys(captured.values).length) return;
-      History.step('Add Palette', () => this.$show.palettePool.addRaw({
-        name, family, ...captured,
-      }));
-      this.$show.refreshSaveState();
-    },
-    /**
-     * Saves the selected fixtures' values on stage into a palette: linked scenes follow
-     *
-     * @public
-     * @param {Object} palette
-     */
-    updatePalette(palette) {
-      const captured = Palettes.capture(this.selectedFixtures, palette.family, Palettes.stageValue);
-      if (!Object.keys(captured.values).length) return;
-      Palettes.update(palette, captured, this.$show.groupPool.groups);
-      this.$show.refreshSaveState();
     },
     /**
      * Clears the selected fixtures from the programmer: they follow playback again
