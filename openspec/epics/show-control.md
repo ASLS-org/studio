@@ -2,6 +2,10 @@
 
 Branch: `epic/show-control` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
+**Status (2026-12-08):** closed and merged into `develop`. The units still open (8, 9, 10c, 10d,
+11, 12c) mostly wait on gateway support, and each can start later as its own epic or change.
+7b and 10b moved to `openspec/epics/control-mapping.md`.
+
 ## Goal
 
 Make Studio a console a lighting operator can run a large event on: a playback engine that
