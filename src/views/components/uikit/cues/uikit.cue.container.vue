@@ -249,10 +249,17 @@ export default {
        * List of chases contained within the group
        */
       chases: this.master ? [] : this.group?.chasePool.chases,
-      masterPlayingRow: this.$show.master.test,
     };
   },
   computed: {
+    /**
+     * The Master row playing (-1: none), read live: it goes back to -1 when its chases end
+     *
+     * @type {Number}
+     */
+    masterPlayingRow() {
+      return this.live(this.$show.master.playingRow);
+    },
     /**
      * What the knob and Blackout drive: a group's dimmer knob and Blackout, or on the master
      * column the grand master and DBO (models/DMX/master.model.js). Never saved
@@ -428,10 +435,8 @@ export default {
      */
     toggleRow(rowIndex) {
       if (this.master) {
-        this.$show.master.onEnd = () => {
-          this.masterPlayingRow = -1;
-        };
-        this.masterPlayingRow = this.$show.master.cueRow(rowIndex);
+        this.$show.master.cueRow(rowIndex);
+        this.$liveTicker.bump();
       }
     },
     /**
