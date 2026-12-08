@@ -29,11 +29,14 @@ Open a menu with a click; with one open, moving over another opens it. Each entr
 shortcut, which works without opening the menu ([Shortcuts](/reference/shortcuts)).
 
 The **show's name** in the middle gets a `*` when it has changes you haven't saved
-([Showfiles](/rig/showfiles#where-your-show-lives)). The **clock** on the right holds the
-**BPM**, the play state and **Tap Tempo** ([Playing a show](/programming/playback#the-clock)). **OUTPUT**, at the far right, shows
-whether your universes reach your lights (green: sending, amber: a gateway can't keep up, red: a
-gateway lost) and opens
-**Outputs** ([The OUTPUT indicator](/rig/outputs#the-output-indicator)).
+([Showfiles](/rig/showfiles#where-your-show-lives)). On the right:
+
+| Button | What it does |
+| --- | --- |
+| **BPM**, play state, **TAP TEMPO** | The clock ([Playing a show](/programming/playback#the-clock)) |
+| **RECORD** | Saves what is on stage as scenes ([Recording from the stage](/programming/scenes#recording-from-the-stage)) |
+| **CLEAR** | Gives every value you set by hand back to playback, with how many fixtures hold one ([The programmer](/programming/playback#the-programmer)) |
+| **OUTPUT** | Opens **Outputs**. Its dot shows whether your universes reach your lights: green when sending, gold when a gateway is connecting or can't keep up, red when one is lost ([The OUTPUT indicator](/rig/outputs#the-output-indicator)) |
 
 ### Undo and Redo
 

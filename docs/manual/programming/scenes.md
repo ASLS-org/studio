@@ -101,28 +101,35 @@ doesn't change. The next sections give it values.
 
 ## Recording from the Stage
 
-You can also build a look live and then save it as a scene, the way a lighting desk works:
+You can also build a look on stage and then save it as a scene, the way a lighting desk works.
+**Record** saves what your fixtures are doing right now: the values you
+[set by hand](/programming/playback#the-programmer), and for everything else, what the playing
+cues give them. A running effect is saved as it is at that moment, so you can let an effect move
+the heads or spread colours, then keep a position or a gradient you like.
 
-1. In the [universe view](/programming/patching#trying-a-fixture), set your fixtures by hand.
-   Those values go into the [programmer](/programming/playback#the-programmer) and show on stage
-   at once.
-2. Press **Record** in the **Channels** widget's header, or **Preferences → Record**
-   (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) from any view.
-3. Pick the **Group** the scene goes into. Each group says how many of its fixtures you set by
-   hand: only those are recorded.
-4. Untick any **Families** you don't want. Each family ticked becomes its own scene, since a group
-   plays one cue per family.
-5. Under **Into**, keep **New cue**, or pick an existing scene of that family (with one family
+1. Set up the look: set fixtures by hand in the
+   [universe view](/programming/patching#trying-a-fixture), play cues, or both. To catch an effect
+   at an exact moment, pause the show first (<kbd>Space</kbd>).
+2. In the universe view, select the fixtures you want to record.
+3. Press **RECORD** in the toolbar (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>), from any view.
+4. Pick the **Group** the scene goes into. The group open in the group view comes first.
+5. Under **Fixtures**, keep **Selected** (the group's fixtures you selected) or pick **Whole
+   group**.
+6. Tick the **Families** to record. The families you set by hand come ticked (all of them when you
+   set nothing by hand). Each family ticked becomes its own scene, since a group plays one cue per
+   family.
+7. Under **Into**, keep **New cue**, or pick an existing scene of that family (with one family
    ticked):
-   - **Merge** adds your values and keeps the scene's others;
-   - **Replace** keeps only your values for that family.
-6. Press **Record** (or <kbd>Enter</kbd>).
+   - **Merge** adds these values and keeps the scene's others;
+   - **Replace** keeps only these values for that family.
+8. Press **Record** (or <kbd>Enter</kbd>).
 
-The scene starts playing at full straight away, and those values leave the programmer, so nothing
-on stage moves. Values you set for other families, or on fixtures outside the group, stay in the
-programmer. **Edit → Undo** takes the recording back. Fixtures you set with a
-[palette](/programming/palettes#using-a-palette), and didn't change after, stay linked to it in the
-new scene.
+Nothing on stage changes: the new scene is saved but doesn't play, and the values you set by hand
+stay until you press **CLEAR**. Each family is saved whole (every colour channel, for example), so
+the scene looks the same whatever else plays. The group masters and the grand master are left
+out: a scene recorded with the grand master at half plays at full. **Edit → Undo** takes the
+recording back. Fixtures you set with a [palette](/programming/palettes#using-a-palette), and
+didn't change after, stay linked to it in the new scene.
 
 ## Cue Settings
 

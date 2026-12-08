@@ -222,9 +222,10 @@ SHALL be empty after a show is opened.
 
 ### Requirement: Clear empties the programmer
 
-**Clear** SHALL empty the programmer at once: Preferences → **Clear programmer** and Ctrl+Shift+C
-for every fixture, the channels widget header's **Clear programmer** for the selected fixtures,
-and a channel menu's **Clear** for that channel on the selected fixtures. Each cleared channel
+**Clear** SHALL empty the programmer at once: the toolbar's **CLEAR** and Ctrl+Shift+C for every
+fixture, the channels widget header's **Clear programmer** for the selected fixtures, and a
+channel menu's **Clear** for that channel on the selected fixtures. The toolbar's CLEAR SHALL show
+how many fixtures hold hand-set values and be greyed when there are none. Each cleared channel
 SHALL show at once what playback gives it: the cue holding its family, else its rest.
 
 #### Scenario: Clear during a cue
@@ -232,6 +233,13 @@ SHALL show at once what playback gives it: the cue holding its family, else its 
 - **GIVEN** a Dimmer held at 60 in the programmer while an Intensity scene at 255 plays
 - **WHEN** the operator presses Ctrl+Shift+C
 - **THEN** the output carries 255 on the next tick
+
+#### Scenario: The toolbar's CLEAR
+
+- **GIVEN** three fixtures holding hand-set values
+- **THEN** the toolbar reads CLEAR 3
+- **WHEN** the operator presses it
+- **THEN** every fixture follows playback again and CLEAR is greyed
 
 #### Scenario: Clear the selected fixtures
 

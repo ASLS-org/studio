@@ -61,12 +61,12 @@ fixtures in the programmer read **· prog** after their address.
 
 - **Clear programmer** in the Channels widget's header clears the selected fixtures;
 - **Clear** in a channel's menu clears that channel on the selected fixtures;
-- **Preferences → Clear programmer** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>) clears every
-  fixture.
+- **CLEAR** in the toolbar (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>) clears every fixture.
+  It shows how many fixtures you set by hand (**CLEAR 3**) and is greyed when there are none.
 
 Hand values never become the base cues come back to: with nothing playing, a cleared dimmer goes
-back to 0. To keep a look, **Record** it into a scene: **Record** in the Channels widget's header,
-or **Preferences → Record** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>)
+back to 0. To keep a look, press **RECORD** in the toolbar
+(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) to save it as a scene
 ([Recording from the stage](/programming/scenes#recording-from-the-stage)).
 
 ### Parking a Channel

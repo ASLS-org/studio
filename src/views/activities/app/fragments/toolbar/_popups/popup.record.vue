@@ -2,24 +2,32 @@
   <uk-popup
     v-model="state"
     :header="headerData"
-    :valid="!!entry && families.length > 0"
+    :valid="!!group && fixtures.length > 0 && families.length > 0"
     validate-txt="record"
     @submit="record()"
     @input="update()"
   >
     <uk-flex
-      v-if="entry"
+      v-if="group"
       class="record_popup"
       col
       :gap="12"
     >
-      <!-- The groups holding hand-set fixtures, with how many will be recorded -->
+      <!-- Every group of the show, with how many fixtures it holds -->
       <uk-select-input
         class="record_popup_group"
         label="Group"
         :model-value="groupIndex"
         :options="groupOptions"
         @input="pickGroup"
+      />
+      <!-- The group's fixtures selected in the universe view, or all of them -->
+      <uk-choice
+        class="record_popup_fixtures"
+        label="Fixtures"
+        :model-value="scope"
+        :options="scopeOptions"
+        @update:model-value="pickScope"
       />
       <uk-flex
         col
@@ -63,6 +71,7 @@ import PopupMixin from '@/views/mixins/popup.mixin';
 import Record, { RECORD_MODES } from '@/models/DMX/record';
 import { CUE_TYPES } from '@/models/DMX/cue.model';
 import { FAMILY_LOOKS } from '@/views/utils/cue.families';
+import { PANELS } from '@/views/view.state';
 
 /**
  * Merge or Replace, for an existing scene
@@ -85,11 +94,23 @@ const MODE_OPTIONS = [
 ];
 
 /**
- * @component PopupRecord Records the programmer's hand-set values into a group's
- * scenes: the group (among those holding hand-set fixtures), the families to record (one scene
- * each), and, for one family, a new cue or an existing scene with Merge or Replace. Recorded
- * values leave the programmer and the scenes play at full, so the stage doesn't change. App-wide
- * (Preferences → Record, Ctrl+Shift+R, the Channels widget's Record)
+ * Which fixtures of the group are recorded
+ *
+ * @constant {Object} SCOPES
+ */
+const SCOPES = Object.freeze({
+  /** Those selected in the universe view */
+  SELECTED: 'selected',
+  /** All of the group's */
+  GROUP: 'group',
+});
+
+/**
+ * @component PopupRecord Records what fixtures send now (hand-set values, else what the cues
+ * give them, before the masters) into a group's scenes: the group, its fixtures (those selected
+ * in the universe view, or all), the families to record (one scene each), and, for one family, a
+ * new cue or an existing scene with Merge or Replace. Nothing on stage changes. App-wide (the
+ * toolbar's RECORD, Ctrl+Shift+R)
  */
 export default {
   name: 'PopupRecord',
@@ -100,13 +121,13 @@ export default {
   data() {
     return {
       /**
-       * What can be recorded, read when the popup opens (Record.recordable)
-       */
-      entries: [],
-      /**
-       * The group's index in `entries`
+       * The group's index in the show's groups
        */
       groupIndex: 0,
+      /**
+       * Which of the group's fixtures are recorded (SCOPES)
+       */
+      scope: SCOPES.GROUP,
       /**
        * Family keys ticked
        */
@@ -127,24 +148,62 @@ export default {
       return { title: 'Record' };
     },
     /**
-     * The group recorded into, with its hand-set fixtures and their families
+     * The group recorded into
      *
-     * @type {?Object}
+     * @type {?Group}
      */
-    entry() {
-      return this.entries[this.groupIndex] || null;
+    group() {
+      return this.$show.groupPool.groups[this.groupIndex] || null;
     },
     groupOptions() {
-      return this.entries.map(({ group, fixtures }) => {
-        const count = fixtures.length;
-        return `${group.name} · ${count} fixture${count > 1 ? 's' : ''}`;
+      return this.$show.groupPool.groups.map((group) => {
+        const count = group.fixturePool.fixtures.length;
+        return `${group.name} · ${count} fixture${count === 1 ? '' : 's'}`;
       });
     },
+    /**
+     * The group's fixtures selected in the universe view
+     *
+     * @type {Array<Fixture>}
+     */
+    selected() {
+      if (!this.group) return [];
+      const ids = new Set(this.$view.universeFixtures.map((fixture) => fixture.id));
+      return this.group.fixturePool.fixtures.filter((fixture) => ids.has(fixture.id));
+    },
+    scopeOptions() {
+      const all = this.group ? this.group.fixturePool.fixtures.length : 0;
+      return [
+        {
+          key: SCOPES.SELECTED,
+          label: `Selected (${this.selected.length})`,
+          disabled: !this.selected.length,
+          title: this.selected.length
+            ? 'The fixtures of this group selected in the universe view'
+            : 'No fixture of this group is selected in the universe view',
+        },
+        { key: SCOPES.GROUP, label: `Whole group (${all})` },
+      ];
+    },
+    /**
+     * The fixtures recorded
+     *
+     * @type {Array<Fixture>}
+     */
+    fixtures() {
+      if (!this.group) return [];
+      return this.scope === SCOPES.SELECTED ? this.selected : this.group.fixturePool.fixtures;
+    },
+    /**
+     * The families those fixtures have, and those holding hand-set values
+     *
+     * @type {{families: Array<String>, handSet: Array<String>}}
+     */
+    available() {
+      return Record.families(this.fixtures);
+    },
     familyOptions() {
-      return (this.entry ? this.entry.families : []).map((key) => ({
-        key,
-        label: FAMILY_LOOKS[key].label,
-      }));
+      return this.available.families.map((key) => ({ key, label: FAMILY_LOOKS[key].label }));
     },
     /**
      * The scenes of the one family ticked (an existing scene takes one family only)
@@ -152,9 +211,9 @@ export default {
      * @type {Array<Object>}
      */
     scenes() {
-      if (!this.entry || this.families.length !== 1) return [];
+      if (!this.group || this.families.length !== 1) return [];
       const [key] = this.families;
-      return this.entry.group.cuePool.cues
+      return this.group.cuePool.cues
         .filter((cue) => cue.family === key && cue.type === CUE_TYPES.SCENE);
     },
     intoOptions() {
@@ -172,30 +231,47 @@ export default {
   },
   watch: {
     modelValue(open) {
-      // Each opening reads the programmer afresh
+      // Each opening reads the selection and the programmer afresh
       if (open) this.reset();
     },
   },
   methods: {
     /**
-     * Reads what can be recorded; the last opened group first when it holds hand-set fixtures
+     * Chooses the group open in the group or chase view, else the first group holding a fixture
+     * selected in the universe view, else the first group
      *
      * @public
      */
     reset() {
-      this.entries = Record.recordable(this.$show.groupPool.groups);
-      const last = this.entries.findIndex(({ group }) => group.id === this.$view.groupId);
-      this.pickGroup(Math.max(last, 0));
+      const { groups } = this.$show.groupPool;
+      const ids = new Set(this.$view.universeFixtures.map((fixture) => fixture.id));
+      const open = [PANELS.GROUP, PANELS.CHASE].includes(this.$view.panel) && this.$view.group;
+      const holding = groups.findIndex((group) => group.fixturePool.fixtures
+        .some((fixture) => ids.has(fixture.id)));
+      const index = open ? groups.indexOf(open) : holding;
+      this.pickGroup(Math.max(index, 0));
     },
     /**
-     * Picks a group: its families all ticked, into new cues
+     * Picks a group: its selected fixtures when it has some, else all of them
      *
      * @public
      * @param {Number} index
      */
     pickGroup(index) {
       this.groupIndex = Number(index);
-      this.families = this.entry ? this.entry.families.slice() : [];
+      this.pickScope(this.selected.length ? SCOPES.SELECTED : SCOPES.GROUP);
+    },
+    /**
+     * Picks the fixtures recorded: the families holding hand-set values ticked (else all), into
+     * new cues
+     *
+     * @public
+     * @param {String} scope SCOPES
+     */
+    pickScope(scope) {
+      this.scope = scope;
+      const { families, handSet } = this.available;
+      this.families = (handSet.length ? handSet : families).slice();
       this.intoIndex = 0;
       this.mode = RECORD_MODES.MERGE;
     },
@@ -209,7 +285,7 @@ export default {
     toggleFamily(key, on) {
       const ticked = this.families.filter((k) => k !== key);
       if (on) ticked.push(key);
-      this.families = this.entry.families.filter((k) => ticked.includes(k));
+      this.families = this.available.families.filter((k) => ticked.includes(k));
       this.intoIndex = 0;
     },
     /**
@@ -220,7 +296,7 @@ export default {
      * @returns {String}
      */
     nameOf(key) {
-      const count = this.entry.group.cuePool.cues.filter((cue) => cue.family === key).length;
+      const count = this.group.cuePool.cues.filter((cue) => cue.family === key).length;
       return `${FAMILY_LOOKS[key].label} ${count + 1}`;
     },
     /**
@@ -230,7 +306,8 @@ export default {
      */
     record() {
       Record.record({
-        group: this.entry.group,
+        group: this.group,
+        fixtures: this.fixtures,
         families: this.families,
         into: this.into,
         mode: this.mode,

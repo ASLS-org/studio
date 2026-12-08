@@ -2,9 +2,11 @@
 
 Branch: `epic/show-control` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-08):** closed and merged into `develop`. The units still open (8, 9, 10c, 10d,
-11, 12c) mostly wait on gateway support, and each can start later as its own epic or change.
-7b and 10b moved to `openspec/epics/control-mapping.md`.
+**Status (2026-12-08):** in review. PR #96 into `develop` is open, and the review asked for a
+last round first: 7c (Record and Clear in the toolbar, Record from the stage), 6b (palettes
+rework) and 7d (Spread). The other units still open (8, 9, 10c, 10d, 11, 12c) mostly wait on
+gateway support, and each can start later as its own epic or change. 7b and 10b moved to
+`openspec/epics/control-mapping.md`.
 
 ## Goal
 
@@ -79,7 +81,10 @@ Studio never speaks Art-Net, OSC or MIDI itself: the gateway does.
 | 4b | `add-master-panel` | A Master panel from the master column's header: named rows, show-wide actions, a larger grand master | Dropped for now (2026-12-01): built and reviewed, judged redundant with the group pool; may come back |
 | 5 | `add-cue-lists` | Cue lists: numbered steps advanced with GO and Back, per-step fade, delay and follow, as a chase mode | Dropped for now (2026-12-01): built as a chase mode and reviewed, judged confusing; may come back with a different shape |
 | 6 | `add-palettes` | Colour, Position and Beam palettes (the show's, one fixture saved per type is enough) in a Palettes widget after the Fixture Pool in the universe view (puts them on stage, in the programmer) and the scene editor (links the scene's fixtures). Scenes keep values and a link per fixture and family; Update rewrites every linked scene, a playing one too; a hand edit unlinks; Record keeps the link; delete keeps the values. One undo step each | Done (archived 2026-12-05) |
+| 6b | Palettes rework | From the review: palettes as console-style tiles (click puts it on the selection; Update, Rename, Delete on the tile), no header buttons acting on "the one clicked last" | Planned |
 | 7 | `add-record-workflow` | Record: the programmer's hand-set values into a group's scenes (one per family; a new cue, or an existing scene with Merge or Replace) from the Channels widget header or Preferences → Record (Ctrl+Shift+R); the scenes play at full at once and the programmer lets go, so the stage doesn't move; one undo step. Highlight and lowlight left for later | Done (archived 2026-12-04) |
+| 7c | `rework-record` | From the review: RECORD and CLEAR as toolbar buttons (CLEAR counts the fixtures set by hand), out of Preferences and the Channels widget header; Record saves what is on stage (hand-set values, else what the cues give, effects at that moment, before the masters), for the selected fixtures or the whole group, at any time; nothing on stage changes after it. Toolbar icons for TAP TEMPO, RECORD, CLEAR and OUTPUT, the OUTPUT dot in the toolbar's colours | Archived (branch `feat/rework-record`, PR into `epic/show-control`) |
+| 7d | Spread | From the review: spread values (position, colour, intensity) across the selected fixtures in selection order, in a line or from the centre, from a SPREAD button next to RECORD | Planned |
 | 7b | `add-wsc-addressing` | Replaced on 2026-12-07 by a map mode (as in Ableton or Resolume) and a gateway that listens for controllers (`add-wsc-inbound`), then moved with 10b to its own epic: `openspec/epics/control-mapping.md` | Moved (2026-12-08) |
 | 8 | `add-show-triggers` | Cues and cue-list steps send WSC `CONTROL_CUE` / `CONTROL_PARAM` to other systems (QLab, media servers, Companion) through a chosen output and transport, with ACK and error feedback | To explore |
 | 9 | `add-timecode` | A timecode track per show driving cue lists and chases. Studio is either master (an internal clock sent as `STREAM_TIMECODE` over MTC, Art-Net or OSC) or chase (follows `STREAM_TIMECODE` from the gateway, with freewheel on dropouts and an offset). Frame rates 24, 25, 30 and 60 | To explore |

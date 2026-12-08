@@ -126,8 +126,7 @@ The dot next to **OUTPUT** in the toolbar sums up what is sent:
 | --- | --- |
 | Grey | Nothing is sent: no route is on, or their gateways are disconnected |
 | Green | Every route that is on is sending |
-| Gold | A gateway is connecting or reconnecting |
-| Amber | A gateway can't keep up, so frames are being skipped. Hover the dot for its name |
+| Gold | A gateway is connecting or reconnecting, or can't keep up, so frames are being skipped. Hover the dot for its name |
 | Red | A gateway has been gone for more than 10 seconds, or reported an error. Hover the dot for its name |
 
 ## Check That It Works

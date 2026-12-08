@@ -44,7 +44,44 @@
       class="tap_container"
       @click="bpm = $show.tapTempo()"
     >
+      <uk-icon
+        class="toolbar_icon"
+        name="tap"
+      />
       <h3>TAP TEMPO</h3>
+    </uk-flex>
+    <!-- Record what is on stage into scenes (greyed without a group) -->
+    <uk-flex
+      center-both
+      class="record_container"
+      :class="{ toolbar_block_disabled: !canRecord }"
+      :title="canRecord
+        ? 'Records what is on stage into a group\'s scenes (Ctrl+Shift+R)'
+        : 'Make a group first: scenes are recorded into a group'"
+      @click="openRecord()"
+    >
+      <uk-icon
+        class="toolbar_icon"
+        name="record"
+      />
+      <h3>RECORD</h3>
+    </uk-flex>
+    <!-- Empty the programmer: how many fixtures hold hand-set values (greyed at none) -->
+    <uk-flex
+      center-both
+      class="clear_container"
+      :class="{ toolbar_block_disabled: !heldCount }"
+      :title="heldCount
+        ? `${heldCount} fixture${heldCount === 1 ? '' : 's'} set by hand: clear them so they `
+          + 'follow playback again (Ctrl+Shift+C)'
+        : 'Nothing is set by hand'"
+      @click="clearProgrammer()"
+    >
+      <uk-icon
+        class="toolbar_icon"
+        name="sweep"
+      />
+      <h3>CLEAR{{ heldCount ? ` ${heldCount}` : '' }}</h3>
     </uk-flex>
     <uk-flex
       center-both
@@ -52,11 +89,16 @@
       :title="outputTitle"
       @click="connectionsPopupState = true"
     >
+      <uk-icon
+        class="toolbar_icon"
+        name="connection"
+      />
+      <h3>OUTPUT</h3>
+      <!-- The output's state: idle, sending, connecting, busy or lost -->
       <div
         class="output_state_icon"
         :class="outputState"
       />
-      <h3>OUTPUT</h3>
     </uk-flex>
     <visualizer-popup v-model="visualizerPopupState" />
     <license-popup v-model="licensePopupState" />
@@ -233,22 +275,6 @@ export default {
                 this.connectionsPopupState = true;
               },
             },
-            {
-              name: 'Record',
-              shortcut: 'Ctrl+Shift+r',
-              icon: 'circle',
-              callback: () => {
-                this.openRecord();
-              },
-            },
-            {
-              name: 'Clear programmer',
-              shortcut: 'Ctrl+Shift+c',
-              icon: 'close',
-              callback: () => {
-                this.clearProgrammer();
-              },
-            },
           ],
         },
         {
@@ -313,6 +339,22 @@ export default {
      * Versions popup display state (File → Versions…)
      */
     versionsPopupState: modal('toolbar.versions', 'app'),
+    /**
+     * How many fixtures hold hand-set values (the programmer's)
+     *
+     * @type {Number}
+     */
+    heldCount() {
+      return Programmer.state.held.length;
+    },
+    /**
+     * Whether there is a group to record into
+     *
+     * @type {Boolean}
+     */
+    canRecord() {
+      return this.$show.groupPool.groups.length > 0;
+    },
     /**
      * What the output indicator shows (OUTPUT_STATE)
      */
@@ -422,6 +464,15 @@ export default {
       (e) => e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey,
       () => this.playPauseShow(),
     );
+    // Record and Clear: toolbar blocks, with their shortcuts from any view
+    this.removeRecordShortcut = this.$keyboard?.addShortcut(
+      (e) => matchShortcut(e, 'Ctrl+Shift+R'),
+      () => this.openRecord(),
+    );
+    this.removeClearShortcut = this.$keyboard?.addShortcut(
+      (e) => matchShortcut(e, 'Ctrl+Shift+C'),
+      () => this.clearProgrammer(),
+    );
     this.saveStateTimer = null;
     SAVE_STATE_EVENTS.forEach((event) => {
       window.addEventListener(event, this.scheduleSaveStateRefresh, true);
@@ -432,6 +483,8 @@ export default {
   },
   beforeUnmount() {
     if (this.removePlayShortcut) this.removePlayShortcut();
+    if (this.removeRecordShortcut) this.removeRecordShortcut();
+    if (this.removeClearShortcut) this.removeClearShortcut();
     clearTimeout(this.saveStateTimer);
     SAVE_STATE_EVENTS.forEach((event) => {
       window.removeEventListener(event, this.scheduleSaveStateRefresh, true);
@@ -492,10 +545,12 @@ export default {
       this.$liveTicker?.bump();
     },
     /**
-     * Opens Record, when the programmer holds hand-set values (else there is nothing to record)
+     * Opens Record, when the show has a group to record into
+     *
+     * @public
      */
     openRecord() {
-      if (Programmer.state.held.length) this.recordPopupState = true;
+      if (this.canRecord) this.recordPopupState = true;
     },
     /**
      * Toggle between show's play & pause states
@@ -606,6 +661,8 @@ export default {
 .header_menu,
 .bpm_container,
 .tap_container,
+.record_container,
+.clear_container,
 .state_container,
 .output_container {
   height: 100%;
@@ -617,12 +674,31 @@ export default {
   min-width: 100px;
   max-width: 100px;
 }
-.tap_container:active, .state_container:active, .output_container:active {
+.tap_container:active, .record_container:active, .clear_container:active,
+.state_container:active, .output_container:active {
   background: var(--secondary-dark) !important;
 }
-.tap_container:hover, .state_container:hover, .output_container:hover {
+.tap_container:hover, .record_container:hover, .clear_container:hover,
+.state_container:hover, .output_container:hover {
   background: var(--secondary-darker);
   cursor: pointer;
+}
+.toolbar_block_disabled.record_container,
+.toolbar_block_disabled.clear_container {
+  background: none !important;
+  cursor: not-allowed !important;
+}
+.toolbar_block_disabled h3 {
+  color: var(--secondary-light);
+}
+.toolbar_icon {
+  height: var(--icon-md) !important;
+  width: var(--icon-md) !important;
+  margin-right: var(--space-4);
+  fill: var(--secondary-lighter) !important;
+}
+.toolbar_block_disabled .toolbar_icon {
+  fill: var(--secondary-light) !important;
 }
 .colored_dot {
   height: 10px;
@@ -634,20 +710,19 @@ export default {
   animation-direction: alternate;
 }
 .output_state_icon {
-  height: 8px;
-  width: 8px;
+  height: 10px;
+  width: 10px;
   border-radius: var(--radius-round);
-  margin-right: var(--space-4);
+  margin-left: var(--space-7);
   background: var(--secondary-light);
 }
+/* The toolbar's colours: sea green as PLAYING, gold as PAUSED, red as STOPPED */
 .output_state_icon.sending {
-  background: var(--accent-green);
+  background: var(--accent-sea-green);
 }
-.output_state_icon.connecting {
-  background: var(--accent-gold);
-}
+.output_state_icon.connecting,
 .output_state_icon.busy {
-  background: var(--accent-amber);
+  background: var(--accent-gold);
 }
 .output_state_icon.lost {
   background: var(--accent-red);
