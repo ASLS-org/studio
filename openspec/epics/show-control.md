@@ -76,12 +76,12 @@ Studio never speaks Art-Net, OSC or MIDI itself: the gateway does.
 | 5 | `add-cue-lists` | Cue lists: numbered steps advanced with GO and Back, per-step fade, delay and follow, as a chase mode | Dropped for now (2026-12-01): built as a chase mode and reviewed, judged confusing; may come back with a different shape |
 | 6 | `add-palettes` | Colour, Position and Beam palettes (the show's, one fixture saved per type is enough) in a Palettes widget after the Fixture Pool in the universe view (puts them on stage, in the programmer) and the scene editor (links the scene's fixtures). Scenes keep values and a link per fixture and family; Update rewrites every linked scene, a playing one too; a hand edit unlinks; Record keeps the link; delete keeps the values. One undo step each | Done (archived 2026-12-05) |
 | 7 | `add-record-workflow` | Record: the programmer's hand-set values into a group's scenes (one per family; a new cue, or an existing scene with Merge or Replace) from the Channels widget header or Preferences → Record (Ctrl+Shift+R); the scenes play at full at once and the programmer lets go, so the stage doesn't move; one undo step. Highlight and lowlight left for later | Done (archived 2026-12-04) |
-| 7b | `add-wsc-addressing` | Every playback and master in Studio gets a WSC address: cues as `lighting.cue.<id>` (per group), group masters and playback faders as `...intensity`, the grand master, chases and cue lists. One registry, shown in the UI and the manual, so inbound controls can target it without learning, and outbound feedback can name it | To explore (foundation for 8 to 10b) |
+| 7b | `add-wsc-addressing` | Replaced on 2026-12-07 by a map mode (as in Ableton or Resolume) and a gateway that listens for controllers (`add-wsc-inbound`), then moved with 10b to its own epic: `openspec/epics/control-mapping.md` | Moved (2026-12-08) |
 | 8 | `add-show-triggers` | Cues and cue-list steps send WSC `CONTROL_CUE` / `CONTROL_PARAM` to other systems (QLab, media servers, Companion) through a chosen output and transport, with ACK and error feedback | To explore |
 | 9 | `add-timecode` | A timecode track per show driving cue lists and chases. Studio is either master (an internal clock sent as `STREAM_TIMECODE` over MTC, Art-Net or OSC) or chase (follows `STREAM_TIMECODE` from the gateway, with freewheel on dropouts and an offset). Frame rates 24, 25, 30 and 60 | To explore |
 | 10 | `add-output-scale` | Output under load, Studio side only: send a universe when it changes (on every tick it changes, refreshed once a second), skip a frame instead of queueing when a gateway is busy (send errors caught), a Traffic section on the gateway's page (universes, frames sent, skipped) and an amber OUTPUT state; a universe sent to two gateways checked. Rescoped 2026-12-02 from a bench (below) | Done (archived 2026-12-04) |
 | 10d | `add-output-network` | sACN priority, input merge (`STREAM_CHANNELS` in, HTP or LTP with Studio's output), node discovery. Split from 10: each needs gateway support first (upstream wishlist) | Waiting on WSC |
-| 10b | `add-external-control` | Studio driven from outside: MIDI and OSC controllers (`CONTROL_PARAM` in for faders and encoders, `CONTROL_CUE` in for buttons), MSC GO/Stop/Resume, Companion, keyboard mapping. A learn mode maps a received message to a Studio address. Feedback goes back out (controller LEDs and motor faders through `CONTROL_PARAM`) | To explore |
+| 10b | `add-external-control` | Studio driven from MIDI and OSC controllers. Built as a map mode on 2026-12-07 and 12-08, then parked: overlays and clicks misbehaved on toggle controls. Moved to its own epic, `openspec/epics/control-mapping.md`, with its parked code on the local branch `wip/control-mapping` | Moved (2026-12-08) |
 | 10c | `add-rdm` | RDM over WSC: discover fixtures on a line, read and set their DMX addresses and modes, compare them with the patch | To explore |
 | 11 | `add-mvr-import` | MVR import (GDTF + positions from Vectorworks or Capture): patch and place a whole rig at once | To explore |
 | 12 | `add-reliability` | Autosave with versions, crash recovery, show lock; undo/redo (`add-undo-redo`); visualizer in a worker (`move-visualizer-to-worker`) | Split: 12a `add-autosave-versions` (recovery of unsaved changes, versions) done; 12b `add-undo-redo` (recorded changes, in place; ⌘ shortcuts on a Mac) done; 12c show lock deferred (explained 2026-12-01, kept for later) |
@@ -91,9 +91,9 @@ Studio never speaks Art-Net, OSC or MIDI itself: the gateway does.
 - 2 needs 1, and 3 needs 2 (its layers sit in the merge).
 - 4 applies after the merge, so after 2.
 - 5 to 7 share the programmer and palettes: do 3 first.
-- 2b should come early: every WSC unit (8, 9, 10, 10b) builds on a correct output path.
+- 2b should come early: every WSC unit (8, 9, 10) builds on a correct output path.
 - 8 and 9 trigger playbacks, so they come after 5.
-- 7b (addresses) comes before 8, 9 and 10b: inbound and outbound controls target those addresses.
+- 7b and 10b moved to the `control-mapping` epic (2026-12-08); 8 and 9 don't wait for them.
 - Each inbound unit checks the target gateway's support first.
 - 10 to 12 are otherwise independent and can be done when a show needs them.
 
