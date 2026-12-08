@@ -172,7 +172,7 @@ export default {
   gap: var(--space-4);
   margin-left: var(--space-5);
 }
-.widget_action {
+.docked .widget_action {
   margin: unset !important;
   transform: rotate(180deg);
 }
