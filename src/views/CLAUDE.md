@@ -30,9 +30,16 @@ views/
                          availableChannels by family); cue.families.js (each cue family's
                          name, icon and hint); cue.previews.js (a cue pool chip's
                          picture and value line: colour, level, aims, beam, wave or path,
-                         "75%", "Pan 30° Tilt 45°"; waves over one cycle; cached per cue); cue.now.js (NOW: a family's source and value,
-                         the kept cue); presets.js (saving a preset from the stage or a scene,
-                         new or overwritten; deleting presets); channel.source.js (what drives a channel: parked,
+                         "75%", "Pan 30° Tilt 45°"; waves over one cycle; cached per cue;
+                         colours through `getLightColour`: wheels and macros as lit);
+                         cue.now.js (NOW: a family's source and value, the kept cue);
+                         presets.js (saving a preset from the stage or a scene,
+                         new or overwritten; deleting presets; a colour preset's colour,
+                         wheels included, a position preset's aim);
+                         spread.js (Spread: Line and From centre factors, colour stops, paths
+                         along points, Width / Turn / Centre); spread.target.js (what a Spread
+                         popup writes: the stage through the programmer, or the scene being
+                         edited, one undo step); channel.source.js (what drives a channel: parked,
                          programmer, cue, kept, rest, with its colour); chase.outcome.js
                          (who holds what along a chase's timeline); outputs.js (gateway and route states for
                          the Outputs views)
@@ -85,6 +92,11 @@ views/
   and `held`: menu box and fader coloured by source, Park / Clear first in the channel's menu,
   **Clear programmer** and **Unpark** as `uk-widget` header `actions`. The scene editor passes
   neither and stays blind.
+- **Spread** opens from the widget it spreads: SPREAD in Pan/Tilt's and the colour picker's
+  header (`uk-widget` `action` as an array), **Spread…** in a channel's menu. The panel passes
+  `spread-target` (a function making a `spread.target.js` target) and `spreadable`; the popups
+  (`modifiers/_widgets/modifier.popup.spread.*.vue`) never write fixtures or scenes themselves.
+  Pan and tilt in degrees and aiming live in the engine (`models/DMX/aim.js`).
 - `uk-list` keys rows by item `id`, else `name` (row state survives item changes, the list never
   writes to `items`): see skill `vue-ui-change` § Lists.
 - **The cue pool** (`group.modifier.widget.cuepool.vue`) is the group's programming view: one

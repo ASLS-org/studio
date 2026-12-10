@@ -17,7 +17,7 @@ GPL-3.0. Plain JavaScript (no TypeScript), no test suite.
 | Desktop dist | `npm run dist:mac` / `dist:linux` / `dist:win` |
 | User manual | `npm run docs:manual:serve` (VitePress, `docs/manual`) |
 | Manual preview check | `npm run docs:manual:check` (headless Chrome: previews, demos, anchors) |
-| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, recovery and versions, undo, main-thread blocks) |
+| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, recovery and versions, undo, main-thread blocks; `--only demo` plays the demo show) |
 | Spec workflow | `openspec list`, `openspec validate --all` |
 
 Node 18 (`.nvmrc`). Path aliases: `@` → `src/`, `@root` → repo root.
@@ -41,7 +41,7 @@ src/
   worker.js               60 Hz tick Web Worker that drives Live
 public/fixtures/          Open Fixture Library (OFL) JSON + fixture_list.json index
 public/gdtf/              generic CC0 GDTF bundle, written by scripts/gdtf/generate-generic.mjs
-public/demo/showfiles/    demo + blank showfiles (loaded on first run)
+public/demo/showfiles/    demo (first run, ASLS Demo template) + blank showfiles → skill run-studio
 docs/manual/              end-user manual (VitePress) → skill user-manual
 docs/developer/           JSDoc via docma (models only); Storybook config is stale and not installed
 openspec/                 specs + change proposals (spec-driven workflow)
@@ -106,6 +106,8 @@ buffer; the output pool sends it on the universe's DMX routes to their gateways 
      passing when a mapped preview's source changed.
   4. AI context updated if the change alters architecture, conventions, or commands
      (skill `ai-context-maintenance`).
+  5. Demo show still plays and shows the change if users should find it:
+     `npm run app:check -- --only demo` (skill `run-studio` § Demo and test shows).
 
 ## Known traps
 

@@ -36,10 +36,10 @@ and the show SHALL stay saved.
 ### Requirement: Presets in the colour picker and Pan/Tilt
 Palettes SHALL be shown as presets. The colour picker and the Pan/Tilt widget SHALL each end with
 a searchable list of the show's presets of their family (Colour, Position), each row showing its
-colour or the family's icon, and how many scenes link to it. Each widget's header SHALL have
-**ADD**, greyed while the selection has nothing of that family, opening a popup with a name
-(prefilled like "Colour 3") and **Into**: a new preset, or an existing one to overwrite. Beam
-presets SHALL NOT be offered. A show SHALL have no presets but its own.
+colour or its aim (drawn as a scene tile draws a position), and how many scenes link to it. Each
+widget's header SHALL have **ADD**, greyed while the selection has nothing of that family, opening
+a popup with a name (prefilled like "Colour 3") and **Into**: a new preset, or an existing one to
+overwrite. Beam presets SHALL NOT be offered. A show SHALL have no presets but its own.
 
 #### Scenario: Add from the stage
 - **GIVEN** the universe view with three fixtures selected, set to blue
@@ -72,6 +72,10 @@ presets SHALL NOT be offered. A show SHALL have no presets but its own.
 #### Scenario: A new show
 - **WHEN** the operator starts a new show
 - **THEN** the colour picker's list is empty; the demo show comes with its own colour presets
+
+#### Scenario: A position row
+- **GIVEN** the position preset Audience
+- **THEN** its row shows its aim as a dot below the centre lines' middle, as a scene tile would
 
 ### Requirement: A preset goes on stage from the universe view
 In the universe view, clicking a preset in the colour picker's or Pan/Tilt's list SHALL put its
@@ -160,3 +164,30 @@ keep its values, unlinked.
 - **GIVEN** "Red" clicked, then "Lavender" Ctrl-clicked
 - **WHEN** the operator presses Delete and confirms
 - **THEN** both are gone, and one Undo brings both back
+
+### Requirement: Aimed position presets
+A Position preset SHALL be able to hold a direction instead of values. Each fixture SHALL then
+take the pan and tilt that point its beam that way from its position and rotation, so a hung head
+and a floor head point the same way; a fixture that can't reach it SHALL be left unchanged.
+
+#### Scenario: Down for hung and floor heads
+- **GIVEN** a hung moving head and one standing on the floor, both selected
+- **WHEN** the operator picks **Down** in Pan/Tilt's list
+- **THEN** both beams point straight at the floor below them
+
+### Requirement: Every show starts with Home, Down and Audience
+The demo show and every new show SHALL come with the position presets **Home** (pan and tilt at
+the middle of their ranges), **Down** (straight down) and **Audience** (towards the audience, a
+little below the horizon), renamed, reordered, deleted and overwritten like any other preset.
+
+#### Scenario: A new show
+- **WHEN** the operator starts a new show
+- **THEN** Pan/Tilt's list holds Home, Down and Audience
+
+### Requirement: Colour preset rows show wheel colours
+A colour preset's row SHALL show its colour as the fixtures it saves would show it, wheel slots and
+colour macros included, when the preset has no colour mix of its own.
+
+#### Scenario: A preset saved from Sharpys
+- **GIVEN** a colour preset "Tungsten" saved from Sharpys with their wheel on CTO 260
+- **THEN** its row's swatch is a warm amber, not black
