@@ -292,6 +292,40 @@ class Chase {
   }
 
   /**
+   * Whether a chase item runs on into the next loop: a Loop chase, the item reaching the chase's
+   * end, and its cue holding an item at bar 0 (they play as one across the loop)
+   *
+   * @public
+   * @param {Object} cueItemPool the cue's lane (`items`)
+   * @param {CueItem} item one of its items
+   * @returns {Boolean}
+   */
+  runsOn(cueItemPool, item) {
+    if (this.trigger !== CHASE_TRIGGER_STYLES.LOOP) return false;
+    if (item.tick + item.length < this.duration * this.barSubDiv) return false;
+    const { items } = cueItemPool;
+    for (let i = 0; i < items.length; i++) if (items[i].tick === 0) return true;
+    return false;
+  }
+
+  /**
+   * Whether a chase item continues the previous loop: a Loop chase, the item at bar 0, and its cue
+   * holding an item that reaches the chase's end (they play as one across the loop)
+   *
+   * @public
+   * @param {Object} cueItemPool the cue's lane (`items`)
+   * @param {CueItem} item one of its items
+   * @returns {Boolean}
+   */
+  continues(cueItemPool, item) {
+    if (this.trigger !== CHASE_TRIGGER_STYLES.LOOP || item.tick !== 0) return false;
+    const end = this.duration * this.barSubDiv;
+    const { items } = cueItemPool;
+    for (let i = 0; i < items.length; i++) if (items[i].tick + items[i].length >= end) return true;
+    return false;
+  }
+
+  /**
    * Updates chase's cues individually using provided time in milliseconds
    *
    * @public
@@ -301,13 +335,16 @@ class Chase {
     if (this.deltaStart == null) {
       this.deltaStart = time;
     }
-    const t = time - this.deltaStart;
+    let t = time - this.deltaStart;
     this.elapsed = Math.min(Math.max(t, 0), this.durationMSec);
 
     if (t >= this.durationMSec) {
       switch (this.trigger) {
         case CHASE_TRIGGER_STYLES.LOOP:
+          // The next loop plays from this tick: items at bar 0 start (or run on) now
           this.deltaStart = time;
+          t = 0;
+          this.elapsed = 0;
           break;
         case CHASE_TRIGGER_STYLES.ONE_SHOT:
           // The items still playing reach their end (their Fade Out done) before the chase stops
@@ -330,7 +367,7 @@ class Chase {
         if (t >= start && t < (item.tick + item.length) * this.tickDuration) {
           // The chase NOW names when one of its items holds a family
           cue.itemChase = this;
-          item.update(t - start);
+          item.update(t - start, this.continues(cueItemPool, item), this.runsOn(cueItemPool, item));
           active = true;
           break;
         }

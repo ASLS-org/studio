@@ -9,7 +9,8 @@
  *   holder doesn't reach the fixture leaves it to rest;
  * - while a cue writes (between open and close), Fixture.setChannel stores its values in its
  *   token; after the tick's cues, settle() writes each live slot from its top token, blended with
- *   what is under it while the top fades in or out (its fade factor).
+ *   what is under it while the top fades in or out (its fade factor); snap channels (wheels,
+ *   shutters) jump instead.
  *
  * Holders change only on events: a token placed (its first write, or what it drives changed) or
  * released. A Replace token turns off the cues it covers entirely once its fade-in ends; Layer and
@@ -382,7 +383,9 @@ const Claims = {
         const rest = channel.family === FAMILIES.INTENSITY ? channel.restValue : channel.fromValue;
         const target = top ? valueOf(top, channel) : rest;
         let value = target;
-        if (k < 1) {
+        // A snap channel (a wheel, a shutter) never fades: the top's value at once while it fades
+        // in, still its value while it fades out (the next top's once it has let go)
+        if (k < 1 && !channel.snap) {
           let base = channel.fromValue;
           if (under) base = valueOf(under, channel);
           else if (releasing) base = rest;
@@ -451,13 +454,9 @@ const Claims = {
     // A holder that ended its fade-out landed on what it handed back to: keep that value (the
     // stage may not have been written at the fade's end yet)
     const handedBack = !!prev && !prev.alive && prev.releasing;
-    // Taken from rest: the family goes back here at rest (Intensity) or on a reset (the others)
-    const fromRest = !slot.live && slot.rested;
     for (let j = 0; j < channels.length; j++) {
       const channel = channels[j];
-      const value = current(channel);
-      if (fromRest) channel.restValue = value;
-      if (!handedBack) channel.fromValue = value;
+      if (!handedBack) channel.fromValue = current(channel);
     }
     slot.top = best;
     if (prev) {
@@ -467,7 +466,6 @@ const Claims = {
     if (best) {
       best.shown[f] += 1;
       touched.add(best);
-      slot.rested = false;
       slot.keptFrom = null;
       slot.under = prev && prev.alive ? prev : null;
       slot.fader = best;
@@ -478,9 +476,9 @@ const Claims = {
       const taker = prev && prev.alive ? prev.stage[f][0] : null;
       slot.under = null;
       slot.fader = taker && taker !== prev ? taker : null;
-      // Intensity goes back to rest; the other families keep the value of the cue that left
-      if (f === FAMILIES.INTENSITY) slot.rested = true;
-      else if (prev) slot.keptFrom = prev.cue;
+      // Intensity goes back to its start values; the other families keep the value of the cue
+      // that left
+      if (f !== FAMILIES.INTENSITY && prev) slot.keptFrom = prev.cue;
     }
     if (!slot.live) {
       slot.live = true;

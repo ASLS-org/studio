@@ -99,6 +99,46 @@ export function scaleOf(channel) {
 }
 
 /**
+ * Attributes whose values are a continuous range (a fade between two values passes only through
+ * values in between that make sense)
+ *
+ * @constant {RegExp} CONTINUOUS_ATTRIBUTES
+ */
+const CONTINUOUS_ATTRIBUTES = new RegExp([
+  '^(Dimmer|Intensity)\\d*$', '^Pan$', '^Tilt$', '^Color(Add|Sub|RGB)_', '^(CTO|CTC|CTB)$',
+  '^(HSB|CIE)_', '^Zoom$', '^Focus\\d*$', '^Frost\\d*$', '^Iris\\d*$',
+  '^(Blade|Shaper|KeyStone|BeamShaper)',
+].join('|'));
+
+/**
+ * Capability types of a continuous range (OFL types, which both adapters give; a GDTF function
+ * the adapter doesn't know is Generic)
+ *
+ * @constant {Set<String>} CONTINUOUS_TYPES
+ */
+const CONTINUOUS_TYPES = new Set([
+  'Intensity', 'ColorIntensity', 'ColorTemperature', 'Pan', 'Tilt', 'Zoom', 'Focus', 'Frost',
+  'Iris', 'BeamAngle', 'BeamPosition', 'BladeInsertion', 'BladeRotation', 'BladeSystemRotation',
+  'Generic', 'NoFunction',
+]);
+
+/**
+ * Whether a channel jumps instead of fading during a fade (claims.js `settle`): a channel made of
+ * separate steps (wheels, gobos, prism, shutter and strobe modes, macros, effects, controls), or a
+ * continuous attribute with a separate range among its capabilities (a frost with an effect
+ * range). A level channel always fades, even with a strobe range at its top
+ *
+ * @param {Object} channel fixture channel (coarse)
+ * @returns {Boolean}
+ */
+export function snapOf(channel) {
+  if (!channel) return false;
+  if (scaleOf(channel) === 'level') return false;
+  if (!CONTINUOUS_ATTRIBUTES.test(channel.attribute || '')) return true;
+  return (channel.capabilities || []).some((capability) => !CONTINUOUS_TYPES.has(capability.type));
+}
+
+/**
  * The index of a family key, -1 for an unknown key
  *
  * @param {String} key family key

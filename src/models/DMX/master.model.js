@@ -204,31 +204,64 @@ class Master {
     return levels;
   }
 
+  /**
+   * Starts or stops a Master row: the chase with that row's id in every group. Clicking the
+   * playing row stops its chases at once. Starting a row hands over group by group, as starting a
+   * chase does: a group's playing chase stops when its chase on the new row begins (after its
+   * Quantize), and a group with no chase on the row stops when the first of the row's chases
+   * begins. A row with no chase in any group does nothing
+   *
+   * @public
+   * @param {Number} rowIndex the row (chase id)
+   * @returns {Number} the playing row, -1 for none
+   */
   cueRow(rowIndex) {
-    let chaseCount = 0;
-    const state = rowIndex !== this.playingRow;
-    this.groupPool.groups.forEach((group) => {
-      group.chasePool.chases.forEach((chase) => {
+    const { groups } = this.groupPool;
+    const chases = groups.map((group) => group.chasePool.chases.find((c) => c.id === rowIndex));
+    if (rowIndex === this.playingRow) {
+      groups.forEach((group) => group.chasePool.chases.forEach((chase) => {
+        Object.assign(chase, { onEnd: () => {} });
         chase.cue(false);
-        chase.onEnd = () => {};
-        // chaseCount++;
+      }));
+      this.playingRow = -1;
+      return this.playingRow;
+    }
+    if (!chases.some(Boolean)) return this.playingRow;
+    // The chases playing now no longer count for any row: they may stop later, on a successor's
+    // start, and must not end the new row
+    groups.forEach((group) => group.chasePool.chases.forEach((chase) => {
+      Object.assign(chase, { onEnd: () => {} });
+    }));
+    let started = false;
+    let count = 0;
+    const rowStarts = () => {
+      if (started) return;
+      started = true;
+      // The whole stage changes section together: groups with nothing on the row stop now
+      groups.forEach((group, i) => { if (!chases[i]) group.stopAllChases(); });
+    };
+    groups.forEach((group, i) => {
+      const chase = chases[i];
+      if (!chase) return;
+      count += 1;
+      // A chase already playing (started on its own) starts again with the row
+      if (chase.state) chase.cue(false);
+      chase.cue(true, () => {
+        group.stopAllChases(chase);
+        rowStarts();
       });
-      try {
-        const chase = group.chasePool.getFromId(rowIndex);
-        chaseCount++;
-        chase.cue(state);
-        chase.onEnd = () => {
-          chaseCount--;
-          if (chaseCount === 0) {
+      Object.assign(chase, {
+        onEnd: () => {
+          count -= 1;
+          if (count === 0) {
             // The row's chases all ended: no row plays (the Master column reads it live)
             this.playingRow = -1;
             this.onEnd();
           }
-        };
-        // eslint-disable-next-line
-      }catch(err){}
+        },
+      });
     });
-    this.playingRow = (state && chaseCount) ? rowIndex : -1;
+    this.playingRow = rowIndex;
     return this.playingRow;
   }
 }

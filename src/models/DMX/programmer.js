@@ -101,6 +101,38 @@ const Programmer = {
   },
 
   /**
+   * What fixtures hold now (their hand-set values and preset links), to put back with `restore`
+   * (a popup that writes live, then is cancelled)
+   *
+   * @public
+   * @param {Array<Fixture>} fixtures
+   * @returns {Array<Object>} one entry per fixture
+   */
+  snapshot(fixtures) {
+    return fixtures.map((fixture) => ({
+      fixture,
+      values: fixture.channels.map((channel) => channel.programmed),
+      links: this.links.has(fixture.id) ? { ...this.links.get(fixture.id) } : null,
+    }));
+  },
+
+  /**
+   * Puts back what `snapshot` took: each channel holds its old hand-set value again, or follows
+   * playback when it had none
+   *
+   * @public
+   * @param {Array<Object>} snapshot
+   */
+  restore(snapshot) {
+    snapshot.forEach(({ fixture, values, links }) => {
+      fixture.channels.forEach((channel, i) => { channel.programmed = values[i] ?? null; });
+      if (links) this.links.set(fixture.id, links);
+      else this.links.delete(fixture.id);
+      this.track(fixture);
+    });
+  },
+
+  /**
    * Empties the programmer, or only the given fixtures' values: they follow playback again at once
    *
    * @public
