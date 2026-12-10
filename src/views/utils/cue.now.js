@@ -7,7 +7,7 @@
  * @module cue.now
  */
 import { FAMILIES } from '@/models/DMX/families';
-import { readColor, readPanTilt } from '@/models/DMX/cell.access';
+import { lightColour, readPanTilt } from '@/models/DMX/cell.access';
 
 /**
  * Highest DMX value
@@ -58,7 +58,8 @@ export function familyValue(group, family) {
   if (!fixtures.length) return null;
   const read = (fixture) => (index) => fixture.channels[index].value.DMX;
   if (family === FAMILIES.COLOUR) {
-    const colours = fixtures.map((fixture) => readColor(fixture.channels, null, read(fixture)));
+    const colours = fixtures
+      .map((fixture) => lightColour(fixture.channels, fixture.wheels, null, read(fixture)));
     const rgb = [0, 1, 2].map((i) => Math.round(average(colours.map((c) => c[i]))));
     return { kind: 'swatch', style: { background: `rgb(${rgb.join(',')})` } };
   }

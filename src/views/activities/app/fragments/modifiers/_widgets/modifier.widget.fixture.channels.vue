@@ -77,18 +77,27 @@
         />
       </div>
     </div>
+    <modifier-popup-spread-channel
+      v-model="spreadState"
+      :target="spreadTargetNow"
+      :row="spreadRow"
+    />
   </uk-widget>
 </template>
 
 <script>
 import channelIcon from '@/views/utils/channel.icons';
 import { presetItems, rangeIndex, rangeLabel } from '@/views/utils/channel.presets';
+import ModifierPopupSpreadChannel from './modifier.popup.spread.channel.vue';
 
 export default {
   name: 'ModifierWidgetFixtureChannels',
   compatConfig: {
     // or, for full vue 3 compat in this component:
     MODE: 3,
+  },
+  components: {
+    ModifierPopupSpreadChannel,
   },
   props: {
     /**
@@ -117,6 +126,18 @@ export default {
       type: Object,
       default: () => ({ programmer: false, parked: false }),
     },
+    /**
+     * Makes the spread target of the selection when a channel's Spread… opens
+     * (`views/utils/spread.target.js`: the stage or the scene being edited), null for no Spread
+     */
+    spreadTarget: {
+      type: Function,
+      default: null,
+    },
+    /**
+     * Whether enough fixtures are selected to spread across (at least 2)
+     */
+    spreadable: Boolean,
   },
   emits: ['input', 'park', 'clear-channel', 'clear', 'unpark'],
   data() {
@@ -124,6 +145,9 @@ export default {
       /**
        * Widget header data
        */
+      spreadState: false,
+      spreadTargetNow: null,
+      spreadRow: null,
       headerData: {
         title: 'Channels',
         icon: 'mixer',
@@ -155,6 +179,18 @@ export default {
     },
   },
   methods: {
+    /**
+     * A channel's Spread…: its value spread across the selection
+     *
+     * @public
+     * @param {Object} channel the channel row
+     */
+    openSpread(channel) {
+      if (!this.spreadTarget) return;
+      this.spreadRow = channel;
+      this.spreadTargetNow = this.spreadTarget();
+      this.spreadState = true;
+    },
     presetItems,
     rangeIndex,
     /**
@@ -178,25 +214,31 @@ export default {
       return this.sourceOf(index)?.kind === 'parked';
     },
     /**
-     * The actions heading a channel's menu in live mode: Park / Unpark, then Clear when the
-     * programmer holds the channel
+     * The actions heading a channel's menu: in live mode Park / Unpark, then Clear when the
+     * programmer holds the channel; then Spread… when several fixtures are selected
      *
      * @public
      * @param {Object} channel a channel description object
      * @param {Number} index
-     * @returns {Array<Object>} `{ live, name, icon, more }` (`live`: 'park' or 'clear')
+     * @returns {Array<Object>} `{ live, name, icon, more }` (`live`: 'park', 'clear' or 'spread')
      */
     menuActions(channel, index) {
-      if (!this.sources) return [];
-      const parked = this.isParked(index);
-      const actions = [parked
-        ? { live: 'park', name: 'Unpark', icon: 'key' }
-        : {
-          live: 'park', name: `Park at ${Math.round(channel.value)}`, icon: 'key', more: 'locks it',
-        }];
-      if (this.sourceOf(index)?.kind === 'programmer') {
+      const actions = [];
+      if (this.sources) {
+        actions.push(this.isParked(index)
+          ? { live: 'park', name: 'Unpark', icon: 'key' }
+          : {
+            live: 'park', name: `Park at ${Math.round(channel.value)}`, icon: 'key', more: 'locks it',
+          });
+        if (this.sourceOf(index)?.kind === 'programmer') {
+          actions.push({
+            live: 'clear', name: 'Clear', icon: 'close', more: 'back to playback',
+          });
+        }
+      }
+      if (this.spreadTarget && this.spreadable) {
         actions.push({
-          live: 'clear', name: 'Clear', icon: 'close', more: 'back to playback',
+          live: 'spread', name: 'Spread…', icon: 'spread', more: 'across the selection',
         });
       }
       return actions;
@@ -280,8 +322,10 @@ export default {
     applyPreset(channel, option, column) {
       const actions = this.menuActions(channel, column);
       if (option < actions.length) {
+        const { live } = actions[option];
         // Park sets the value its item reads on every selected fixture, as any edit does
-        if (actions[option].live === 'park') this.$emit('park', channel, Math.round(channel.value));
+        if (live === 'park') this.$emit('park', channel, Math.round(channel.value));
+        else if (live === 'spread') this.openSpread(channel);
         else this.$emit('clear-channel', channel);
         return;
       }

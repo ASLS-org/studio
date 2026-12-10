@@ -2,7 +2,7 @@
   <uk-widget
     :default-docked="defaultDocked"
     :header="headerData"
-    :action="noPresets ? null : addAction"
+    :action="headerActions"
     class="color_picker_widget"
     :class="{ no_presets: noPresets }"
     dockable
@@ -124,12 +124,17 @@
         @save-preset="(data) => $emit('save-preset', data)"
       />
     </uk-flex>
+    <modifier-popup-spread-colour
+      v-model="spreadState"
+      :target="spreadTargetNow"
+    />
   </uk-widget>
 </template>
 
 <script>
 import colorMixin from '@/views/mixins/color.mixin';
 import ModifierPresets from './modifier.presets.vue';
+import ModifierPopupSpreadColour from './modifier.popup.spread.colour.vue';
 
 // ---------------------------------------------------------------------------
 // Pure color-math helpers. Kept outside the component so they're trivially
@@ -250,9 +255,22 @@ export default {
   },
   components: {
     ModifierPresets,
+    ModifierPopupSpreadColour,
   },
   mixins: [colorMixin],
   props: {
+    /**
+     * Makes the spread target of the selection when Spread opens (`views/utils/spread.target.js`:
+     * the stage or the scene being edited), null for no Spread
+     */
+    spreadTarget: {
+      type: Function,
+      default: null,
+    },
+    /**
+     * Whether enough fixtures are selected to spread across (at least 2)
+     */
+    spreadable: Boolean,
     /**
      * Opt-in: no presets list and no ADD, at the widget's old width (a page without a show, such
      * as the manual's home)
@@ -278,6 +296,8 @@ export default {
   emits: ['update:modelValue', 'input', 'copy', 'preset', 'save-preset'],
   data() {
     return {
+      spreadState: false,
+      spreadTargetNow: null,
       headerData: {
         title: 'Color Picker',
         icon: 'pipette',
@@ -373,6 +393,31 @@ export default {
   },
   computed: {
     /**
+     * The header's spread button
+     *
+     * @type {Array<Object>}
+     */
+    spreadActions() {
+      if (!this.spreadTarget) return [];
+      return [{
+        text: 'spread',
+        icon: 'spread',
+        title: this.spreadable
+          ? 'Spreads colours across the selected fixtures, in the order you picked them'
+          : 'Select at least 2 fixtures to spread colours across them',
+        disabled: !this.spreadable,
+        callback: () => this.openSpread(),
+      }];
+    },
+    /**
+     * The header's right-hand buttons: SPREAD (when the panel offers it), then ADD
+     *
+     * @type {Array<Object>}
+     */
+    headerActions() {
+      return [...this.spreadActions, ...(this.noPresets ? [] : [this.addAction])];
+    },
+    /**
      * The header's ADD: saves the selection's colour as a preset
      *
      * @type {Object}
@@ -438,6 +483,17 @@ export default {
     }
   },
   methods: {
+    /**
+     * Opens Spread on the selection
+     *
+     * @public
+     */
+    openSpread() {
+      if (!this.spreadTarget || !this.spreadable) return;
+      this.spreadTargetNow = this.spreadTarget();
+      this.spreadState = true;
+    },
+
     // -----------------------------------------------------------------
     // Canonical color pipeline
     // -----------------------------------------------------------------

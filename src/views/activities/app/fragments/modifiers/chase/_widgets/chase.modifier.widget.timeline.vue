@@ -197,7 +197,7 @@
                         preserveAspectRatio="none"
                         xmlns="http://www.w3.org/2000/svg"
                       >
-                        <path :d="computeCueItemCurve(cueItem)" />
+                        <path :d="computeCueItemCurve(cueItem, lane.pool)" />
                       </svg>
 
                       <uk-cue-picture
@@ -668,18 +668,25 @@ export default {
      *
      * @public
      * @param {Object} cueItem
+     * @param {Object} lane the cue's lane in the chase (an edge continuing across the loop is flat)
      * @returns {String|null}
      */
-    computeCueItemCurve(cueItem) {
+    computeCueItemCurve(cueItem, lane) {
       const cue = cueItem.handle;
       const width = this.cellWidth * cueItem.length;
       const h = CURVE_HEIGHT;
       const { lengthMS } = cueItem;
       if (!cue || !cue.fadeIn || !(lengthMS > 0) || !(width > 0)) return null;
 
-      // The fades as playback plays them (shrunk to fit a short item), in item pixels: the Fade
-      // In curve from the bottom, a flat hold at the top, the Fade Out curve down to the end
-      const { fadeIn, fadeOut } = cue.itemFades(lengthMS);
+      // The fades as playback plays them (shrunk to fit a short item, none where the item
+      // continues across the loop), in item pixels: the Fade In curve from the bottom, a flat
+      // hold at the top, the Fade Out curve down to the end
+      const chase = this.pool;
+      const { fadeIn, fadeOut } = cue.itemFades(
+        lengthMS,
+        !!lane && chase.continues(lane, cueItem),
+        !!lane && chase.runsOn(lane, cueItem),
+      );
       const inW = (fadeIn / lengthMS) * width;
       const outW = (fadeOut / lengthMS) * width;
       const outX = width - outW;

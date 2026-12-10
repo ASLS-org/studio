@@ -28,15 +28,21 @@
         />
       </div>
       <span style="flex: 1" />
-      <uk-button
-        v-if="action"
+      <div
+        v-if="rightActions.length"
         v-show="!docked"
-        :label="action.text"
-        :icon="action.icon"
-        :title="action.title || null"
-        :disabled="!!action.disabled"
-        @click="action.callback"
-      />
+        class="widget_header_right"
+      >
+        <uk-button
+          v-for="item in rightActions"
+          :key="item.text"
+          :label="item.text"
+          :icon="item.icon"
+          :title="item.title || null"
+          :disabled="!!item.disabled"
+          @click="item.callback"
+        />
+      </div>
       <uk-icon
         v-if="dockable"
         class="widget_action"
@@ -86,12 +92,13 @@ export default {
       default: false,
     },
     /**
-     * An action configuration object:
+     * An action configuration object, on the right of the header:
      * {text: "String", icon: "String", title: "String" (optional tooltip), disabled: Boolean
      * (optional), callback: ()=>{console.log("Hello World")}}
+     * Opt-in: an array of them, side by side in that order
      */
     action: {
-      type: Object,
+      type: [Object, Array],
       default: null,
     },
     /**
@@ -118,6 +125,17 @@ export default {
        */
       docked: this.defaultDocked,
     };
+  },
+  computed: {
+    /**
+     * The header's right-hand actions, in order (`action`, one or several)
+     *
+     * @type {Array<Object>}
+     */
+    rightActions() {
+      if (!this.action) return [];
+      return (Array.isArray(this.action) ? this.action : [this.action]).filter(Boolean);
+    },
   },
 };
 </script>
@@ -167,6 +185,10 @@ export default {
 .widget.docked {
   min-width: 30px !important;
   max-width: 30px !important;
+}
+.widget_header_right {
+  display: flex;
+  gap: var(--space-4);
 }
 .widget_header_actions {
   display: flex;

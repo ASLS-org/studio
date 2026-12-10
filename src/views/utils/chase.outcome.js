@@ -52,8 +52,13 @@ function tokensOf(chase) {
     );
     cueItemPool.items.forEach((item) => {
       const { lengthMS } = item;
+      // As playback plays it once looping: an edge continuing across the loop has no fade
       const fades = lengthMS > 0 && cue.itemFades
-        ? cue.itemFades(lengthMS)
+        ? cue.itemFades(
+          lengthMS,
+          !!chase.continues && chase.continues(cueItemPool, item),
+          !!chase.runsOn && chase.runsOn(cueItemPool, item),
+        )
         : { fadeIn: 0, fadeOut: 0 };
       const toTicks = (ms) => (lengthMS > 0 ? (ms / lengthMS) * item.length : 0);
       const fadeOut = toTicks(fades.fadeOut);
