@@ -44,7 +44,7 @@ class Channel {
     this.outputSource = data.id - 1;
     this.outputInvert = false;
     this._lookup = profileChannel.lookup || EMPTY_LOOKUP;
-    // GDTF channels start at the fixture's home value
+    // Channels start at their profile's start value (GDTF home value, OFL default, else 0)
     this._value = {
       DMX: profileChannel.defaultValue || 0,
       model: 0,
@@ -56,7 +56,9 @@ class Channel {
     this.slot = null;
     this.owner = null;
     this.fromValue = 0;
-    this.restValue = 0;
+    // Intensity at rest: the start value (the file's default or GDTF home value, else 0), never
+    // what loading, recording or a hand edit wrote
+    this.restValue = profileChannel.defaultValue || 0;
     /**
      * What the masters scale on this channel (Fixture.setupFamilies, runtime): 'level' (a dimmer),
      * 'colour' (additive colour on a fixture without a dimmer) or null. A fine channel takes its
@@ -66,6 +68,13 @@ class Channel {
      */
     this.scale = null;
     this.coarse = null;
+    /**
+     * Whether it jumps instead of fading during a fade (Fixture.setupSnaps, runtime): a channel
+     * made of separate steps, such as a wheel or a shutter
+     *
+     * @type {Boolean}
+     */
+    this.snap = false;
     /**
      * A value set by hand in the universe view (models/DMX/programmer.js), DMX 0-255, else null.
      * It goes out instead of what playback writes, until cleared. Runtime only.

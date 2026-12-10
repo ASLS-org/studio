@@ -42,6 +42,8 @@
       :channels="liveChannels"
       :sources="liveSources"
       :held="selectionHeld"
+      :spread-target="makeSpreadTarget"
+      :spreadable="selectedFixtures.length > 1"
       @input="setChannel"
       @park="toggleParked"
       @clear-channel="clearChannel"
@@ -53,6 +55,8 @@
       ref="colorPicker"
       :model-value="liveColor"
       :presets-savable="savable.colour"
+      :spread-target="makeSpreadTarget"
+      :spreadable="selectedFixtures.length > 1"
       tabindex="0"
       @update:model-value="setFixtureColor"
       @preset="applyPreset"
@@ -64,7 +68,10 @@
       v-show="selectedFixture && selectedFixture.hasPan && selectedFixture.hasTilt"
       ref="panTiltPicker"
       :pan-tilt="livePanTilt"
+      :ranges="panTiltRanges"
       :presets-savable="savable.position"
+      :spread-target="makeSpreadTarget"
+      :spreadable="selectedFixtures.length > 1"
       @input="setFixturePanTilt"
       @preset="applyPreset"
       @save-preset="savePreset"
@@ -93,6 +100,8 @@ import { channelSource } from '@/views/utils/channel.source';
 import { angleRange } from '@/views/utils/effect.scope';
 import Palettes from '@/models/DMX/palettes';
 import { savePreset } from '@/views/utils/presets';
+import { rangesOf } from '@/models/DMX/aim';
+import { stageTarget } from '@/views/utils/spread.target';
 import FixturePoolWidget from '../_widgets/modifier.widget.fixture.pool.vue';
 import FixtureChannelsWidget from '../_widgets/modifier.widget.fixture.channels.vue';
 import WidgetColorPicker from '../_widgets/modifier.widget.colorpicker.vue';
@@ -129,6 +138,14 @@ export default {
   },
   mixins: [LiveMixin],
   computed: {
+    /**
+     * The first selected fixture's pan and tilt ranges (degrees), for Pan/Tilt
+     *
+     * @type {Object}
+     */
+    panTiltRanges() {
+      return rangesOf(this.selectedFixture);
+    },
     /**
      * Whether the selected fixtures have a colour, a position to save as a preset
      *
@@ -261,6 +278,15 @@ export default {
     if (this.removeArrangeShortcut) this.removeArrangeShortcut();
   },
   methods: {
+    /**
+     * Spread on the stage: the selected fixtures, in the order picked, into the programmer
+     *
+     * @public
+     * @returns {Object} a spread target
+     */
+    makeSpreadTarget() {
+      return stageTarget(this.selectedFixtures.slice(), (fixture) => this.cellsFor(fixture));
+    },
     /**
      * A saved preset picked: its values go on the selected fixtures, in the programmer
      *

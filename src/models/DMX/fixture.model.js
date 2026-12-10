@@ -2,11 +2,11 @@ import { markRaw } from '../utils/reactivity';
 import Channel from './channel.model';
 import Claims from './claims';
 import Programmer from './programmer';
-import { familyOf, scaleOf } from './families';
+import { familyOf, scaleOf, snapOf } from './families';
 import { PROFILE_SOURCES, resolveModeName } from '../fixtures/fixture.profile';
 import modeCells from '../fixtures/fixture.cells';
 import {
-  readColor, writeColor, readPanTilt, writePanTilt, isAxisChannel, hasMixing,
+  hasMixing, isAxisChannel, lightColour, readColor, readPanTilt, writeColor, writePanTilt,
 } from './cell.access';
 import EventBus from '../../plugins/eventbus';
 import History from './history';
@@ -654,6 +654,18 @@ class Fixture {
   }
 
   /**
+   * The colour of the light of the first of some cells, wheels and colour macros included, as the
+   * visualizer shows it (see cell.access.js lightColour): for colour previews
+   *
+   * @public
+   * @param {?Array<String>} [cells=null] Cell names, null for all
+   * @returns {Array<Number>} RGB 0-255
+   */
+  getLightColour(cells = null) {
+    return lightColour(this.channels, this.wheels || {}, cells, (i) => this.channels[i].output);
+  }
+
+  /**
    * Writes a colour to some cells (see cell.access.js)
    *
    * @public
@@ -906,9 +918,7 @@ class Fixture {
           under: null,
           fader: null,
           live: false,
-          // At its rest values (claims.js): a cue taking it records them; a reset comes back to
-          // them. The cue whose value it keeps once nobody holds it (Colour, Position, Beam)
-          rested: true,
+          // The cue whose value it keeps once nobody holds it (Colour, Position, Beam)
           keptFrom: null,
         });
       }
@@ -917,6 +927,22 @@ class Fixture {
     });
     this.slots = markRaw(slots);
     this.setupScales();
+    this.setupSnaps();
+  }
+
+  /**
+   * Marks the channels that jump instead of fading during a fade (claims.js `settle`): channels
+   * made of separate steps (families.js `snapOf`); fine channels follow their coarse channel.
+   * Runtime only
+   *
+   * @public
+   */
+  setupSnaps() {
+    this.channels.forEach((channel) => {
+      if (channel.isFine) return;
+      channel.snap = snapOf(channel);
+      channel.fineChannels.forEach((fine) => { fine.snap = channel.snap; });
+    });
   }
 
   /**

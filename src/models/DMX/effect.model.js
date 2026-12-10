@@ -446,6 +446,9 @@ class FXChannel {
    */
   constructor(channel, fixtures, duration) {
     History.created(this);
+    // Built from saved data or added: values are worked out but nothing reaches the stage until
+    // the effect plays (a show opens without its effects' first values)
+    this.built = false;
     this.type = channel.type;
     this._cellPhase = channel.cellPhase === true;
     this._mirror = channel.mirror === true;
@@ -463,6 +466,7 @@ class FXChannel {
     this.duration = duration;
     this.update(0);
     this.DMXData = 0;
+    this.built = true;
   }
 
   /**
@@ -1128,7 +1132,7 @@ class FXChannel {
           const cellValue = this.getValue(this.time, target.phase) || 0;
           targetValue = fixture.mirrored ? flip - cellValue : cellValue;
         }
-        fixture.writeTarget(target, targetValue);
+        if (this.built) fixture.writeTarget(target, targetValue);
       }
     }
   }

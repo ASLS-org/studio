@@ -64,6 +64,11 @@ previous build's output.
 - **Fine channels.** They are detected by the `" fine"` suffix in mode channel names and paired
   through `fineChannelAliases`. Keep OFL naming. A coarse channel takes the integer part of a
   value and its fine channel the fraction (16-bit).
+- **Start values.** A channel starts at the file's `defaultValue` (a number in the channel's
+  `dmxValueResolution`, by default its finest: 32767 is a 16-bit centre; or a percentage), each
+  fine alias taking its byte by its place in `fineChannelAliases`; else 0. Pan and Tilt start at
+  the centre whatever the file says. A shutter closed at 0 with an open default (blinders,
+  strobes) lights from its faders only thanks to this.
 
 ## GDTF
 

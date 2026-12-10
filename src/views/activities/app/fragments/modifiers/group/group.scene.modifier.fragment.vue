@@ -31,6 +31,8 @@
       tabindex="0"
       :channels="channelValues"
       toggleable
+      :spread-target="makeSpreadTarget"
+      :spreadable="selectedFixtureValues.length > 1"
       class="modifier_widget"
       @input="updateFixtureChannels"
     />
@@ -41,6 +43,8 @@
       :rgb-data="fixtureValue ? fixtureValue.getColor(selectedCells) : undefined"
       :model-value="fixtureValue ? fixtureValue.getColor(selectedCells) : undefined"
       :presets-savable="savable.colour"
+      :spread-target="makeSpreadTarget"
+      :spreadable="selectedFixtureValues.length > 1"
       @input="updateFixtureColor"
       @preset="applyPreset"
       @save-preset="savePreset"
@@ -50,7 +54,10 @@
       ref="panTiltPicker"
       tabindex="0"
       :pan-tilt="fixtureValue ? fixtureValue.getPanTilt(selectedCells) : undefined"
+      :ranges="panTiltRanges"
       :presets-savable="savable.position"
+      :spread-target="makeSpreadTarget"
+      :spreadable="selectedFixtureValues.length > 1"
       @input="updateFixturePanTilt"
       @preset="applyPreset"
       @save-preset="savePreset"
@@ -65,6 +72,8 @@ import {
 } from '@/models/DMX/families';
 import Palettes from '@/models/DMX/palettes';
 import { savePreset } from '@/views/utils/presets';
+import { rangesOf } from '@/models/DMX/aim';
+import { sceneTarget } from '@/views/utils/spread.target';
 import WidgetCurve from '../_widgets/modifier.widget.curve.vue';
 import WidgetColorPicker from '../_widgets/modifier.widget.colorpicker.vue';
 import WidgetPanTilt from '../_widgets/modifier.widget.pantilt.vue';
@@ -97,6 +106,14 @@ export default {
     },
   },
   computed: {
+    /**
+     * The shown fixture's pan and tilt ranges (degrees), for Pan/Tilt
+     *
+     * @type {Object}
+     */
+    panTiltRanges() {
+      return rangesOf(this.fixtureValue ? this.fixtureValue.fixture : null);
+    },
     /**
      * Whether the scene's selected fixtures have a colour, a position to save as a preset
      *
@@ -233,6 +250,19 @@ export default {
     },
   },
   methods: {
+    /**
+     * Spread in the scene: its values of the selected fixtures, in the order picked
+     *
+     * @public
+     * @returns {Object} a spread target
+     */
+    makeSpreadTarget() {
+      return sceneTarget(
+        this.selectedFixtureValues.slice(),
+        this.selectedCells,
+        () => this.$show.refreshSaveState(),
+      );
+    },
     /**
      * A saved preset picked: the scene's selected fixtures take its values and link to it
      *

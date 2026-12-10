@@ -3,7 +3,7 @@ import History from './history';
 import { reactive } from '../utils/reactivity';
 import { familyAt, noFamilies } from './families';
 import {
-  readColor, writeColor, readPanTilt, writePanTilt,
+  lightColour, readColor, readPanTilt, writeColor, writePanTilt,
 } from './cell.access';
 
 /**
@@ -163,8 +163,9 @@ class FixtureValue {
         channel.active = false;
       }
     } else {
+      // Only the entries the scene uses reach the stage: an unused one keeps its value here
       for (let i = 0; i < channelValues.length; i++) {
-        this.setQuickAccessor(channelValues[i]);
+        this.setQuickAccessor(channelValues[i], !!channelValues[i].active);
       }
     }
   }
@@ -272,6 +273,19 @@ class FixtureValue {
   }
 
   /**
+   * The colour of the light of the first of some cells, wheels and colour macros included, as the
+   * visualizer shows it (see cell.access.js lightColour): for colour previews
+   *
+   * @public
+   * @param {?Array<String>} [cells=null] Cell names, null for all
+   * @returns {Array<Number>} RGB 0-255
+   */
+  getLightColour(cells = null) {
+    const { channels, wheels } = this.fixture;
+    return lightColour(channels, wheels || {}, cells, (index) => this.readEntry(index));
+  }
+
+  /**
    * Writes a colour to some cells, activating the channels written (see cell.access.js)
    *
    * @public
@@ -363,8 +377,9 @@ class FixtureValue {
    *
    * @public
    * @param {Object} channel channel object
+   * @param {Boolean} [write=true] Whether the value is written onto the fixture too
    */
-  setQuickAccessor(channel) {
+  setQuickAccessor(channel, write = true) {
     // Every scene value edit ends here: the fixture's values as they were are kept once per step
     if (History.on) History.record(this, 'channelValues');
     const channels = this._quickChannelsAccessors[channel.type];
@@ -382,7 +397,7 @@ class FixtureValue {
     accessor.value = channel.value;
     accessor.active = channel.active;
 
-    this.fixture.setChannel(accessor.id - 1, accessor.value);
+    if (write) this.fixture.setChannel(accessor.id - 1, accessor.value);
   }
 
   /**

@@ -8,9 +8,13 @@
     <uk-icon
       v-if="icon"
       class="uikit_button_icon"
+      :class="{ with_label: !!label }"
       :name="icon"
     />
-    <h4>{{ label }}</h4>
+    <!-- An icon-only button keeps its icon centred -->
+    <h4 v-if="label">
+      {{ label }}
+    </h4>
   </button>
 </template>
 
@@ -165,6 +169,9 @@ export default {
 .disabled h4{
   color: var(--secondary-light)!important;
 }
+.uikit_button_icon.with_label {
+  margin-right: var(--space-4);
+}
 .disabled .uikit_button_icon{
   fill: var(--secondary-light)!important;
 }
@@ -173,7 +180,6 @@ export default {
 }
 .uikit_button_icon{
   fill: var(--secondary-lighter);
-  margin-right:var(--space-4);
   height:var(--icon-sm)!important;
   width:14px!important
 }

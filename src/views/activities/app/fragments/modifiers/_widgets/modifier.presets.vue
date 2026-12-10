@@ -27,6 +27,11 @@
             class="presets_swatch"
             :style="{ background: item.swatch }"
           />
+          <uk-cue-picture
+            v-else-if="family === 'position'"
+            class="presets_picture"
+            :picture="item.picture"
+          />
           <span
             v-else
             class="presets_row_icon"
@@ -70,10 +75,11 @@
 <script>
 import { FAMILY_LOOKS } from '@/views/utils/cue.families';
 import { maskClass } from '@/views/components/uikit/icons/icon.mask';
-import { readColor } from '@/models/DMX/cell.access';
 import History from '@/models/DMX/history';
 import Palettes from '@/models/DMX/palettes';
-import { nextPresetName, deletePresets } from '@/views/utils/presets';
+import {
+  nextPresetName, deletePresets, presetColour, presetAim,
+} from '@/views/utils/presets';
 import PopupPreset from './modifier.popup.preset.vue';
 
 /**
@@ -143,11 +149,14 @@ export default {
       return this.saved.map((palette) => {
         const links = Palettes.linkedScenes(palette, groups).length;
         const rgb = this.family === 'colour' ? this.rgbOf(palette) : null;
+        // A position preset drawn as a scene tile draws its aim
+        const aim = this.family === 'position' ? presetAim(this.$show, palette) : null;
         return {
           id: `preset-${palette.id}`,
           name: palette.name,
           more: links ? `${links} scene${links === 1 ? '' : 's'}` : '',
           swatch: rgb ? `rgb(${rgb.join(',')})` : null,
+          picture: aim ? { kind: 'dots', dots: [aim] } : null,
           palette,
         };
       });
@@ -163,21 +172,14 @@ export default {
       this.savePopupState = true;
     },
     /**
-     * A colour preset's colour: its look, else from its first saved fixture still in the show
+     * A colour preset's colour
      *
      * @public
      * @param {Palette} palette
      * @returns {?Array<Number>} rgb 0-255
      */
     rgbOf(palette) {
-      if (palette.look && palette.look.rgb) return palette.look.rgb;
-      const ids = Object.keys(palette.values);
-      for (let i = 0; i < ids.length; i++) {
-        const fixture = this.$show.fixturePool.fixtures.find((f) => f.id === Number(ids[i]));
-        const channels = fixture && palette.valuesFor(fixture);
-        if (channels) return readColor(fixture.channels, null, (index) => channels[index] ?? 0);
-      }
-      return null;
+      return presetColour(this.$show, palette);
     },
     /**
      * A row clicked: the panel puts the preset on the selection
@@ -283,6 +285,9 @@ export default {
   width: var(--icon-sm);
   height: var(--icon-sm);
   border: var(--border-width) solid var(--secondary-light);
+}
+.presets_picture {
+  flex-shrink: 0;
 }
 .presets_row_icon {
   flex-shrink: 0;

@@ -134,6 +134,9 @@ class Cue {
       this.itemActive = false;
       this.itemTime = 0;
       this.itemLength = 0;
+      // Time played before the current item when it continues an item across a Loop chase's
+      // loop (one play: same claim, no fade at the join, an effect's time running on)
+      this.itemCarry = 0;
       // Whether its chase item is in its fade-out (it blends into what is underneath), whether a
       // Replace cue turned its item off (off until its next item), and the chase playing it
       this.itemOut = false;
@@ -370,15 +373,18 @@ class Cue {
   }
 
   /**
-   * Fade-in and fade-out times within a chase item, shrunk in proportion when they don't fit it
+   * Fade-in and fade-out times within a chase item, shrunk in proportion when they don't fit it.
+   * An edge where the item continues across a Loop chase's loop has no fade
    *
    * @public
    * @param {Number} lengthMS item length in ms
+   * @param {Boolean} [noIn=false] the item continues the previous loop's item: no Fade In
+   * @param {Boolean} [noOut=false] the item continues into the next loop: no Fade Out
    * @returns {{fadeIn: Number, fadeOut: Number}} times in ms
    */
-  itemFades(lengthMS) {
-    const fadeIn = this.fadeInMS;
-    const fadeOut = this.fadeOutMS;
+  itemFades(lengthMS, noIn = false, noOut = false) {
+    const fadeIn = noIn ? 0 : this.fadeInMS;
+    const fadeOut = noOut ? 0 : this.fadeOutMS;
     const total = fadeIn + fadeOut;
     const k = total > lengthMS && total > 0 ? lengthMS / total : 1;
     return { fadeIn: fadeIn * k, fadeOut: fadeOut * k };
@@ -539,13 +545,24 @@ class Cue {
    * @public
    * @param {Number} t time within the item, in ms
    * @param {Number} lengthMS item length in ms
+   * @param {Boolean} [continues=false] the item continues the cue's item that ended the previous
+   * loop of a Loop chase: the same play goes on
+   * @param {Boolean} [runsOn=false] the item runs on into the next loop: no Fade Out at its end
    */
-  playItem(t, lengthMS) {
+  playItem(t, lengthMS, continues = false, runsOn = false) {
+    let joined = false;
     if (!this.itemActive || t < this.itemTime) {
-      // Entering an item: a new claim, started now (the previous item's is let go)
-      Claims.release(this.itemClaim);
-      this.itemClaim = Claims.take(toRaw(this), { layer: !!this.relative });
-      this.itemCut = false;
+      if (continues && this.itemActive && this.itemClaim) {
+        // Across the loop: the same claim (no new start), its time running on
+        this.itemCarry += this.itemLength;
+        joined = true;
+      } else {
+        // Entering an item: a new claim, started now (the previous item's is let go)
+        Claims.release(this.itemClaim);
+        this.itemClaim = Claims.take(toRaw(this), { layer: !!this.relative });
+        this.itemCut = false;
+        this.itemCarry = 0;
+      }
     }
     this.itemActive = true;
     this.itemTime = t;
@@ -554,7 +571,7 @@ class Cue {
     if (this.itemCut) return;
     let factor = 1;
     this.itemOut = false;
-    const { fadeIn, fadeOut } = this.itemFades(lengthMS);
+    const { fadeIn, fadeOut } = this.itemFades(lengthMS, joined || this.itemCarry > 0, runsOn);
     const outStart = lengthMS - fadeOut;
     if (t < fadeIn) factor = this.fadeIn.getValue(t, fadeIn);
     else if (fadeOut > 0 && t >= outStart) {
@@ -562,8 +579,9 @@ class Cue {
       factor = t >= lengthMS ? 0 : 1 - this.fadeOut.getValue(t - outStart, fadeOut);
     }
     this.fadeFactor = Cue.clampFactor(factor);
-    this.elapsed = t;
-    this.play(this.itemClaim, t);
+    const played = this.itemCarry + t;
+    this.elapsed = played;
+    this.play(this.itemClaim, played);
   }
 
   /**

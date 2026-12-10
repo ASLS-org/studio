@@ -25,6 +25,7 @@
   <pan-tilt-widget
     v-else-if="widget === 'pantilt'"
     :pan-tilt="livePanTilt"
+    :ranges="panTiltRanges"
     @input="setPanTilt"
     @preset="applyPreset"
     @save-preset="savePreset"
@@ -37,6 +38,7 @@ import Programmer from '@/models/DMX/programmer';
 import { channelSource } from '@/views/utils/channel.source';
 import Palettes from '@/models/DMX/palettes';
 import { savePreset } from '@/views/utils/presets';
+import { rangesOf } from '@/models/DMX/aim';
 import FixtureChannelsWidget from '@/views/activities/app/fragments/modifiers/_widgets/modifier.widget.fixture.channels.vue';
 import WidgetColorPicker from '@/views/activities/app/fragments/modifiers/_widgets/modifier.widget.colorpicker.vue';
 import PanTiltWidget from '@/views/activities/app/fragments/modifiers/_widgets/modifier.widget.pantilt.vue';
@@ -81,6 +83,13 @@ export default {
     };
   },
   computed: {
+    /**
+     * The fixture's pan and tilt ranges (degrees), for Pan/Tilt
+     * @type {Object}
+     */
+    panTiltRanges() {
+      return rangesOf(this.fixture);
+    },
     /**
      * The fixture's channels with their live values (the selected cells' only, when picked)
      * @type {Array<Object>}

@@ -1,4 +1,5 @@
 import History from './history';
+import { rangesOf, aimDirection, fixtureValue } from './aim';
 import { FAMILY_KEYS, familyAt } from './families';
 import {
   angleRange, hasMixing, hasPanTilt, readColor, readPanTilt, writeColor, writePanTilt,
@@ -211,6 +212,12 @@ class Palette {
     };
     if (this.family === 'colour' && look.rgb) {
       writeColor(all, look.rgb, null, write);
+    } else if (this.family === 'position' && look.aim) {
+      // An aimed look (Down, Audience): each fixture's pan and tilt from how it hangs
+      const ranges = rangesOf(fixture);
+      const degrees = aimDirection(fixture.rotation, look.aim, ranges);
+      if (!degrees) return null;
+      writePanTilt(all, fixtureValue(fixture, degrees, ranges), null, write);
     } else if (this.family === 'position') {
       const aim = { ...look };
       AXES.forEach(([axis, key]) => {

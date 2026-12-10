@@ -105,8 +105,12 @@ facets (three when the fixture doesn't describe them) and turns with the prism r
 temperature (CTO, CTB) warms or cools the light.
 
 Each fixture's brightness follows its light output: a 20,000 lm spot lights the floor and the haze
-more than a 2,000 lm PAR at the same dimmer. The cells of a multi-cell fixture share its light.
-Fixtures whose file gives no light output are estimated from their power.
+more than a 2,000 lm PAR at the same dimmer. The width of its beam spreads that light, as on a real
+stage: a narrow beam (a 4° beam light) draws a bright, solid shaft and a sharp spot, while a wide
+wash or a blinder lights a large volume faintly. A very bright spot keeps its gobo and its edge
+instead of turning into a white disc. The cells of a multi-cell fixture share its light. Fixtures
+whose file gives no light output are estimated from their power (less per watt for strobes and
+blinders, whose rated power is their peak).
 
 ### Beams in the Air
 

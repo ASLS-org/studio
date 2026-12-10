@@ -67,7 +67,8 @@ the cue started last.
 - **Turning a cue off** hands each of its families to the newest cue still playing that uses it.
 - **A cue left with nothing turns off** by itself: its row shows it stopped. A chase item turned off this
   way stays off until its cue's next item.
-- **A family nobody holds rests.** Intensity goes back to 0 (or a GDTF fixture's home value);
+- **A family nobody holds rests.** Intensity goes back to where the fixture started (its dimmer
+  at 0, its shutter as its file sets it), whatever a recorded or opened scene left there;
   colour, position and beam stay as they were when their last
   cue stopped (even half way through a fade, or on an effect's last step) until another cue takes
   them, and NOW reads "kept:" with that cue.

@@ -26,6 +26,31 @@ Preflight when startup fails:
    use Toolbar → New show → Blank or Demo.
 4. Errors thrown anywhere surface in the error popup (`app_error`) and the console.
 
+## Demo and test shows
+
+- **Demo show** (`public/demo/showfiles/demo.showfile.json`): what Studio opens the first time and
+  the **ASLS Demo** template. A light show played live (as of 2026-12-10, design in the archived
+  change `add-demo-show`): universes Beams and Stage; groups Ring (16 Clay Paky Sharpy in a circle
+  at 8 m), Floor (8 Sharpy), Washes (8 Robe LEDWash 600 on side booms), Blinders (6 Elation CUEPIX
+  WW4 over the stage, about 60%), Strobes (4 GLP JDC1, about 60%) and Live (all 42 fixtures, no
+  chases: overrides such as Red Out, Blinder Swell, Crowd, Strobe All, then Blackout last so the
+  show opens dark); 10 Master rows of short looping chases (1, 2 or 4 bars at 120 BPM, Quantize
+  1/1, a different name per group, each row one colour on a blue-to-orange energy arc and never a
+  group's own; groups coloured by role; a group may sit a row out); presets White / Cold / Tungsten / Red / Deep Blue
+  per fixture, Home / Down / Audience, aimed Tunnel / Twist / Cone / Iris / Crown / Crowd / Fan /
+  Stage / Wide. Keep it restrained (white, tungsten, cold, red, deep blue) and symmetrical. Set
+  wheel values from exact slot labels, never split ranges; give hits and flashes a zero fade-in.
+  Edit it in Studio (load it, change, File → Export) or as JSON, keep it saved through Studio's
+  `showData`, and add what a new feature should show. `npm run app:check -- --only demo` must
+  pass: it opens clean, every preset resolves, every cue plays, every Master row lights its
+  groups, a Live override hands back, it stays saved (`--only rows` uses it too). Keep chases
+  short loops; a look held over a whole loop continues across it.
+- **Test show** (`scripts/app/check.showfile.json`): every other scenario runs on it (served in
+  place of the demo's request). It is the earlier demo; scenarios depend on its names and values
+  (`Group 0`, `Cue 6`, 39 colour presets). Keep it matching the checks: when a scenario needs a
+  fixture, cue or value, add it there rather than building it at run time, and update the
+  scenarios that read what you changed. Never edit it to make a failing check pass.
+
 ## Verification recipes
 
 Always check the browser console for errors and the frame rate (visualizer Stats panel) while
@@ -33,12 +58,12 @@ playing.
 
 | Area changed | Check |
 |---|---|
-| Model / showfile | Edit the value → Toolbar → Save as (downloads JSON) → reload the page (localStorage) → value restored. Then load the downloaded file → value restored. Load the **old** demo showfile → no errors. |
+| Model / showfile | Edit the value → Toolbar → Save as (downloads JSON) → reload the page (localStorage) → value restored. Then load the downloaded file → value restored. Load an older showfile (`scripts/app/check.showfile.json`) → no errors. |
 | Unsaved marker | Edit a value → `*` appears before the project name → <kbd>Ctrl+S</kbd> → `*` clears. Set the value back by hand → `*` clears. Play cues and chases on a saved show → `*` never appears. (Undo/redo is removed until change `add-undo-redo`; only <kbd>Space</kbd> play/pause is bound.) |
 | Cues / effects / chases | Trigger, stop and retrigger. Change BPM / tap tempo during playback and check it stays in sync. Pause/resume. Delete while running → no leftover animation (channels stop moving). |
 | Patching / fixtures | Patch N fixtures (auto-address) → channel faders move the visualizer → delete → references gone from groups. |
 | UI widget | Interact at speed (drag faders and knobs), resize and dock the widget, check the empty/disabled state. |
-| Panels, selection, popups, keys, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch | `npm run app:check` (`-- --only keys` for one scenario, `-- --url http://localhost:5173` against a running server). It loads the demo show fresh per scenario and drives real clicks and keys. |
+| Panels, selection, popups, keys, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch | `npm run app:check` (`-- --only keys` for one scenario, `-- --url http://localhost:5173` against a running server). It loads the test show fresh per scenario (`--only demo`: the real demo) and drives real clicks and keys. |
 | Visualizer | Orbit, transform a fixture, fog and brightness settings, reload → position kept. |
 | WSC output | See the skill `wsc-output` § Verify. |
 | Electron-only | `npm run electron:start`: static assets load via `static://`, gateway log lines `[wsc stdout]`. |

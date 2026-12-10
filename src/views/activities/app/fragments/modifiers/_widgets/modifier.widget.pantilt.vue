@@ -2,14 +2,16 @@
   <uk-widget
     :default-docked="defaultDocked"
     :header="headerData"
-    :action="noPresets ? null : addAction"
+    :action="headerActions"
     class="pantilt_widget"
     :class="{ no_presets: noPresets }"
     dockable
   >
+    <!-- Pan across, tilt down, in degrees from the middle of each range -->
     <div
       ref="grid"
       class="pan_tilt"
+      :title="`Pan ${format(panDeg)}°, tilt ${format(tiltDeg)}°: drag to aim`"
       @mousedown="startDrag($event)"
       @mouseup="stopDrag()"
     >
@@ -19,9 +21,8 @@
         class="tick"
       />
       <div
-        ref="fineTick"
         :style="fineTickStyle"
-        class="tick"
+        class="tick pantilt_fine_tick"
       />
     </div>
     <uk-flex
@@ -29,53 +30,41 @@
       class="textual"
       :gap="16"
     >
-      <uk-flex :gap="16">
+      <!-- Each axis in degrees, then its fine channel (0-255) to nudge it below a step -->
+      <uk-flex
+        v-for="axis in axes"
+        :key="axis.key"
+        :gap="16"
+      >
         <uk-num-input
-          v-model="pan"
-          :disabled="fine"
-          label="Pan"
-          :min="0"
-          :max="255"
+          :model-value="axis.key === 'pan' ? panDeg : tiltDeg"
+          :label="axis.label"
+          :min="-ranges[axis.key] / 2"
+          :max="ranges[axis.key] / 2"
+          :precision="1"
           :default="0"
+          :disabled="fineMode"
           class="value_input"
-          @input="update()"
+          :class="`pantilt_${axis.key}`"
+          @update:model-value="(value) => setAxis(axis.key, value)"
         />
         <uk-num-input
-          v-model="panFine"
-          :disabled="!fine"
+          :model-value="fine[axis.key]"
           label="Fine"
           :min="0"
           :max="255"
           :default="0"
+          :disabled="!fineMode"
           class="value_input"
-          @input="update()"
-        />
-      </uk-flex>
-      <uk-flex :gap="16">
-        <uk-num-input
-          v-model="tilt"
-          :disabled="fine"
-          label="Tilt"
-          :min="0"
-          :max="255"
-          :default="0"
-          class="value_input"
-          @input="update()"
-        />
-        <uk-num-input
-          v-model="tiltFine"
-          :disabled="!fine"
-          label="Fine"
-          :min="0"
-          :max="255"
-          :default="0"
-          class="value_input"
-          @input="update()"
+          :class="`pantilt_${axis.key}_fine`"
+          :title="`${axis.label.split(' ')[0]}'s fine channel, finer than a degree step`"
+          @update:model-value="(value) => setFine(axis.key, value)"
         />
       </uk-flex>
       <uk-flex style="margin-top: var(--space-4)">
         <uk-checkbox
-          v-model="fine"
+          v-model="fineMode"
+          class="pantilt_fine_mode"
           label="Set fine channels"
         />
       </uk-flex>
@@ -88,14 +77,25 @@
       @preset="pickPreset"
       @save-preset="(data) => $emit('save-preset', data)"
     />
+    <modifier-popup-spread-position
+      v-model="spreadState"
+      :target="spreadTargetNow"
+    />
   </uk-widget>
 </template>
 
 <script>
+import {
+  DEFAULT_RANGES, degreesOf, panTiltValue, toDmx,
+} from '@/models/DMX/aim';
 import ModifierPresets from './modifier.presets.vue';
+import ModifierPopupSpreadPosition from './modifier.popup.spread.position.vue';
 
 /**
- * @component PanTilt
+ * @component PanTilt Pan and tilt in degrees from the middle of each range (the first selected
+ * fixture's ranges): a pad, each axis in degrees with its fine channel (Set fine channels: the
+ * fine fields and the pad's second tick), and the show's position presets. Emits DMX values
+ * (coarse and fine)
  * @namespace activities/app/fragments/modifiers/widgets
  * @story Default {"panTilt":{}}
  */
@@ -107,8 +107,21 @@ export default {
   },
   components: {
     ModifierPresets,
+    ModifierPopupSpreadPosition,
   },
   props: {
+    /**
+     * Makes the spread target of the selection when Spread opens (`views/utils/spread.target.js`:
+     * the stage or the scene being edited), null for no Spread
+     */
+    spreadTarget: {
+      type: Function,
+      default: null,
+    },
+    /**
+     * Whether enough fixtures are selected to spread across (at least 2)
+     */
+    spreadable: Boolean,
     /**
      * Opt-in: no presets list and no ADD, at the widget's old width (a page without a show, such
      * as the manual's home)
@@ -120,6 +133,13 @@ export default {
     presetsSavable: {
       type: Boolean,
       default: true,
+    },
+    /**
+     * Pan and tilt ranges in degrees (the first selected fixture's, `aim.rangesOf`)
+     */
+    ranges: {
+      type: Object,
+      default: () => ({ ...DEFAULT_RANGES }),
     },
     panTilt: {
       type: Object,
@@ -139,16 +159,52 @@ export default {
         title: 'Pan/Tilt',
         icon: 'move',
       },
-      pan: 0,
-      tilt: 0,
-      panFine: 0,
-      tiltFine: 0,
+      /**
+       * Pan and tilt in degrees from the middle of their ranges
+       */
+      panDeg: 0,
+      tiltDeg: 0,
       dragging: false,
-      fine: false,
       grid: null,
+      spreadState: false,
+      spreadTargetNow: null,
+      /**
+       * The fine channels (DMX 0-255)
+       */
+      fine: { pan: 0, tilt: 0 },
+      /**
+       * Set fine channels: the Fine fields and the pad's second tick instead of the degrees
+       */
+      fineMode: false,
+      axes: [{ key: 'pan', label: 'Pan °' }, { key: 'tilt', label: 'Tilt °' }],
     };
   },
   computed: {
+    /**
+     * The header's spread button
+     *
+     * @type {Array<Object>}
+     */
+    spreadActions() {
+      if (!this.spreadTarget) return [];
+      return [{
+        text: 'spread',
+        icon: 'spread',
+        title: this.spreadable
+          ? 'Spreads positions across the selected fixtures, in the order you picked them'
+          : 'Select at least 2 fixtures to spread positions across them',
+        disabled: !this.spreadable,
+        callback: () => this.openSpread(),
+      }];
+    },
+    /**
+     * The header's right-hand buttons: SPREAD (when the panel offers it), then ADD
+     *
+     * @type {Array<Object>}
+     */
+    headerActions() {
+      return [...this.spreadActions, ...(this.noPresets ? [] : [this.addAction])];
+    },
     /**
      * The header's ADD: saves the selection's position as a preset
      *
@@ -168,41 +224,57 @@ export default {
     tickStyle() {
       const width = this.grid ? this.grid.clientWidth - 12 : 0;
       const height = this.grid ? this.grid.clientHeight - 12 : 0;
+      const x = this.panDeg / this.ranges.pan + 0.5;
+      const y = this.tiltDeg / this.ranges.tilt + 0.5;
       return {
-        left: `${Math.min((this.pan / 255) * width, width)}px`,
-        top: `${Math.min((this.tilt / 255) * height, height)}px`,
-        opacity: this.fine ? 0.4 : 1,
+        left: `${Math.min(Math.max(x, 0), 1) * width}px`,
+        top: `${Math.min(Math.max(y, 0), 1) * height}px`,
+        opacity: this.fineMode ? 0.4 : 1,
       };
     },
+    /**
+     * The fine channels' tick: each across the pad from 0 to 255
+     *
+     * @type {Object}
+     */
     fineTickStyle() {
       const width = this.grid ? this.grid.clientWidth - 12 : 0;
       const height = this.grid ? this.grid.clientHeight - 12 : 0;
       return {
-        left: `${Math.min((this.panFine / 255) * width, width)}px`,
-        top: `${Math.min((this.tiltFine / 255) * height, height)}px`,
-        opacity: !this.fine ? 0.4 : 1,
+        left: `${(this.fine.pan / 255) * width}px`,
+        top: `${(this.fine.tilt / 255) * height}px`,
+        opacity: this.fineMode ? 1 : 0.4,
       };
     },
   },
   watch: {
     panTilt: {
-      handler(value) {
-        this.pan = value.pan;
-        this.panFine = value.panFine;
-        this.tilt = value.tilt;
-        this.tiltFine = value.tiltFine;
+      handler() {
+        this.read();
+      },
+    },
+    ranges: {
+      handler() {
+        this.read();
       },
     },
   },
   mounted() {
     this.grid = this.$refs.grid;
-
-    this.pan = this.panTilt.pan;
-    this.panFine = this.panTilt.panFine;
-    this.tilt = this.panTilt.tilt;
-    this.tiltFine = this.panTilt.tiltFine;
+    this.read();
   },
   methods: {
+    /**
+     * Opens Spread on the selection
+     *
+     * @public
+     */
+    openSpread() {
+      if (!this.spreadTarget || !this.spreadable) return;
+      this.spreadTargetNow = this.spreadTarget();
+      this.spreadState = true;
+    },
+
     /**
      * A saved position picked: the panel puts it on the selection (or links the scene's fixtures)
      *
@@ -212,12 +284,94 @@ export default {
     pickPreset(preset) {
       this.$emit('preset', preset);
     },
-    update() {
-      this.$emit('input', {
-        pan: this.pan,
-        panFine: this.panFine,
-        tilt: this.tilt,
-        tiltFine: this.tiltFine,
+    /**
+     * Reads the given DMX values as degrees
+     *
+     * @public
+     */
+    read() {
+      if (this.dragging || !this.panTilt) return;
+      const degrees = degreesOf(this.panTilt, this.ranges);
+      this.panDeg = Math.round(degrees.pan * 10) / 10;
+      this.tiltDeg = Math.round(degrees.tilt * 10) / 10;
+      this.fine = { pan: this.panTilt.panFine || 0, tilt: this.panTilt.tiltFine || 0 };
+    },
+    /**
+     * One axis typed in degrees: the other keeps its exact value
+     *
+     * @public
+     * @param {String} key 'pan' or 'tilt'
+     * @param {Number} degrees
+     */
+    setAxis(key, degrees) {
+      const range = this.ranges[key];
+      const clamped = Math.min(Math.max(Number(degrees) || 0, -range / 2), range / 2);
+      const dmx = this.dmx();
+      dmx[key] = toDmx(clamped, range);
+      this.send(dmx);
+    },
+    /**
+     * One axis's fine channel typed: its coarse value stays
+     *
+     * @public
+     * @param {String} key 'pan' or 'tilt'
+     * @param {Number} value DMX 0-255
+     */
+    setFine(key, value) {
+      const dmx = this.dmx();
+      const fine = Math.min(Math.max(Math.round(Number(value) || 0), 0), 255);
+      dmx[key] = Math.floor(dmx[key]) + fine / 255;
+      this.send(dmx);
+    },
+    /**
+     * Pan and tilt now, in DMX with the fine channel as a fraction
+     *
+     * @public
+     * @returns {{pan: Number, tilt: Number}}
+     */
+    dmx() {
+      const value = this.panTilt || {};
+      return {
+        pan: (value.pan || 0) + (value.panFine || 0) / 255,
+        tilt: (value.tilt || 0) + (value.tiltFine || 0) / 255,
+      };
+    },
+    /**
+     * Shows and sends a pan and tilt (DMX, fine as a fraction)
+     *
+     * @public
+     * @param {{pan: Number, tilt: Number}} dmx
+     */
+    send(dmx) {
+      const value = panTiltValue(dmx.pan, dmx.tilt);
+      const degrees = degreesOf(value, this.ranges);
+      this.panDeg = Math.round(degrees.pan * 10) / 10;
+      this.tiltDeg = Math.round(degrees.tilt * 10) / 10;
+      this.fine = { pan: value.panFine, tilt: value.tiltFine };
+      this.$emit('input', value);
+    },
+    /**
+     * One decimal, without a trailing ".0"
+     *
+     * @public
+     * @param {Number} value
+     * @returns {String}
+     */
+    format(value) {
+      return String(Math.round(value * 10) / 10);
+    },
+    /**
+     * New degrees: shown, and sent as DMX (coarse and fine)
+     *
+     * @public
+     * @param {Number} pan degrees
+     * @param {Number} tilt degrees
+     */
+    setDegrees(pan, tilt) {
+      const clamp = (v, range) => Math.min(Math.max(Number(v) || 0, -range / 2), range / 2);
+      this.send({
+        pan: toDmx(clamp(pan, this.ranges.pan), this.ranges.pan),
+        tilt: toDmx(clamp(tilt, this.ranges.tilt), this.ranges.tilt),
       });
     },
     startDrag(e) {
@@ -240,18 +394,18 @@ export default {
         const posX = Math.min(Math.max(e.clientX - gridRect.left - tick.clientWidth, 0), limX);
         const posY = Math.min(Math.max(e.clientY - gridRect.top - tick.clientHeight, 0), limY);
 
-        const panVal = (posX / limX) * 254.5;
-        const tiltVal = (posY / limY) * 255;
-
-        if (this.fine) {
-          this.panFine = Math.ceil(panVal);
-          this.tiltFine = Math.ceil(tiltVal);
+        if (this.fineMode) {
+          const dmx = this.dmx();
+          this.send({
+            pan: Math.floor(dmx.pan) + Math.round((posX / limX) * 255) / 255,
+            tilt: Math.floor(dmx.tilt) + Math.round((posY / limY) * 255) / 255,
+          });
         } else {
-          this.pan = Math.ceil(panVal);
-          this.tilt = Math.ceil(tiltVal);
+          this.setDegrees(
+            (posX / limX - 0.5) * this.ranges.pan,
+            (posY / limY - 0.5) * this.ranges.tilt,
+          );
         }
-
-        this.update();
       }
     },
     stopDrag() {
@@ -336,7 +490,7 @@ export default {
   pointer-events: none;
   opacity: .8
 }
-.tick:nth-child(2){
+.pantilt_fine_tick {
   background: var(--accent-pink)!important;
 }
 .value_input {

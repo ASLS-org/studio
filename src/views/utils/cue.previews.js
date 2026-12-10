@@ -203,7 +203,7 @@ function scenePreviews(items) {
   items.forEach(({ fixtureValue, entries }) => {
     const families = [false, false, false, false];
     entries.forEach((e) => { families[e.channel.family] = true; });
-    if (families[FAMILIES.COLOUR]) colours.push(fixtureValue.getColor());
+    if (families[FAMILIES.COLOUR]) colours.push(fixtureValue.getLightColour());
     if (families[FAMILIES.INTENSITY]) levels.push(levelOf(entries));
     // The first fixture's aim only: several dots read as a smudge
     if (families[FAMILIES.POSITION] && !dots.length) {
@@ -417,7 +417,7 @@ function sceneSummary(items, family) {
     return low === high ? `${low}%` : `${low}–${high}%`;
   }
   if (family === FAMILIES.COLOUR) {
-    const names = new Set(fixtures.map((item) => colourName(item.fixtureValue.getColor())));
+    const names = new Set(fixtures.map((item) => colourName(item.fixtureValue.getLightColour())));
     return names.size === 1 ? [...names][0] : `${names.size} colours`;
   }
   if (family === FAMILIES.POSITION) {

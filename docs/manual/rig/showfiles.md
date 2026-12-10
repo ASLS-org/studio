@@ -81,7 +81,7 @@ to keep for good.
 | Template | What you get |
 | --- | --- |
 | **Blank** | Four empty universes and four empty groups |
-| **ASLS Demo** | The demo show Studio opens with the first time: a rig already patched and programmed, to explore |
+| **ASLS Demo** | The demo show Studio opens with the first time: a light show on a ring of 16 beam heads, 8 more on the floor, washes on side booms, blinders over the stage and strobes, already patched and programmed. Its groups hold short looping chases, one look per row, so each [**Master** row](/programming/playback#master-rows) plays a look across the rig; the **Live** group holds the overrides (colours, blinders, strobes, crowd looks) to fire over them by hand |
 
 The new show replaces the one kept in Studio (see above).
 

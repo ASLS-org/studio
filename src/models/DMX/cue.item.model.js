@@ -189,8 +189,16 @@ class CueItem {
     };
   }
 
-  update(t) {
-    this.handle.playItem(t, this.lengthMS);
+  /**
+   * Plays the item's cue at a time within the item
+   *
+   * @public
+   * @param {Number} t time within the item, in ms
+   * @param {Boolean} [continues=false] it continues the previous loop's item of its cue
+   * @param {Boolean} [runsOn=false] it runs on into the next loop
+   */
+  update(t, continues = false, runsOn = false) {
+    this.handle.playItem(t, this.lengthMS, continues, runsOn);
   }
 
   /**
