@@ -115,8 +115,10 @@ uses. To move it, press **Edit** in the widget's header ([Repatching](#repatchin
 
 <LivePreview preset="fixture-settings" />
 
-When you change a fixture's mode, channels found in both modes (for example **Dimmer** or **Pan**)
-keep their value and new channels start at 0. If the new mode needs more addresses than are free
+A patched fixture starts each channel at the value its fixture file gives, else 0: pan and tilt
+centred, a blinder's or strobe's shutter open, so raising its dimmer lights it. When you change a
+fixture's mode, channels found in both modes (for example **Dimmer** or **Pan**) keep their value
+and new channels start at those values. If the new mode needs more addresses than are free
 after the fixture, or goes past the end of the universe, the change is refused and the fixture keeps
 its mode.
 
@@ -247,11 +249,27 @@ fixtures, or press **ADD** in the header to save the current colour as a new one
 
 ### Pan/Tilt
 
-Drag the point to aim a moving head. **Set fine channels** also moves the fine pan and tilt
-channels, for 256 steps between two coarse values, on fixtures that have them.
+Drag the point to aim a moving head, or type **Pan** and **Tilt** in degrees. Degrees count from
+the middle of each fixture's range: with 540° of pan, from −270° to +270°. The fine channels
+follow on their own, on fixtures that have them, and each axis shows its **Fine** value (0–255)
+next to its degrees. Different models selected together turn to the same angle. A newly patched
+head starts in the middle, at 0° and 0°.
+
+To set the fine channels yourself, tick **Set fine channels**: the **Fine** fields open, the
+degrees are greyed, and dragging moves the pink point, which sets only the fine channels. Use it
+to nudge a beam by less than a degree.
 
 The list on the right holds the show's **position presets**, used the same way as colour presets
-([Presets](/programming/palettes)).
+([Presets](/programming/palettes)). Every show starts with three that work on any fixture, worked
+out from where it hangs:
+
+- **Home** puts pan and tilt in the middle of their ranges;
+- **Down** points the beam straight at the floor;
+- **Audience** points it towards the audience, a little below the horizon.
+
+**SPREAD** in the header fans the selected fixtures along a path
+([Spreading values](/programming/playback#spreading-values)); the Color Picker's spreads a colour
+gradient, and **Spread…** in a channel's menu spreads that channel.
 
 <LivePreview preset="fixture-pantilt" />
 

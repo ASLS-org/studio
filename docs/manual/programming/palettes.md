@@ -4,8 +4,11 @@ A preset is a saved colour or position that you can put back on fixtures with on
 example: a colour called *Deep blue*, or a position called *Drum riser*. Scenes that use a preset
 stay **linked** to it. Change the preset, and every one of those scenes changes with it.
 
-Presets belong to the show, not to a group, and are saved with it. A new show has none. The demo
-show comes with 39 colours to start from, and you can edit or delete them like any other.
+Presets belong to the show, not to a group, and are saved with it. A new show starts with three
+positions, **Home**, **Down** and **Audience**. The demo show also comes with five colours (**White**,
+**Cold**, **Tungsten**, **Red**, **Deep Blue**: wheel slots on its beam heads, a mix on its washes)
+and shapes for its heads (**Tunnel**, **Twist**, **Cone**, **Iris**, **Crown**, **Crowd**, **Fan**,
+**Stage**, **Wide**). You can edit or delete them like any other.
 
 ## Where Presets Live
 
@@ -18,7 +21,8 @@ Both widgets appear in the [universe view](/programming/patching#trying-a-fixtur
 on the stage, and in the scene editor (a scene selected in a group's
 [cue pool](/programming/scenes#the-cue-pool)), where they work on that scene.
 
-Each row shows the preset's colour (or a position icon) and its name. On the right, it says how
+Each row shows the preset's colour, or for a position a small picture of where it aims (as a
+scene's tile does), and its name. On the right, it says how
 many scenes are linked to it, for example *2 scenes*. You can try both lists in the previews of
 [Color Picker](/programming/patching#color-picker) and [Pan/Tilt](/programming/patching#pan-tilt).
 
@@ -60,6 +64,10 @@ one *MAC Aura* works on every *MAC Aura*. Other models get the same look on thei
 A position's angle is measured from each fixture's own body, not from the stage. So a head hung a
 different way, or one whose profile gives no angles, may point somewhere else. For positions you
 focus by hand, aim one fixture of each model, then save into the same preset from each.
+
+**Down** and **Audience** are different: they hold a direction on the stage, not values. Each
+fixture gets the pan and tilt that point it that way from where it hangs, so a hung head and one
+on the floor both point down. Overwriting one of them saves values like any other preset.
 
 Colour wheels are numbered differently on each model, so only fixtures of a model you saved get
 the wheel position. To use it on another model, save from that model too: one preset can hold

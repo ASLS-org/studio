@@ -44,7 +44,7 @@ zoom) and where it comes from. NOW only shows; a click on it does nothing.
 | a cue's name | That cue holds the family |
 | a cue and a chase (*Red · Verse*) | An item of that chase holds it |
 | "kept:" a cue's name | No cue holds it: the fixtures keep that cue's colour, aim or beam as it was when it stopped, until another cue takes the family |
-| rest | Nothing holds it: the dimmers are back to 0 (or the fixture's home value) |
+| rest | Nothing holds it: the dimmers are back to where the fixture started (0, a shutter as its file sets it) |
 
 Under its head, a column lists its cues as rows, like any list in Studio; when it has more than the
 strip shows, scroll it (or make the bottom strip taller by dragging its top border).
@@ -246,6 +246,12 @@ from the item's start, the fade out up to its end.
 The scene plays the curve as drawn: halfway through the fade, the channels are where the
 curve is halfway across. **In** curves start slowly, **out** curves arrive slowly, **in-out** do
 both; **Sine** is the gentlest and **Expo** the sharpest.
+
+Channels made of separate steps don't fade: a colour or gobo wheel, a prism, a shutter or strobe
+mode, a colour macro. Fading them would roll through every slot in between (from Open to Red
+through the colours on the way), so they **jump**: to the scene's value as its fade in starts, and
+back once its fade out has ended, so a colour stays while its light dims. Dimmers, colour mixing,
+colour temperature, pan and tilt, zoom, focus, frost and iris fade as drawn.
 
 **Back** curves overshoot: they go past the scene's values (or below the start) before settling.
 The dotted lines mark the start and end levels, with room above and below for overshoot. A channel

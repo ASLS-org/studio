@@ -69,6 +69,58 @@ back to 0. To keep a look, press **RECORD** in the toolbar
 (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>) to save it as a scene
 ([Recording from the stage](/programming/scenes#recording-from-the-stage)).
 
+### Spreading Values
+
+Spread sets each selected fixture to a different value, in the order you picked them: beams
+fanning across the stage, a colour gradient along a row of pars, dimmers rising from one end to
+the other. Each kind opens from the control it spreads, and needs at least 2 fixtures selected:
+
+| Opens from | Spreads |
+| --- | --- |
+| **SPREAD** in [Pan/Tilt](/programming/patching#pan-tilt)'s header | Positions, along a path on the stage |
+| **SPREAD** in the [Color Picker](/programming/patching#color-picker)'s header | Colours, along a gradient |
+| **Spread…** in a channel's menu (its box under the value) | That channel, from one value to another |
+
+Changes show as you make them. **Apply** keeps them, and **Cancel** (or <kbd>Escape</kbd>) puts
+back what was there. In the universe view they are hand-set values: to keep the result in a scene,
+press **RECORD** next. In the scene editor they go straight into the scene, and **Edit → Undo**
+takes the whole spread back in one step.
+
+**Position** aims the beams at a path on the stage. Each beam lands on its own spot, spaced evenly
+along the path:
+
+- **Point**: every beam lands on point A (a focus);
+- **Line**: straight from point to point;
+- **Curve**: a smooth curve through the points (three points make an arc).
+
+The map shows the stage from above (**Top**), from the audience (**Front**) or from the side
+(**Side**), picked at its top left, with each fixture, its number in the order you picked it, and
+a line to where its beam lands. Hover a fixture to read its pan and tilt. A fixture that can't
+reach its spot turns red and stays where it was.
+
+| On the map | Does |
+| --- | --- |
+| Click an empty spot | Adds a point there |
+| Drag a point | Moves it (in Front or Side, up and down too, for a wall or a cyc) |
+| Drag an empty spot | Moves the view |
+| Mouse wheel, **−**, **+** (top right) | Zoom. **Fit** shows everything again |
+
+Under the map, the points are a list: each has **X**, **Y** and **Z** fields in metres, updated
+as you drag, a grip to drag it up or down the path, and a bin. With **Point**, only A is used, so
+the other rows are greyed. The whole path has **Centre** (moves it), **Width** (stretches it: at
+200% the beams open twice as wide, like a console's fan) and **Turn** (rotates it).
+
+**Colour** spreads a gradient. Click the bar to add a colour stop, drag a stop to move it, and
+give the selected stop a colour or one of your [presets](/programming/palettes). The bin removes it
+(a gradient keeps at least 2). **Over: Cells** spreads it across every cell of every fixture, so a
+pixel bar shows the gradient inside itself.
+
+**A channel** spreads from **From** to **To**: dimmers rising along a row, a zoom opening wider
+towards the ends.
+
+Colour and channels have a **Shape**: **Line** (from the first fixture to the last) or **From
+centre** (the middle fixture gets the start, both ends the end).
+
 ### Parking a Channel
 
 A parked channel stays at its value whatever happens: above the cues, above the programmer, and
@@ -102,6 +154,11 @@ whole rig with one click.
 With one group, a master row does what the group's own play button does; it pays off with
 several groups. Say *Heads* and *PARs* each have a verse chase in row 0 and a chorus in row 1:
 row 0 of the master plays both verses together, row 1 both choruses, on the same bar.
+
+Moving to the next row is seamless: the row playing keeps going until the new row's chases begin
+(on their [Quantize](/programming/chases#chase-settings)), then each group hands over, as when
+you start a chase in a group. A group with nothing on the new row stops as the new row begins, so
+the whole stage changes section together. Clicking the row that is playing stops it at once.
 
 <LivePreview preset="master-row" />
 

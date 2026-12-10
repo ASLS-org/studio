@@ -89,6 +89,12 @@ change what the lights show (the cue pool's NOW always tells).
 | A cue with a **Fade out** | It has faded into the cue it hands its families back to (or, with none, they rest) |
 | A cue with no **Fade out** | It keeps its families, its row showing it playing, until another cue takes them, the chase stops, or you press its stop button in the cue pool |
 
+In a **Loop** chase, an item that runs to the chase's end carries on into the cue's item at its
+start: the cue plays on across the loop, with no fade out at the end and no fade in at the start
+(the item draws flat there). A look held over the whole chase stays lit, and a cue you start on
+top of it by hand stays on top until you release it, or until the chase starts another item of
+that family. Only the chase's first pass fades in.
+
 Stopping a chase hands back what its items hold, and so does a **One Shot** chase reaching its
 end. To finish on a known look, start that scene from the cue pool as the chase ends: it stays on.
 

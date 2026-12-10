@@ -43,12 +43,13 @@ The terms this manual uses, in alphabetical order.
 | **Quantize** | When a chase you start actually begins: at once, or on the next bar, half bar, beat or half beat. [Chases](/programming/chases#chase-settings) |
 | **Record** | Saves the values you set by hand (the programmer) into a group's scenes, one per family. The scenes play at once and the programmer lets go, so the stage doesn't change. [Recording from the stage](/programming/scenes#recording-from-the-stage) |
 | **Replace** | A cue **Mode** (new cues): the cue turns off the cue it takes over once faded in. [What plays together](/concepts/timing#what-plays-together) |
-| **Rest** | Where a family goes when no cue holds it: Intensity back to 0 (or a GDTF fixture's home value), colour, position and beam where they are (**kept**) until another cue takes them. [What plays together](/concepts/timing#what-plays-together) |
+| **Rest** | Where a family goes when no cue holds it: Intensity back to where the fixture started (dimmer at 0, shutter as its file sets it), colour, position and beam where they are (**kept**) until another cue takes them. [What plays together](/concepts/timing#what-plays-together) |
 | **Port-address** | An Art-Net universe number, written Net.Subnet.Universe (0.1.2). [Outputs](/rig/outputs#_3-route-a-universe) |
 | **Route** | One universe sent through one gateway to one receiver, with its protocol and universe number. A universe can have several. [Outputs](/rig/outputs#_3-route-a-universe) |
 | **sACN** | Another protocol for DMX over a network (E1.31). Not sent by the bundled gateway yet. [Outputs](/rig/outputs#what-s-verified) |
 | **Scene** | A cue that brings channels to set values, with a fade. [Scenes](/programming/scenes) |
 | **Showfile** | A show saved as a file (`.json`): everything you programmed, for the web and desktop versions. [Showfiles](/rig/showfiles) |
+| **Spread** | Values spaced evenly across several fixtures, in the order you picked them: beams fanning along a path, a colour gradient, rising dimmers. [Spreading values](/programming/playback#spreading-values) |
 | **Undo step** | One change **Edit → Undo** takes back: a gesture, such as a drag, a field, a delete or a popup's **OK**. [Undo and Redo](/getting-started/interface#undo-and-redo) |
 | **Universe** | A block of 512 DMX channels, sent through one output. [Show structure](/concepts/#universe) |
 | **Version** | A copy of the show Studio keeps on this computer each time you save, also when you discard unsaved changes or restore another version: the last ten per show, in **File → Versions…**. [Versions](/rig/showfiles#versions) |
