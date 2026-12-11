@@ -12,11 +12,14 @@
       :selection="selection"
       filterable
       @selection="emitSelection"
+      @hover="hoverRow"
     />
   </uk-widget>
 </template>
 
 <script>
+import { hoverRow } from '@/views/utils/hover';
+
 export default {
   name: 'GroupSceneModifierFixtures',
   compatConfig: {
@@ -43,6 +46,15 @@ export default {
   },
   emits: ['selection'],
   methods: {
+    /**
+     * Outlines in the 3D view the fixture of a hovered row, in its group's colour
+     *
+     * @public
+     * @param {?Object} item listable data of the hovered row, or null
+     */
+    hoverRow(item) {
+      hoverRow(this.$view, this.$show, item, this.$view.group?.color);
+    },
     /**
      * Forwards the selection the operator made: fixture ids, main one first
      *

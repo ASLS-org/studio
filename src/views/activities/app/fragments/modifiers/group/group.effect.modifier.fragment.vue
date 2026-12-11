@@ -45,6 +45,7 @@
         no-highlight
         @reorder="changeFixtureOrder"
         @toggle="setFixturesActivity"
+        @hover="hoverRow"
       />
     </uk-widget>
     <!-- The selected channel's scope, before its wave: the colour one for a colour channel, the
@@ -69,6 +70,7 @@
 
 <script>
 import { COLOUR_TYPES, waveOf } from '@/views/utils/effect.scope';
+import { hoverRow } from '@/views/utils/hover';
 import WidgetWave from './_widgets/group.effect.modifier.widget.wave.vue';
 import WidgetCurve from '../_widgets/modifier.widget.curve.vue';
 import WidgetFXChannels from './_widgets/group.effect.modifier.widget.channels.vue';
@@ -158,6 +160,15 @@ export default {
     },
   },
   methods: {
+    /**
+     * Outlines in the 3D view the fixture of a hovered row, in its group's colour
+     *
+     * @public
+     * @param {?Object} item listable data of the hovered row, or null
+     */
+    hoverRow(item) {
+      hoverRow(this.$view, this.$show, item, this.$view.group?.color);
+    },
     /**
      * Picks a channel from the effect's modulated channel list to be selected.
      *

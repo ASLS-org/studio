@@ -10,6 +10,7 @@ import AnimationManager from './animation_manager';
 import Controls from './controls';
 import CameraMoves from './camera_moves';
 import ViewGizmo from './view_gizmo';
+import Outline from './outline';
 import GeometryFixture from './geometry_fixture';
 import FixtureRenderer from './fixture_renderer';
 import InfiniteGridHelper from './grid';
@@ -150,6 +151,10 @@ class Visualizer {
      * The world axes in a corner of the view; clicking an end asks for that view
      */
     this.viewGizmo = null;
+    /**
+     * Outlines of selected and hovered bodies (see outline.js)
+     */
+    this.outline = Outline;
     this.stats = new Stats();
     this.stats.showPanel(0);
     this.stats.dom.style.position = 'absolute';
@@ -637,6 +642,9 @@ class Visualizer {
     this.needsRender = false;
     const now = performance.now();
     this.lighting.render();
+    if (this.fixtureRenderer && this.fixtureRenderer.hasHighlight) {
+      this.outline.render(this.renderer, SceneManager, this.camera);
+    }
     const work = performance.now() - now;
     if (this.governor && this.lastFrameAt !== null
       && this.qualitySettings.quality === QUALITY_SETTINGS.AUTO
