@@ -1,0 +1,59 @@
+# Epic: Visualizer UX
+
+Branch: `epic/visualizer-ux` (from `develop`). Workflow: skill `git-collaboration` § Epics.
+
+**Status (2026-12-11):** planned. Each unit has a proposal; specs, design and tasks are written
+when its unit starts.
+
+## Goal
+
+Make the 3D view calm and professional to work in: the camera does what the operator asks and
+nothing else, quick views get the stage from any side, selected and hovered fixtures read
+clearly, and the view's settings and performance are easy to find and change.
+
+## Decisions (explored 2026-12-11, with the user)
+
+- **The camera moves only when asked.** Auto-focus goes: selecting, dragging with the gizmo and
+  switching views never move the camera. Home, Frame (button, period key, double-clicking a
+  fixture row) and the view gizmo move it.
+- **Views from a clickable corner gizmo**, as in Blender: each axis end snaps to its view (Top
+  +Z, Front from the audience at −Y, Back, Left, Right), named on hover. The header keeps only
+  Home, Frame and Hide; record and auto-rotate go, and so do the axes at the origin. Stage
+  directions follow the Position Tool: audience at −Y, back at +Y, X left to right as the
+  audience sees it. Home looks from the audience side.
+- **Stats in the 3D view**: the usual three.js stats panel (FPS, frame time, draw calls) as an
+  overlay, switched on in the settings popup, not in the header.
+- **Highlight like Blender, without an active fixture**: an orange screen-space outline (2 px)
+  for the selection, a thin light one (1 px) on hover, both fainter where hidden, no fill.
+- **Hover from rows**: fixture rows, universe rows (patch bay) and group headers (group pool)
+  outline their fixtures; cues and chases don't.
+- **Settings popup** rebuilt like Arrange and Outputs (sections left, page right), gaining Stage
+  look and Camera (saved in the show), Gizmo snapping and Overlays (this device), and fixture
+  labels (their own unit).
+
+## Units
+
+| # | Change | Content | Status |
+|---|---|---|---|
+| a | `rework-visualizer-camera` | No auto-focus; clickable view gizmo; Home and Frame; record, auto-rotate and the origin axes removed (saved `autoRotate` ignored). Starts with a spike: three's `ViewHelper` is Y-up, the world Z-up | Proposed |
+| b | `rework-visualizer-highlight` | Screen-space outline for selection and hover; runtime hover in `$view` fed by fixture rows, universe rows and group headers | Proposed |
+| c | `rework-visualizer-settings` | Popup rebuilt; Quality, Haze & light, Stage, Camera (field of view, Set Home), Gizmo (snap steps), Overlays (stats, view gizmo) | Proposed |
+| d | `add-fixture-labels` | Fixture name or number over each fixture, switched in Overlays | Proposed |
+
+## Order and dependencies
+
+- a and b are independent; a first (it removes what the others would otherwise style).
+- c needs a (Home, the view gizmo it switches).
+- d needs c (its switch lives in Overlays).
+- Each unit runs lint and its own `app:check` scenarios; the full `app:check` and
+  `docs:manual:check` run once on the epic branch before it goes into `develop`.
+
+## Open questions (settled when a unit is refined)
+
+- Labels: name, number or both (d).
+- Whether the Home key also goes Home, if no shortcut uses it (a).
+
+## Candidates (not planned yet)
+
+- Clicking fixtures in the 3D view to select them, and hover in the view (needs picking).
+- Orthographic views and camera bookmarks beyond Home.
