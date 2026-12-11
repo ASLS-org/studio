@@ -109,8 +109,8 @@ more than a 2,000 lm PAR at the same dimmer. The width of its beam spreads that 
 stage: a narrow beam (a 4° beam light) draws a bright, solid shaft and a sharp spot, while a wide
 wash or a blinder lights a large volume faintly. A very bright spot keeps its gobo and its edge
 instead of turning into a white disc. The cells of a multi-cell fixture share its light. Fixtures
-whose file gives no light output are estimated from their power (less per watt for strobes and
-blinders, whose rated power is their peak).
+whose file gives no light output are estimated from their power (less per watt for strobes,
+whose rated power is their peak flash).
 
 ### Beams in the Air
 
@@ -118,7 +118,10 @@ Beams show in the air through haze: brightest near the lens, fading with distanc
 the floor. A beam starts as wide as its lens; narrow beams keep a bright shaft longer than washes,
 and a strong beam pales toward white at its neck, as on camera. At **high** quality the gobo shows
 in the haze as shafts of light that match the pattern on the floor. Lit fixtures glow at the lens,
-and at **medium** and **high** quality bright beams and lenses get a soft bloom.
+and at **medium** and **high** quality bright beams and lenses get a soft bloom. Seen from inside
+its beam, a lens glares, more for brighter fixtures: a wide blinder or strobe glares from anywhere
+in front of it, a narrow beam only when you look straight down it, and from outside its beam a
+lens only glows dimly.
 
 ## Settings
 

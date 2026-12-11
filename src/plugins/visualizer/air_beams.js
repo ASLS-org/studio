@@ -60,9 +60,9 @@ void main() {
 // face, the floor, or (with depth) the first surface. Every technique starts from the same smooth
 // single-scattering estimate along that segment: the cone cut at the lens, inverse-square falloff
 // from its apex (closed form), soft radial beam profile, forward-scattering phase and extinction,
-// all taken where the ray passes closest to the beam axis, with a soft knee per beam. MODE
-// (AIR_MODES) then modulates it: nothing, the gobo at that point, or the gobo averaged over STEPS
-// raymarch samples. The haze is uniform.
+// over PIECES parts of the segment, with a soft knee per beam. MODE (AIR_MODES) then modulates it:
+// nothing, the gobo averaged over those pieces with their light (open beams untouched), or the
+// gobo averaged over STEPS raymarch samples. The haze is uniform.
 const AIR_FRAGMENT = /* glsl */`
 ${BEAM_GLSL}
 uniform highp sampler2D uDepth;
@@ -162,6 +162,9 @@ void main() {
   float sk = sqrt(uFalloff);
   float sa = sqrt(1.0 + uFalloff * h2);
   float light = 0.0;
+  // Soft gobo at Medium: averaged over the same pieces with the same weights, so it is read where
+  // the light along the view comes from (mid-beam from the side, by the lens looking up the beam)
+  float goboSum = 0.0;
   float prev = atan(sk * (tEnter + b) / sa);
   for (int k = 1; k <= PIECES; k++) {
     float t = mix(tEnter, tExit, float(k) / float(PIECES));
@@ -170,22 +173,23 @@ void main() {
     vec3 lm = C + dir * tm - apex;
     float along = max(dot(lm, axis), 1e-3);
     float r = length(lm - axis * along) / (along * g.w);
-    light += (next - prev) / (sk * sa) * profile(r) * phase(dot(normalize(lm), -dir))
+    float piece = (next - prev) / (sk * sa) * profile(r) * phase(dot(normalize(lm), -dir))
       * exp(-uExtinction * tm) * endFade((along - d0) / o.w);
+    light += piece;
+#if MODE == 1
+    vec3 q = c0 + v * tm;
+    goboSum += piece * goboAt(q.xy / (q.z + z0), g + vec4(0.0, 0.0, 2.5, 0.0));
+#endif
     prev = next;
   }
-  light *= uFalloff;
-
-  // Where the ray passes closest to the beam axis, inside the segment (soft gobo at Medium)
-  float dd = dot(dir, axis);
-  float denom = 1.0 - dd * dd;
-  float tc = denom > 1e-4 ? (dd * dot(axis, ao) - b) / denom : 0.5 * (tEnter + tExit);
-  tc = clamp(tc, tEnter, tExit);
 
 #if MODE == 1
-  vec3 closest = c0 + v * tc;
-  light *= 0.4 + 0.6 * goboAt(closest.xy / (closest.z + z0), g + vec4(0.0, 0.0, 2.5, 0.0));
-#elif MODE == 2
+  // An open beam isn't softened (layer 0)
+  if (g.x > 0.5 && light > 0.0) light *= 0.4 + 0.6 * goboSum / light;
+#endif
+  light *= uFalloff;
+
+#if MODE == 2
   // Gobo variation, averaged with the same falloff weights as the base
   float dt = (tExit - tEnter) / float(STEPS);
   // Offset per beam, so overlapping beams don't stack the same sampling pattern

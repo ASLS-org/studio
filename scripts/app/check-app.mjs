@@ -6279,14 +6279,16 @@ SCENARIOS.rows = async (page) => {
 };
 
 /**
- * Beam brightness calibration: five fixtures side by side at full white, pointing up in haze
- * (Sharpy, MAC Aura zoomed narrow and wide, Generic PAR RGBW, GLP JDC1), then the Sharpy hung
- * over the floor with a gobo. Narrow and powerful beams are brightest per pixel, wide ones
- * fainter, and a bright spot keeps its gobo. Pixel values are read right after a render
+ * Beam brightness calibration: six fixtures side by side at full white, pointing up in haze
+ * (Sharpy, MAC Aura zoomed narrow and wide, Generic PAR RGBW, GLP JDC1, Elation CUEPIX WW4
+ * blinder), then the Sharpy hung over the floor with a gobo, then each lit alone and looked at
+ * from inside or beside its beam at Medium. Narrow and powerful beams are brightest per pixel,
+ * wide ones fainter, a bright spot keeps its gobo, a wide beam seen from inside shows no dark
+ * disc, and a lens glares from inside its beam only. Pixel values are read right after a render
  * (software WebGL): ratios, not absolute values
  */
 SCENARIOS.brightness = async (page) => {
-  const FIXTURES = ['Sharpy', 'Aura narrow', 'Aura wide', 'PAR', 'JDC1'];
+  const FIXTURES = ['Sharpy', 'Aura narrow', 'Aura wide', 'PAR', 'JDC1', 'Blinder'];
   await page.evaluate(async (modules, names) => {
     const { show } = window.__check;
     const FixtureLibrary = (await window.__check.module(modules.library)).default;
@@ -6298,6 +6300,7 @@ SCENARIOS.brightness = async (page) => {
       ['martin', 'mac-aura', 'Standard', 'ofl'],
       [par.manufacturer, par.fixtureTypeId, '6ch', 'gdtf'],
       ['glp', 'jdc1', 'Compressed Pro 14-channel', 'ofl'],
+      ['elation', 'cuepix-blinder-ww4', '7-channel', 'ofl'],
     ];
     const fixtures = [];
     let address = 0;
@@ -6361,14 +6364,18 @@ SCENARIOS.brightness = async (page) => {
         }
         if (c.type === 'Zoom') f.setChannel(i, f.name === 'Aura narrow' ? 255 : 0);
         if (c.type === 'Color Wheel') f.setChannel(i, 2);
+        if (/^Warm White/.test(c.type)) f.setChannel(i, 255);
       });
       f.setColor([255, 255, 255]);
     });
     await new Promise((r) => { setTimeout(r, 1500); });
     const state = show.visualizerHandle.beamState;
     const out = {};
+    // The blinder's four cells, near x = 12: their light output adds up
+    let blinder = 0;
     for (let r = 0; r < state._count; r += 1) {
       const base = r * 13 * 4;
+      if (Math.abs(state._data[base + 44] - 12) < 1.5) blinder += state._data[base + 49];
       const x = Math.round(state._data[base + 44]);
       const tanHalf = state._data[base + 39];
       out[x] = {
@@ -6380,16 +6387,22 @@ SCENARIOS.brightness = async (page) => {
         ), 200)),
       };
     }
-    return [-8, -4, 0, 4, 8].map((x) => out[x]);
+    return { rows: [-8, -4, 0, 4, 8].map((x) => out[x]), blinder };
   }, PAGE_MODULES);
-  const [sharpy, auraNarrow, auraWide, par, jdc] = rows;
+  const [sharpy, auraNarrow, auraWide, par, jdc] = rows.rows;
   check(
     'per solid angle and light output: Sharpy > Aura narrow > PAR > Aura wide, the JDC1 below the '
       + 'Sharpy; the JDC1 counts 18,000 lm (15 lm/W of 1,200 W) and the Sharpy its 7,950 lm',
-    rows.every(Boolean) && sharpy.haze > auraNarrow.haze && auraNarrow.haze > par.haze
+    rows.rows.every(Boolean) && sharpy.haze > auraNarrow.haze && auraNarrow.haze > par.haze
       && par.haze > auraWide.haze && jdc.haze < sharpy.haze
       && Math.abs(jdc.power - 3.6) < 0.01 && Math.abs(sharpy.power - 1.59) < 0.01,
-    rows,
+    rows.rows,
+  );
+  check(
+    'a blinder without lumen data counts 30 lm/W like other fixtures: the CUEPIX WW4 (229 W) '
+      + 'lights as 6,870 lm over its four cells',
+    Math.abs(rows.blinder - 6870 / 5000) < 0.01,
+    { blinder: rows.blinder },
   );
 
   /** Peak brightness (0-255, max of r, g, b) of the canvas over world points, after a render */
@@ -6471,6 +6484,84 @@ SCENARIOS.brightness = async (page) => {
       + 'not a flat white disc',
     brightest > 60 && darkest < brightest * 0.6,
     { brightest, darkest },
+  );
+
+  // Each fixture lit alone, standing up again, in haze; the camera 12 m from its lens, on or off
+  // its axis. Lines of pixels from the lens outward, and the area of the lens's glare
+  const lightAlone = (index) => page.evaluate(async (modules, i) => {
+    const { show } = window.__check;
+    const Programmer = (await window.__check.module(modules.programmer)).default;
+    const { fixtures } = show.fixturePool;
+    fixtures[0].setPose({ x: -8, y: 0, z: 0.2 }, { x: 0, y: 0, z: 0 });
+    Programmer.run(fixtures, (f) => f.channels.forEach((c, k) => {
+      if (/^Dimmer/.test(c.type)) f.setChannel(k, f === fixtures[i] ? 255 : 0);
+      if (c.type === 'Gobo Wheel') f.setChannel(k, 0);
+    }));
+    show.visualizerHandle.hazeDensity = 45;
+    await new Promise((r) => { setTimeout(r, 1200); });
+  }, PAGE_MODULES, index);
+  const lookAt = (x, deg) => page.evaluate(async (lx, d) => {
+    const v = window.__check.show.visualizerHandle;
+    const a = (d * Math.PI) / 180;
+    v.camera.position.set(lx + 12 * Math.sin(a), -0.01, 0.2 + 12 * Math.cos(a));
+    v.controls.target.set(lx, 0, 0.2);
+    v.controls.update();
+    await new Promise((r) => { setTimeout(r, 1200); });
+    v.needsRender = true;
+    v.render(performance.now());
+    const gl = v.renderer.getContext();
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    const lens = new v.camera.position.constructor(lx, 0, 0.2).project(v.camera);
+    const cx = Math.round(((lens.x + 1) / 2) * w);
+    const cy = Math.round(((lens.y + 1) / 2) * h);
+    const pixel = new Uint8Array(4);
+    const at = (px, py) => {
+      if (px < 0 || py < 0 || px >= w || py >= h) return null;
+      gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return Math.max(pixel[0], pixel[1], pixel[2]);
+    };
+    // Eight directions, from 4 % of the height out to 40 %
+    const lines = Array.from({ length: 8 }, (_, k) => {
+      const t = (k * Math.PI) / 4;
+      return Array.from({ length: 19 }, (__, j) => {
+        const r = h * (0.04 + j * 0.02);
+        return at(Math.round(cx + Math.cos(t) * r), Math.round(cy + Math.sin(t) * r));
+      }).filter((value) => value !== null);
+    });
+    // Glare: pixels above 200 within a quarter of the height around the lens
+    let glare = 0;
+    const span = Math.round(h * 0.25);
+    for (let py = cy - span; py <= cy + span; py += 3) {
+      for (let px = cx - span; px <= cx + span; px += 3) {
+        const value = at(px, py);
+        if (value !== null && value > 200) glare += 1;
+      }
+    }
+    return { lines, glare };
+  }, x, deg);
+
+  // The blinder (x = 12, a 60 degree beam) looked at 10 degrees off its axis, from inside it
+  await lightAlone(5);
+  const inside = await lookAt(12, 10);
+  // Going out from the lens the haze never gets brighter again (a disc's edge would)
+  const rises = inside.lines.map((line) => Math.max(0, ...line.slice(1)
+    .map((value, j) => value - Math.min(...line.slice(0, j + 1)))));
+  check(
+    'at Medium, a blinder seen from inside its beam: the haze brightens smoothly toward the lens, '
+      + 'with no darker disc around it',
+    rises.every((rise) => rise <= 12),
+    { rises, lines: inside.lines.map((line) => line.join(' ')) },
+  );
+  const blinder20 = (await lookAt(12, 20)).glare;
+  await lightAlone(0);
+  const sharpyAxis = (await lookAt(-8, 0)).glare;
+  const sharpy20 = (await lookAt(-8, 20)).glare;
+  check(
+    'a lens glares from inside its beam: the blinder 20 degrees off its axis glares over a larger '
+      + 'area than the Sharpy 20 degrees off its own, whose glare drops from its axis',
+    blinder20 > sharpy20 && sharpy20 < sharpyAxis * 0.5,
+    { blinder20, sharpyAxis, sharpy20 },
   );
 };
 
