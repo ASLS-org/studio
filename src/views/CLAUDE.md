@@ -64,7 +64,9 @@ views/
   remembers its selection for the session (never saved). The router only has activities.
 - **Lists bound to a selection** use `uk-list`'s `selection` prop (ids) and `selection` event,
   not `auto-select-first`; a row's double-click is `activate` (fixture rows emit
-  `visualizer_frame`). The 3D highlight follows `$view.highlight` (visualizer fragment):
+  `visualizer_frame`), its hover `hover` (item, `null` on leave or unmount): lists of fixtures call
+  `utils/hover.js` `hoverRow` → `$view.hoverFixtures(ids, color)`, outlined in the row's group or
+  universe colour. The 3D highlight follows `$view.highlight` (visualizer fragment):
   don't call the visualizer to highlight; a popup choosing fixtures uses `previewFixtures(ids)`.
 - **Popups:** give each one a name with `modal(name, owner)` from `mixins/modal.mixin.js` as a
   computed `v-model`; owner = the panel it belongs to (closed on any panel change) or `'app'`.
