@@ -2,11 +2,10 @@
 
 Branch: `epic/show-control` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-08):** in review. PR #96 into `develop` is open, and the review asked for a
-last round first: 7c (Record and Clear in the toolbar, Record from the stage), 6b (palettes
-rework) and 7d (Spread). The other units still open (8, 9, 10c, 10d, 11, 12c) mostly wait on
-gateway support, and each can start later as its own epic or change. 7b and 10b moved to
-`openspec/epics/control-mapping.md`.
+**Status (2026-12-11):** open. Units 1 to 7n, including the last round asked in review (7c, 6b,
+7d), go into `develop` through PR #96. 8 (`add-show-triggers`) and 9 (`add-timecode`) are kept for
+later in this epic; the other open units (10c, 10d, 11, 12c) mostly wait on gateway support. 7b
+and 10b moved to `openspec/epics/control-mapping.md`.
 
 ## Goal
 
