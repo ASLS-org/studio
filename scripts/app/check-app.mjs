@@ -13,8 +13,8 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, demo (rows, colours and demo open the real demo show, the others the test
- *            show)
+ *            colours, camera, demo (rows, colours, camera and demo open the real demo show,
+ *            the others the test show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -6991,6 +6991,202 @@ SCENARIOS.colours = async (page) => {
     repaint.ring === repaint.teal && repaint.fade === repaint.teal
       && repaint.haloAfter === repaint.halo,
     repaint,
+  );
+};
+
+/**
+ * Camera (the real demo show): the camera moves only when asked. It opens at Home (from the
+ * audience, above); selecting, switching panels, typing in a field and older shows saved with
+ * auto-rotate leave it still; the view gizmo turns it to Front and Top; the period key and a
+ * double-clicked fixture row frame fixtures; Home goes back
+ */
+SCENARIOS.camera = async (page) => {
+  const openDemo = async (edit) => {
+    await page.evaluate(async (code) => {
+      const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+      const data = await res.json();
+      // eslint-disable-next-line no-new-func
+      if (code) new Function('data', code)(data);
+      localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+    }, edit || '');
+    await page.reload({ waitUntil: 'networkidle2' });
+    await page.waitForFunction(() => {
+      const show = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show;
+      return show?.ready && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent);
+    }, { timeout: BOOT_MS, polling: 250 });
+    await wait(1500);
+    await page.evaluate(installProbes);
+  };
+  // The camera: where it is, where it looks from (unit vector), how far, and the view's up
+  const camera = () => page.evaluate(() => {
+    const vh = window.__check.show.visualizerHandle;
+    const from = vh.camera.position.clone().sub(vh.controls.target);
+    const distance = from.length();
+    from.normalize();
+    const up = vh.camera.up.clone().set(0, 1, 0).applyQuaternion(vh.camera.quaternion);
+    const round = (v) => Math.round(v * 1000) / 1000;
+    return {
+      position: vh.camera.position.toArray().map(round),
+      from: from.toArray().map(round),
+      distance: round(distance),
+      up: up.toArray().map(round),
+    };
+  });
+  const settled = () => page.waitForFunction(
+    () => !window.__check.show.visualizerHandle.moves.moving,
+    { timeout: 10000, polling: 100 },
+  );
+  const inView = (ids) => page.evaluate((list) => {
+    const vh = window.__check.show.visualizerHandle;
+    return list.every((id) => {
+      const { x, y, z } = vh.fixtureRenderer.instances.get(id).model.position;
+      const p = vh.camera.position.clone().set(x, y, z).project(vh.camera);
+      return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1;
+    });
+  }, ids);
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.02);
+  const key = (k) => page.evaluate((name) => document.body.dispatchEvent(
+    new KeyboardEvent('keydown', { key: name, bubbles: true }),
+  ), k);
+  const pick = async (axis) => {
+    await page.evaluate((a) => document.querySelector(`.view_gizmo [data-axis="${a}"]`)
+      .dispatchEvent(new MouseEvent('click', { bubbles: true })), axis);
+    await wait(100);
+    await settled();
+  };
+
+  await openDemo();
+  const start = await camera();
+  check(
+    'the view opens at Home: the rig from the audience side (-Y), from above',
+    start.from[1] < -0.7 && start.from[2] > 0.4,
+    start,
+  );
+  const header = await page.evaluate(() => [...document.querySelectorAll('.visualizer .header .uikit_button')]
+    .map((b) => b.textContent.trim().toLowerCase()));
+  check(
+    'the visualizer header offers Home, Frame and Hide only (no record, auto-rotate or auto-focus)',
+    same(header, ['home', 'frame', 'hide']),
+    header,
+  );
+
+  // Selecting, switching panels and typing leave the camera still
+  const picked = await page.evaluate(() => {
+    const { show } = window.__check;
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const universe = show.universePool.universes[0];
+    $view.openUniverse(universe.id);
+    const ids = universe.fixturePool.fixtures.slice(0, 2).map((f) => f.id);
+    $view.selectFixtures(ids);
+    return ids;
+  });
+  await wait(1200);
+  const selected = await camera();
+  await page.evaluate(() => {
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    $view.openGroup(window.__check.show.groupPool.groups[0].id);
+  });
+  await wait(1200);
+  const switched = await camera();
+  await page.evaluate(() => {
+    const field = [...document.querySelectorAll('input')]
+      .find((i) => i.offsetParent && !i.disabled && !i.readOnly);
+    field.focus();
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: '.', bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+  });
+  await wait(1200);
+  const typed = await camera();
+  await page.evaluate(() => document.activeElement?.blur());
+  check(
+    'selecting fixtures, opening a group and typing "." or Home in a field leave the camera where '
+      + 'it is',
+    same(selected.position, start.position) && same(switched.position, start.position)
+      && same(typed.position, start.position),
+    {
+      start: start.position,
+      selected: selected.position,
+      switched: switched.position,
+      typed: typed.position,
+    },
+  );
+
+  // The view gizmo: Front, then Top
+  await pick('negY');
+  const front = await camera();
+  await pick('posZ');
+  const top = await camera();
+  check(
+    'the view gizmo\'s -Y end turns the camera to Front (from the audience, up still up) and its +Z '
+      + 'end to Top (straight down, the back of the stage at the top), at the same distance',
+    near(front.from, [0, -1, 0]) && near(front.up, [0, 0, 1])
+      && near(top.from, [0, 0, 1]) && near(top.up, [0, 1, 0])
+      && Math.abs(front.distance - start.distance) < 0.05
+      && Math.abs(top.distance - start.distance) < 0.05,
+    { front, top },
+  );
+  const name = await page.evaluate(() => {
+    const end = document.querySelector('.view_gizmo [data-axis="negY"]');
+    end.dispatchEvent(new PointerEvent('pointerenter'));
+    const text = document.querySelector('.view_gizmo > text');
+    const shown = text.getAttribute('visibility') === 'visible' ? text.textContent : '';
+    end.dispatchEvent(new PointerEvent('pointerleave'));
+    return shown;
+  });
+  check('hovering the gizmo\'s -Y end names it Front', name === 'Front', { name });
+
+  // Period frames the selection, along the current direction
+  await pick('negY');
+  await page.evaluate((ids) => {
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    $view.openUniverse(window.__check.show.universePool.universes[0].id);
+    $view.selectFixtures(ids);
+  }, picked);
+  await wait(800);
+  await key('.');
+  await wait(100);
+  await settled();
+  const framed = await camera();
+  check(
+    'the period key frames the two selected fixtures: both in view, closer, from the same '
+      + 'direction',
+    (await inView(picked)) && framed.distance < start.distance && near(framed.from, [0, -1, 0]),
+    { framed, picked },
+  );
+
+  // Home key, then a double-clicked fixture row
+  await key('Home');
+  await wait(100);
+  await settled();
+  const home = await camera();
+  check('the Home key goes back to Home', near(home.from, start.from), { home: home.from, start: start.from });
+  const row = await page.$('.patch_bay .uikit_sublist_body:nth-of-type(3)');
+  await row.click({ clickCount: 2 });
+  await wait(300);
+  await settled();
+  const ids = await page.evaluate(() => [...document.querySelector('#app').__vue_app__
+    .config.globalProperties.$view.highlight.ids].map(Number));
+  const rowFramed = await camera();
+  check(
+    'double-clicking a fixture row in the patch bay selects that fixture and frames it',
+    ids.length === 1 && (await inView(ids)) && rowFramed.distance < 3,
+    { ids, distance: rowFramed.distance },
+  );
+
+  // An older show saved with auto-rotate on opens still and saved
+  await openDemo('data.visualizer = { ...(data.visualizer || {}), autoRotate: true };');
+  const first = await camera();
+  await wait(1500);
+  const later = await camera();
+  const saved = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return show.isSaved;
+  });
+  check(
+    'a show saved with auto-rotate on opens with the camera still, and is not marked unsaved',
+    same(first.position, later.position) && saved,
+    { first: first.position, later: later.position, saved },
   );
 };
 
