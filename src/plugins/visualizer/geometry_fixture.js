@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { LIGHT_LAYERS } from './stage_lighting';
 import { goboLayer, goboImageLayer } from './gobos';
-import InstanceHighlight from './instance_highlight';
+import Outline, { HIGHLIGHT } from './outline';
 import {
   assignRoles, shapeOf, modelDetail, meshFolder,
 } from './fixture_shapes';
@@ -188,8 +188,8 @@ function angleCenter(channel) {
  * @class ShapePool
  * @classdesc One instanced mesh per body shape (fixture_meshes.js), or per fixture mesh
  * (fixture_models.js), holding every fixture body piece drawn with it, with the selection
- * highlight (InstanceHighlight) attached: one draw per shape or mesh for the whole rig, and the
- * same highlight look for every fixture. Mesh pools start small, double when full and are
+ * highlight state (outline.js) attached: one draw per shape or mesh for the whole rig, and the
+ * same outline for every fixture. Mesh pools start small, double when full and are
  * disposed when their last piece goes.
  */
 class ShapePool {
@@ -223,10 +223,9 @@ class ShapePool {
     this.mesh.frustumCulled = false;
     this.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.mesh.layers.enable(LIGHT_LAYERS.OCCLUDER);
-    this.highlight = new InstanceHighlight(this.capacity);
-    this.overlays = this.highlight.attach(this.mesh);
+    this.highlight = Outline.attach(this.mesh, this.capacity);
     this.highlight.setCount(this.used);
-    this.scene.add(this.mesh, ...this.overlays);
+    this.scene.add(this.mesh);
   }
 
   /**
@@ -235,12 +234,10 @@ class ShapePool {
    * @private
    */
   teardown() {
-    this.scene.remove(this.mesh, ...this.overlays);
+    this.scene.remove(this.mesh);
+    this.highlight.dispose();
     this.mesh.dispose();
     this.geometry.dispose();
-    this.overlays[1].geometry.dispose();
-    this.highlight.fillMaterial.dispose();
-    this.highlight.outlineMaterial.dispose();
   }
 
   /**
@@ -286,7 +283,7 @@ class ShapePool {
     if (index < 0) return;
     this.mesh.setMatrixAt(index, ZERO_MATRIX);
     this.mesh.instanceMatrix.needsUpdate = true;
-    this.highlight.set(index, false);
+    this.highlight.set(index, HIGHLIGHT.NONE);
     this.free.push(index);
     if (this.onEmpty && this.free.length === this.used) {
       this.teardown();
@@ -400,6 +397,7 @@ class GeometryFixture {
     this._position = { x: 0, y: 0, z: 0 };
     this._rotation = { x: 0, y: 0, z: 0 };
     this._highlighted = false;
+    this._hovered = false;
     this._lastTime = null;
     this._poseDirty = true;
     this._colorsDirty = true;
@@ -974,13 +972,47 @@ class GeometryFixture {
    */
   set highlighted(state) {
     this._highlighted = Boolean(state);
-    this._pieces.forEach((p) => {
-      if (p.index >= 0) p.pool.highlight.set(p.index, this._highlighted);
-    });
+    this.writeHighlight();
   }
 
   get highlighted() {
     return this._highlighted;
+  }
+
+  /**
+   * Whether a hovered row stands for the fixture
+   *
+   * @type {Boolean}
+   */
+  set hovered(state) {
+    this._hovered = Boolean(state);
+    this.writeHighlight();
+  }
+
+  get hovered() {
+    return this._hovered;
+  }
+
+  /**
+   * The fixture's highlight state (`HIGHLIGHT` sum: selected, hovered)
+   *
+   * @readonly
+   * @type {Number}
+   */
+  get highlightState() {
+    return (this._highlighted ? HIGHLIGHT.SELECTED : 0) + (this._hovered ? HIGHLIGHT.HOVERED : 0);
+  }
+
+  /**
+   * Writes the highlight state to every body piece
+   *
+   * @private
+   */
+  writeHighlight() {
+    const state = this.highlightState;
+    this._pieces.forEach((p) => {
+      if (p.index >= 0) p.pool.highlight.set(p.index, state);
+    });
   }
 
   /**
@@ -1246,7 +1278,7 @@ class GeometryFixture {
     }
     if (p.index < 0) return;
     pool.setMatrix(p.index, cellMatrix.multiplyMatrices(p.object.matrixWorld, p.local));
-    pool.highlight.set(p.index, this._highlighted);
+    pool.highlight.set(p.index, this.highlightState);
   }
 
   /**

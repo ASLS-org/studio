@@ -83,6 +83,22 @@ class FixtureRenderer {
      * @type {?String}
      */
     this.modelLevel = null;
+    /**
+     * Fixtures a hovered row stands for (their ids)
+     *
+     * @type {Array<Number>}
+     */
+    this.hover = [];
+  }
+
+  /**
+   * Whether anything is outlined (a selection or a hovered row)
+   *
+   * @readonly
+   * @type {Boolean}
+   */
+  get hasHighlight() {
+    return Boolean((this.selection && this.selection.ids.length) || this.hover.length);
   }
 
   /**
@@ -133,6 +149,10 @@ class FixtureRenderer {
       if (instance && !instance.model.highlighted) selectionChanged = true;
     });
     if (selectionChanged) this.setSelection(this.selection.ids, this.selection.gizmo);
+    // Same for the hovered fixtures
+    if (this.hover.some((id) => this.instances.get(id)?.model.hovered === false)) {
+      this.setHover(this.hover);
+    }
     this.onChange();
   }
 
@@ -266,6 +286,22 @@ class FixtureRenderer {
     Controls.detachAll();
     const attached = gizmo ? ids.map((id) => this.instances.get(id)).filter(Boolean) : [];
     attached.forEach((instance) => Controls.attach(instance.handle));
+    this.onChange();
+  }
+
+  /**
+   * Outlines the fixtures a hovered row stands for (unknown ids are ignored). Kept, and re-applied
+   * when a patch rebuild recreates one of them.
+   *
+   * @public
+   * @param {?Array<Number>} ids Hovered fixture ids (null or empty: none)
+   */
+  setHover(ids) {
+    this.hover = ids ? ids.map(Number) : [];
+    const wanted = new Set(this.hover);
+    this.instances.forEach((instance, id) => {
+      instance.model.hovered = wanted.has(id);
+    });
     this.onChange();
   }
 
