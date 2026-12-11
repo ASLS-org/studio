@@ -36,6 +36,7 @@
           @scrolled="updateScroll"
           @click="select(group)"
           @select-chase="selectChase"
+          @header-hover="(on) => hoverGroup(group, on)"
         />
       </div>
       <!-- The groups' right border: drag it to make the groups wider or narrower -->
@@ -139,6 +140,20 @@ export default {
     });
   },
   methods: {
+    /**
+     * Outlines in the 3D view, in the group's colour, the fixtures of a group whose header is
+     * hovered
+     *
+     * @public
+     * @param {Object} group the group
+     * @param {Boolean} on whether the pointer is on its header
+     */
+    hoverGroup(group, on) {
+      this.$view.hoverFixtures(
+        on ? group.fixturePool.fixtures.map((fixture) => fixture.id) : null,
+        group.color,
+      );
+    },
     /**
      * Selects a group from the pool
      *
