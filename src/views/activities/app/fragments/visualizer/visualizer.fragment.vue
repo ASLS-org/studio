@@ -305,10 +305,14 @@ export default {
 </script>
 
 <style scoped>
+/* The canvas fills the stage whatever size the renderer writes on it (it sets pixel sizes
+   inline): the stage alone follows the layout, and the canvas follows the stage */
 #visualizer {
+  position: absolute;
+  inset: 0;
   display: block;
-  width: 100%;
-  height: 100%;
+  width: 100% !important;
+  height: 100% !important;
   cursor: grab;
 }
 .stage {
