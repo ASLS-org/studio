@@ -14,6 +14,7 @@
       :items="pool.listable"
       :selection="selection"
       @selection="emitSelection"
+      @activate="frameFixture"
       @delete="deleteFixtures"
       @focused="setFocus"
       @reorder="reorderFixtures"
@@ -29,6 +30,8 @@
  * should be looked into.
  * @todo find a way to either improve or remove this component
  */
+import EventBus from '@/plugins/eventbus';
+
 export default {
   name: 'ModifierWidgetFixturePool',
   compatConfig: {
@@ -81,6 +84,15 @@ export default {
      */
     emitSelection(items) {
       this.$emit('selection', items.map((item) => item.id));
+    },
+    /**
+     * Frames a double-clicked fixture in the 3D view
+     *
+     * @public
+     * @param {Object} item listable data of the row
+     */
+    frameFixture(item) {
+      if (item) EventBus.emit('visualizer_frame', [Number(item.id)]);
     },
     /**
      * Forwards fixture deletion event

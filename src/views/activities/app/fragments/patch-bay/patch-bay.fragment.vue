@@ -21,6 +21,7 @@
       accordion
       @unfold="displayUniverse"
       @selection="displayFixtures"
+      @activate="frameFixture"
       @delete="deleteFixtures"
     />
     <media-popup
@@ -33,6 +34,7 @@
 <script>
 import modal from '@/views/mixins/modal.mixin';
 import History from '@/models/DMX/history';
+import EventBus from '@/plugins/eventbus';
 import MediaPopup from './_popups/popup.media.vue';
 
 export default {
@@ -86,6 +88,16 @@ export default {
       const { universe } = fixtures[0];
       this.$view.openUniverse(universe);
       this.$view.selectFixtures(fixtures.filter((f) => f.universe === universe).map((f) => f.id));
+    },
+    /**
+     * Frames a double-clicked fixture in the 3D view (universe rows do nothing more)
+     *
+     * @public
+     * @param {Object} item listable data of the row
+     */
+    frameFixture(item) {
+      if (!item || item.unfold !== undefined || item.universe === undefined) return;
+      EventBus.emit('visualizer_frame', [Number(item.id)]);
     },
     /**
      * Deletes the selected fixtures from the show (as the universe view's fixture pool does).
