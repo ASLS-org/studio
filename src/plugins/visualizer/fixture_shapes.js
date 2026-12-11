@@ -27,9 +27,10 @@ const PIXEL_FIELD_ANGLE = 40; // degrees, OFL pixels have no lens data of their 
 // OFL light output when the file gives no lumens: from its electrical power (the median of the
 // library's fixtures that give both is about 30 lm/W), else a typical fixture's
 const LUMENS_PER_WATT = 30;
-// Strobes and blinders: their rated power is a peak draw, so a watt gives less steady light
+// Strobes (by their main category): their rated power is a peak flash, so a watt gives less steady
+// light. Blinders burn continuously and count as other fixtures
 const STROBE_LUMENS_PER_WATT = 15;
-const STROBE_CATEGORIES = ['Strobe', 'Blinder'];
+const STROBE_CATEGORIES = ['Strobe'];
 const DEFAULT_LUMENS = 3000;
 
 /**
@@ -76,7 +77,7 @@ function node(name, kind, position, size, extra = {}) {
 
 /**
  * Light output of an OFL fixture: its lumens, else estimated from its electrical power (less per
- * watt for strobes and blinders)
+ * watt for strobes)
  *
  * @param {Object} physical OFL physical data
  * @param {String} [category] Fixture category
