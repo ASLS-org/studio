@@ -13,8 +13,8 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, camera, demo (rows, colours, camera and demo open the real demo show,
- *            the others the test show)
+ *            colours, camera, outline, demo (rows, colours, camera, outline and demo open the
+ *            real demo show, the others the test show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -7187,6 +7187,221 @@ SCENARIOS.camera = async (page) => {
     'a show saved with auto-rotate on opens with the camera still, and is not marked unsaved',
     same(first.position, later.position) && saved,
     { first: first.position, later: later.position, saved },
+  );
+};
+
+/**
+ * Outline (the real demo show): a selected fixture gets an orange outline of constant width and
+ * no fill, fainter where another fixture hides it; a hovered row outlines its fixtures in its
+ * universe's or group's colour, under the selection's; nothing highlighted draws no outline.
+ * Pixels are read right after a render (software WebGL)
+ */
+SCENARIOS.outline = async (page) => {
+  await page.evaluate(async () => {
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => {
+    const show = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show;
+    return show?.ready && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent);
+  }, { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+  await page.evaluate(() => {
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    window.__outlineView = $view;
+    // Counts the outline's pixels in a box around a fixture: orange (selection), the hover colour,
+    // the brightest orange, and whether the fixture's centre is orange (a fill)
+    window.__outlinePixels = (id, half = 60) => {
+      const v = window.__check.show.visualizerHandle;
+      v.needsRender = true;
+      v.render(performance.now());
+      const gl = v.renderer.getContext();
+      const w = gl.drawingBufferWidth;
+      const h = gl.drawingBufferHeight;
+      const { x, y, z } = v.fixtureRenderer.instances.get(id).model.position;
+      const p = v.camera.position.clone().set(x, y, z).project(v.camera);
+      const cx = Math.round(((p.x + 1) / 2) * w);
+      const cy = Math.round(((p.y + 1) / 2) * h);
+      const x0 = Math.max(0, cx - half);
+      const y0 = Math.max(0, cy - half);
+      const bw = Math.min(w, cx + half) - x0;
+      const bh = Math.min(h, cy + half) - y0;
+      const data = new Uint8Array(bw * bh * 4);
+      gl.readPixels(x0, y0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      // Faint orange too: an outline at 35 % over the dark stage
+      const orange = (r, g, b) => r > 40 && r > g * 1.3 && g > b * 1.4;
+      const violet = (r, g, b) => b > 90 && b > g * 1.4 && r > g * 1.2;
+      let selected = 0;
+      let hovered = 0;
+      let bright = 0;
+      const rows = [];
+      for (let j = 0; j < bh; j++) {
+        let run = '';
+        for (let i = 0; i < bw; i++) {
+          const k = (j * bw + i) * 4;
+          const [r, g, b] = [data[k], data[k + 1], data[k + 2]];
+          const isOrange = orange(r, g, b);
+          if (isOrange) {
+            selected += 1;
+            bright += r;
+          }
+          if (violet(r, g, b)) hovered += 1;
+          run += isOrange ? 'o' : '.';
+        }
+        rows.push(run);
+      }
+      // The outline's width: the most common length of the orange runs along the rows (a side of
+      // the outline crossed; its top and bottom make longer runs)
+      const counts = {};
+      rows.forEach((run) => (run.match(/o+/g) || []).forEach((r) => {
+        counts[r.length] = (counts[r.length] || 0) + 1;
+      }));
+      const width = Number(Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || 0);
+      const k = ((cy - y0) * bw + (cx - x0)) * 4;
+      const fill = orange(data[k], data[k + 1], data[k + 2]);
+      return {
+        selected, hovered, mean: selected ? bright / selected : 0, width, fill,
+      };
+    };
+  });
+  const pixels = (id, half) => page.evaluate((f, h) => window.__outlinePixels(f, h), id, half);
+  const settled = () => page.waitForFunction(
+    () => !window.__check.show.visualizerHandle.moves.moving,
+    { timeout: 10000, polling: 100 },
+  );
+  const ring = await page.evaluate(() => {
+    const { show } = window.__check;
+    const group = show.groupPool.groups.find((g) => g.name === 'Ring');
+    return group.fixturePool.fixtures.map((f) => f.id);
+  });
+  const [first, second] = ring;
+  // Select one fixture and frame it
+  await page.evaluate((id) => {
+    const { show } = window.__check;
+    const universe = show.universePool.universes
+      .find((u) => u.fixturePool.fixtures.some((f) => f.id === id));
+    window.__outlineView.openUniverse(universe.id);
+    window.__outlineView.selectFixtures([id]);
+    show.visualizerHandle.moves.frame([id]);
+  }, first);
+  await wait(200);
+  await settled();
+  // 8 m from the fixture, then 24 m
+  const distance = (metres) => page.evaluate((d) => {
+    const v = window.__check.show.visualizerHandle;
+    const from = v.camera.position.clone().sub(v.controls.target).normalize();
+    v.camera.position.copy(v.controls.target).addScaledVector(from, d);
+    v.controls.update();
+  }, metres);
+  await distance(8);
+  const near = await pixels(first, 120);
+  check(
+    'a selected fixture is ringed in orange, with no fill over its body',
+    near.selected > 20 && !near.fill,
+    near,
+  );
+  await distance(24);
+  const far = await pixels(first, 40);
+  check(
+    'the outline keeps its width from 8 m to 24 m away (2 px, 1 more for the smooth edge)',
+    far.selected > 4 && near.width >= 2 && near.width <= 4 && far.width >= 2 && far.width <= 4,
+    { near: near.width, far: far.width },
+  );
+
+  // Hidden: the camera on the line through two ring fixtures, the selected one behind
+  const hidden = await page.evaluate(([front, back]) => {
+    const v = window.__check.show.visualizerHandle;
+    const at = (id) => {
+      const { x, y, z } = v.fixtureRenderer.instances.get(id).model.position;
+      return v.camera.position.clone().set(x, y, z);
+    };
+    const a = at(front);
+    const b = at(back);
+    const along = a.clone().sub(b).normalize();
+    v.moves.stop();
+    v.controls.target.copy(b);
+    v.camera.position.copy(a).addScaledVector(along, 3);
+    v.controls.update();
+    window.__outlineView.selectFixtures([back]);
+    return true;
+  }, [second, first]);
+  await wait(300);
+  const behind = await pixels(first);
+  await page.evaluate((id) => window.__outlineView.selectFixtures([id]), second);
+  await wait(300);
+  const inFront = await pixels(second);
+  check(
+    'a selected fixture hidden behind another shows a fainter outline than one in plain view '
+      + '(full only where it peeks out)',
+    hidden && behind.selected > 0 && inFront.selected > 0 && behind.mean < inFront.mean * 0.8,
+    { behind: Math.round(behind.mean), inFront: Math.round(inFront.mean) },
+  );
+
+  // Hover: a patch bay fixture row (its universe's colour), then the Ring header (Ring's colour)
+  await page.evaluate((id) => {
+    window.__outlineView.selectFixtures([id]);
+    window.__check.show.visualizerHandle.moves.home(0);
+  }, first);
+  await wait(300);
+  const rowId = await page.evaluate(() => {
+    const row = document.querySelectorAll('.patch_bay .uikit_sublist_body')[5];
+    row.dispatchEvent(new PointerEvent('pointerenter'));
+    return [...window.__outlineView.hoverIds];
+  });
+  await wait(300);
+  const rowHover = await pixels(rowId[0], 40);
+  const colour = await page.evaluate(() => window.__outlineView.hoverColor);
+  await page.evaluate(() => document.querySelectorAll('.patch_bay .uikit_sublist_body')[5]
+    .dispatchEvent(new PointerEvent('pointerleave')));
+  await wait(300);
+  const rowLeft = await pixels(rowId[0], 40);
+  const rowUniverseColour = await page.evaluate((id) => window.__check.show.universePool.universes
+    .find((u) => u.fixturePool.fixtures.some((f) => f.id === id)).color, rowId[0]);
+  const stillSelected = await page.evaluate(() => [...window.__outlineView.highlight.ids]);
+  check(
+    'hovering a patch bay fixture row outlines that fixture in its universe\'s colour, and leaving '
+      + 'the row takes it away; the selection is unchanged',
+    rowId.length === 1 && rowHover.hovered > 4 && rowLeft.hovered === 0
+      && colour === rowUniverseColour && stillSelected.length === 1,
+    {
+      rowId, rowHover: rowHover.hovered, rowLeft: rowLeft.hovered, colour, stillSelected,
+    },
+  );
+  await page.evaluate(() => document.querySelector(
+    '.group_pool .uikit_cue_container:not(.master) .uikit_cue_container_header',
+  ).dispatchEvent(new PointerEvent('pointerenter')));
+  await wait(300);
+  const group = await page.evaluate(() => ({
+    ids: window.__outlineView.hoverIds ? window.__outlineView.hoverIds.length : 0,
+    color: window.__outlineView.hoverColor,
+    ringColor: window.__check.show.groupPool.groups.find((g) => g.name === 'Ring').color,
+  }));
+  const selectedUnderHover = await pixels(first, 40);
+  const otherUnderHover = await pixels(second, 40);
+  await page.evaluate(() => document.querySelector(
+    '.group_pool .uikit_cue_container:not(.master) .uikit_cue_container_header',
+  ).dispatchEvent(new PointerEvent('pointerleave')));
+  check(
+    'hovering the Ring header outlines its fixtures in Ring\'s colour, and the selected one stays '
+      + 'orange',
+    group.ids === ring.length && group.color === group.ringColor
+      && otherUnderHover.hovered > 4 && selectedUnderHover.selected > 4,
+    { group, other: otherUnderHover.hovered, selected: selectedUnderHover.selected },
+  );
+
+  // Nothing highlighted (a chase's panel has no fixtures): no outline
+  await page.evaluate(() => {
+    const ringGroup = window.__check.show.groupPool.groups.find((g) => g.name === 'Ring');
+    window.__outlineView.openChase(ringGroup.id, ringGroup.chasePool.chases[0].id);
+  });
+  await wait(300);
+  const none = await pixels(first, 40);
+  check(
+    'with nothing selected or hovered, no outline is drawn',
+    none.selected === 0 && none.hovered === 0,
+    none,
   );
 };
 
