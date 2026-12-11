@@ -256,9 +256,9 @@ export default {
   },
   watch: {
     modelValue(newValue) {
-      // An action menu only follows the value: choosing is the operator's, never the parent's
-      if (this.reselect) this.selected = parseInt(newValue, 10);
-      else this.select(parseInt(newValue, 10));
+      // A value set by the app (another item opened) is only shown: choosing is the operator's,
+      // never the parent's, so nothing is emitted back
+      this.selected = parseInt(newValue, 10);
     },
     displayed(displayed) {
       if (displayed) {
