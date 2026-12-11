@@ -13,7 +13,8 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            demo (rows and demo open the real demo show, the others the test show)
+ *            colours, demo (rows, colours and demo open the real demo show, the others the test
+ *            show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -6930,6 +6931,66 @@ SCENARIOS.defaults = async (page) => {
       + 'the Strobe at 32, not at the recorded values',
     result.playing[5] === 48 && result.rested[4] === 0 && result.rested[5] === 32,
     { playing: result.playing, rested: result.rested },
+  );
+};
+
+/**
+ * Chase colours (the real demo show, its chases coloured by row): clicking groups in the group pool
+ * changes no colour and keeps the show saved; changing a group's colour repaints only its chases
+ * still in its old colour
+ */
+SCENARIOS.colours = async (page) => {
+  await page.evaluate(async () => {
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => {
+    const show = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show;
+    return show?.ready && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent);
+  }, { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+  const colours = () => page.evaluate(() => window.__check.show.groupPool.groups
+    .map((g) => ({ group: g.color, chases: g.chasePool.chases.map((c) => c.color) })));
+  const before = await colours();
+  for (const name of ['Ring', 'Floor', 'Ring']) {
+    await page.evaluate((n) => [...document.querySelectorAll(
+      '.group_pool .uikit_cue_container_header',
+    )].find((e) => e.textContent.includes(n)).click(), name);
+    await wait(600);
+  }
+  const after = await colours();
+  const saved = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return show.isSaved;
+  });
+  check(
+    'clicking Ring, Floor and Ring again in the group pool changes no group or chase colour, and '
+      + 'the show stays saved',
+    same(after, before) && saved,
+    { before: before.slice(0, 2), after: after.slice(0, 2), saved },
+  );
+  // Ring's Fade in Ring's own colour, Halo in its row colour; Ring turns teal
+  const repaint = await page.evaluate(() => {
+    const { show } = window.__check;
+    const ring = show.groupPool.groups.find((g) => g.name === 'Ring');
+    const chase = (name) => ring.chasePool.chases.find((c) => c.name === name);
+    chase('Fade').color = ring.color;
+    const halo = chase('Halo').color;
+    const teal = getComputedStyle(document.documentElement).getPropertyValue('--accent-teal').trim();
+    ring.color = teal;
+    return {
+      teal, ring: ring.color, fade: chase('Fade').color, halo, haloAfter: chase('Halo').color,
+    };
+  });
+  check(
+    'changing Ring\'s colour to teal repaints its chase still in Ring\'s colour (Fade) and keeps the '
+      + 'colour of a chase given its own (Halo)',
+    repaint.ring === repaint.teal && repaint.fade === repaint.teal
+      && repaint.haloAfter === repaint.halo,
+    repaint,
   );
 };
 

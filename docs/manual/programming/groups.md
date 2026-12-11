@@ -52,7 +52,7 @@ cue's widgets on the right: see [Scenes](/programming/scenes) and [Effects](/pro
 | Setting | Description |
 | --- | --- |
 | **Name** | The group's name |
-| **Color** | The group's colour in the group pool |
+| **Color** | The group's colour in the group pool. Its chases still in its colour follow a change; chases you gave a colour of their own keep it |
 
 ### Fixture Pool
 
