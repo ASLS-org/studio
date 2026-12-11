@@ -209,7 +209,9 @@ select focused:
 - Escape SHALL close the list without changing the value.
 - Typing a letter SHALL mark the next option that starts with it.
 
-Choosing with the pointer SHALL work as before.
+Choosing with the pointer SHALL work as before. A value changed by the app (another item opened
+whose value differs) SHALL only change what the select shows: only the operator's choice SHALL
+change the item.
 
 #### Scenario: Change a chase's quantize with the keyboard
 - **GIVEN** a chase's **Quantize** select showing 1/4, focused
@@ -221,6 +223,12 @@ Choosing with the pointer SHALL work as before.
 - **GIVEN** an open select with another option marked by the arrows
 - **WHEN** the operator presses Escape
 - **THEN** the list closes and the value is unchanged
+
+#### Scenario: Opening another group
+- **GIVEN** the group view of Ring, its Color select showing Violet
+- **WHEN** the operator clicks Floor in the group pool
+- **THEN** the Color select shows Floor's colour, and neither group's colour nor its chases'
+  colours change
 
 ### Requirement: Panels resize from their whole border
 The border between the top panels and the modifier strip, the patch bay's right border and the right
