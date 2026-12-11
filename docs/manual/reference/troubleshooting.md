@@ -49,7 +49,7 @@ check [Known limitations](/reference/limitations), then ask in the
 | No 3D view, or a message that WebGL is needed | The browser or graphics driver has WebGL turned off | Enable hardware acceleration in the browser's settings, update the graphics driver, or try Chrome or Edge |
 | The view stutters | The computer can't keep up at this quality | Set **Quality** to **auto** or **low**, lower **Render resolution** ([Settings](/interface/visualizer/#quality)) |
 | Beams don't show in the air | Haze **Density** is 0, or exposure is low | Raise **Density** and **Exposure** in **Preferences → Visualizer** |
-| The camera is lost | It was moved far away | Scroll to zoom out; turn **auto-focus** on and select a fixture to fly to it |
+| The camera is lost | It was moved far away | Click **Home** (or press <kbd>Home</kbd>) in the visualizer header; to find a fixture, double-click it in the patch bay |
 
 ## Desktop App
 
