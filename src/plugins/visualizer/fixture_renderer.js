@@ -265,11 +265,7 @@ class FixtureRenderer {
     });
     Controls.detachAll();
     const attached = gizmo ? ids.map((id) => this.instances.get(id)).filter(Boolean) : [];
-    if (attached.length) {
-      attached.forEach((instance) => Controls.attach(instance.handle));
-    } else {
-      Controls.setFocus(false);
-    }
+    attached.forEach((instance) => Controls.attach(instance.handle));
     this.onChange();
   }
 

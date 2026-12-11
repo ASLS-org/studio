@@ -80,12 +80,6 @@ const boundingBoxEdgesGeometry = new THREE.EdgesGeometry(boundingBoxGeometry);
  * @constant {Object} boundingBoxEdges
  */
 const boundingBoxEdges = new THREE.LineSegments(boundingBoxEdgesGeometry, boundingBoxEdgesMaterial);
-/**
- * Default focus out camera position
- *
- * @constant {Object} DEFAULT_ZOOM_OUT_ENDPOS
- */
-const DEFAULT_ZOOM_OUT_ENDPOS = new THREE.Vector3(0, 30, 5);
 
 /**
  * @class Controls
@@ -111,25 +105,11 @@ class Controls {
       this.boundingBoxMesh = new THREE.Mesh(boundingBoxGeometry, boundingBoxMaterial);
       // Adding bounding box edges to bounding box mesh
       this.boundingBoxMesh.add(boundingBoxEdges);
-      this.animationId = null;
-      this.focusTransitionDuration = 1000;
-      this.autoFocus = null;
       controlsInstance = this;
     }
     // eslint-disable-next-line no-constructor-return
     return controlsInstance;
     /* eslint-enable no-use-before-define */
-  }
-
-  set autoFocus(value) {
-    this._autoFocus = value;
-    if (this.cameraHandle) {
-      this.setFocus(value);
-    }
-  }
-
-  get autoFocus() {
-    return this._autoFocus;
   }
 
   /**
@@ -186,12 +166,6 @@ class Controls {
       this.controlHandle.enabled = true; // Enabling camera control
       this.showHelpers(); // Update modifications
     });
-    this.controlHandle.domElement.addEventListener('mousedown', () => {
-      cancelAnimationFrame(this.rafID);
-    });
-    this.controlHandle.domElement.addEventListener('wheel', () => {
-      cancelAnimationFrame(this.rafID);
-    });
   }
 
   /**
@@ -222,7 +196,6 @@ class Controls {
       this.handle.setMode('translate');
       // TODO: this is redundant and shouldn't happen here so comenting out ATM
       // this.detachAll();
-      // this.setFocus(false);
       GeometryFixture.clearHighlighting();
     } else if (e.key.toLowerCase() === 't') {
       this.mode = CONTROL_MODES.NORMAL;
@@ -236,40 +209,6 @@ class Controls {
       this.mode = CONTROL_MODES.DISCRETE;
       this.showHelpers();
       this.handle.setMode('translate');
-    }
-  }
-
-  setFocus(state) {
-    if (this.autoFocus) {
-      this.cameraHandle.updateMatrixWorld();
-      const startPos = new THREE.Vector3();
-      startPos.setFromMatrixPosition(this.cameraHandle.matrixWorld);
-      const startTPos = this.controlHandle.target.clone();
-      const endPos = state ? this.groupedInstances.position.clone() : DEFAULT_ZOOM_OUT_ENDPOS;
-      const startTime = performance.now();
-
-      const dX = (endPos.x - startPos.x);
-      const dY = state ? 0 : (endPos.y - startPos.y);
-      const dZ = state ? ((endPos.z - startPos.z) - 0) : (endPos.z - startPos.z);
-
-      const dTX = state ? (endPos.x - startTPos.x) : -startTPos.x;
-      const dTY = state ? (endPos.y - startTPos.y) : -startTPos.y;
-      const dTZ = state ? (endPos.z - startTPos.z) : -startTPos.z;
-
-      const animationFunction = () => {
-        const time = performance.now() - startTime;
-        const animationPercentage = Math.sin(((time / this.focusTransitionDuration) * Math.PI) / 2);
-        if (time < this.focusTransitionDuration && animationPercentage <= 1.0) {
-          this.cameraHandle.position.setX(startPos.x + dX * animationPercentage);
-          this.cameraHandle.position.setY(startPos.y + dY * animationPercentage);
-          this.cameraHandle.position.setZ(startPos.z + dZ * animationPercentage);
-          this.controlHandle.target.setX(startTPos.x + dTX * animationPercentage);
-          this.controlHandle.target.setY(startTPos.y + dTY * animationPercentage);
-          this.controlHandle.target.setZ(startTPos.z + dTZ * animationPercentage);
-          this.rafID = requestAnimationFrame(animationFunction.bind(this));
-        }
-      };
-      this.rafID = requestAnimationFrame(animationFunction.bind(this));
     }
   }
 
@@ -370,8 +309,6 @@ class Controls {
         this.handle.attach(this.groupedInstances);
       }
       // this.groupedInstances.attach(this.boundingBoxMesh);
-
-      this.setFocus(true);
     }
   }
 
