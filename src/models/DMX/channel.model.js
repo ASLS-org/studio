@@ -44,11 +44,63 @@ class Channel {
     this.outputSource = data.id - 1;
     this.outputInvert = false;
     this._lookup = profileChannel.lookup || EMPTY_LOOKUP;
-    // GDTF channels start at the fixture's home value
+    // Channels start at their profile's start value (GDTF home value, OFL default, else 0)
     this._value = {
       DMX: profileChannel.defaultValue || 0,
       model: 0,
     };
+    // Merge state (models/DMX/claims.js), runtime only: its family and its fixture's slot for it
+    // (set by Fixture.setupFamilies), the newest writer of a channel with no family, its value
+    // when its slot changed hands, and the Intensity level it goes back to at rest
+    this.family = -1;
+    this.slot = null;
+    this.owner = null;
+    this.fromValue = 0;
+    // Intensity at rest: the start value (the file's default or GDTF home value, else 0), never
+    // what loading, recording or a hand edit wrote
+    this.restValue = profileChannel.defaultValue || 0;
+    /**
+     * What the masters scale on this channel (Fixture.setupFamilies, runtime): 'level' (a dimmer),
+     * 'colour' (additive colour on a fixture without a dimmer) or null. A fine channel takes its
+     * coarse channel's, and links it as `coarse`
+     *
+     * @type {?String}
+     */
+    this.scale = null;
+    this.coarse = null;
+    /**
+     * Whether it jumps instead of fading during a fade (Fixture.setupSnaps, runtime): a channel
+     * made of separate steps, such as a wheel or a shutter
+     *
+     * @type {Boolean}
+     */
+    this.snap = false;
+    /**
+     * A value set by hand in the universe view (models/DMX/programmer.js), DMX 0-255, else null.
+     * It goes out instead of what playback writes, until cleared. Runtime only.
+     *
+     * @type {?Number}
+     */
+    this.programmed = null;
+    /**
+     * A parked value (Fixture.park), DMX 0-255, else null: it goes out whatever plays, above the
+     * programmer. Saved with the show by its fixture.
+     *
+     * @type {?Number}
+     */
+    this.parked = null;
+  }
+
+  /**
+   * The value that goes out: parked, else the programmer's, else what playback wrote
+   *
+   * @readonly
+   * @type {Number}
+   */
+  get output() {
+    if (this.parked !== null) return this.parked;
+    if (this.programmed !== null) return this.programmed;
+    return this._value.DMX;
   }
 
   /**

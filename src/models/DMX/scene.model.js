@@ -1,19 +1,17 @@
 import Cue from './cue.model';
-import Fade from './fade.model';
+import History from './history';
+import { reactive } from '../utils/reactivity';
+import { familyAt, noFamilies } from './families';
 import {
-  readColor, writeColor, readPanTilt, writePanTilt,
+  lightColour, readColor, readPanTilt, writeColor, writePanTilt,
 } from './cell.access';
 
 /**
- * Enumeration of scene's running directions
+ * A fine byte's full scale: a 16-bit channel's value is coarse + fine / MAX_FINE
  *
- * @constant {Object} SCENE_DIRECTIONS
- * @enum {Number}
+ * @constant {Number} MAX_FINE
  */
-const SCENE_DIRECTIONS = {
-  IN: 0,
-  OUT: 1,
-};
+const MAX_FINE = 255;
 
 /**
  * Deep-clones the {type: [channel, ...]} accessor map without going through
@@ -59,32 +57,72 @@ function cloneQuickAccessors(source) {
  */
 class FixtureValue {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Scene';
+  }
+
+  /**
    * Creates an instance of FixtureValue.
    *
    * @param {Object} fixture handle to fixture instance
    * @param {Array<Number>} channelValues List of fixture's preset channel values
    */
   constructor(fixture, channelValues) {
+    History.created(this);
     this.fixture = fixture;
-    // Channel value access by fixture channel index, for cell.access.js
-    this._read = (index) => {
-      const entry = this.entryOf(index);
-      return entry ? entry.value : 0;
-    };
-    this._write = (index, value) => {
-      const entry = this.entryOf(index);
-      if (!entry) return;
-      entry.value = value;
-      entry.active = true;
-      this.setQuickAccessor(entry);
-    };
 
     // Internal flattened representation used by the runtime update loop.
     // Keeping the original quickChannelsAccessors structure intact preserves
     // the public API while avoiding Object.keys()/nested iteration per frame.
     this._channels = [];
+    // The palette each family's values come from, by family key ({ colour: 3 }): saved
+    this._palettes = {};
 
     this.channelValues = channelValues;
+  }
+
+  /**
+   * The palettes its families link to, `{ [familyKey]: paletteId }`. Replaced whole, never
+   * edited in place
+   *
+   * @type {Object<String, Number>}
+   */
+  set palettes(palettes) {
+    if (History.on) History.record(this, 'palettes');
+    this._palettes = palettes || {};
+  }
+
+  get palettes() {
+    return this._palettes;
+  }
+
+  /**
+   * Links a family's values to a palette
+   *
+   * @public
+   * @param {String} family a family key
+   * @param {Number} id the palette's ID
+   */
+  link(family, id) {
+    if (this._palettes[family] === id) return;
+    this.palettes = { ...this._palettes, [family]: id };
+  }
+
+  /**
+   * Unlinks a family's values from its palette (they stay as they are)
+   *
+   * @public
+   * @param {String} family a family key
+   */
+  unlink(family) {
+    if (!(family in this._palettes)) return;
+    const next = { ...this._palettes };
+    delete next[family];
+    this.palettes = next;
   }
 
   /**
@@ -115,6 +153,8 @@ class FixtureValue {
       }
     }
 
+    this.linkFineChannels();
+
     if (!channelValues.length) {
       for (let i = 0; i < this._channels.length; i++) {
         const channel = this._channels[i];
@@ -123,9 +163,33 @@ class FixtureValue {
         channel.active = false;
       }
     } else {
+      // Only the entries the scene uses reach the stage: an unused one keeps its value here
       for (let i = 0; i < channelValues.length; i++) {
-        this.setQuickAccessor(channelValues[i]);
+        this.setQuickAccessor(channelValues[i], !!channelValues[i].active);
       }
+    }
+  }
+
+  /**
+   * Links each entry of a 16-bit channel to its fine channel's entry (`fine`), and marks fine
+   * entries (`isFine`): a playing scene sends both as one value. Runtime only, not enumerable, so
+   * never saved
+   *
+   * @private
+   */
+  linkFineChannels() {
+    const entries = this._channels;
+    const { channels } = this.fixture;
+    if (!channels || !channels.length) return;
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i];
+      const channel = channels[entry.id - 1];
+      const fineChannel = channel && channel.fineChannels[0];
+      const fine = fineChannel ? entries.find((e) => e.id === fineChannel.id) || null : null;
+      Object.defineProperty(entry, 'fine', { value: fine, writable: true, enumerable: false });
+      Object.defineProperty(entry, 'isFine', {
+        value: !!(channel && channel.isFine), writable: true, enumerable: false,
+      });
     }
   }
 
@@ -203,7 +267,22 @@ class FixtureValue {
    * @returns {Array<Number>} RGB 0-255
    */
   getColor(cells = null) {
-    return readColor(this.fixture.channels, cells, this._read);
+    // Through the object it's called on: an editor's call reads (and a chip's preview tracks) the
+    // reactive entries
+    return readColor(this.fixture.channels, cells, (index) => this.readEntry(index));
+  }
+
+  /**
+   * The colour of the light of the first of some cells, wheels and colour macros included, as the
+   * visualizer shows it (see cell.access.js lightColour): for colour previews
+   *
+   * @public
+   * @param {?Array<String>} [cells=null] Cell names, null for all
+   * @returns {Array<Number>} RGB 0-255
+   */
+  getLightColour(cells = null) {
+    const { channels, wheels } = this.fixture;
+    return lightColour(channels, wheels || {}, cells, (index) => this.readEntry(index));
   }
 
   /**
@@ -214,7 +293,8 @@ class FixtureValue {
    * @param {?Array<String>} [cells=null] Cell names, null for all
    */
   setColor(rgbValue, cells = null) {
-    writeColor(this.fixture.channels, rgbValue, cells, this._write);
+    // Through the object it's called on: an editor's write reaches Vue (the chip redraws at once)
+    writeColor(this.fixture.channels, rgbValue, cells, (index, v) => this.writeEntry(index, v));
   }
 
   /**
@@ -225,7 +305,7 @@ class FixtureValue {
    * @returns {Object} `pan`, `panFine`, `tilt`, `tiltFine` (0-255)
    */
   getPanTilt(cells = null) {
-    return readPanTilt(this.fixture.channels, cells, this._read);
+    return readPanTilt(this.fixture.channels, cells, (index) => this.readEntry(index));
   }
 
   /**
@@ -236,7 +316,37 @@ class FixtureValue {
    * @param {?Array<String>} [cells=null] Cell names, null for all
    */
   setPanTilt(value, cells = null) {
-    writePanTilt(this.fixture.channels, value, cells, this._write);
+    writePanTilt(this.fixture.channels, value, cells, (index, v) => this.writeEntry(index, v));
+  }
+
+  /**
+   * This scene's value of a fixture channel, by the channel's index in the fixture (0 when unset)
+   *
+   * @public
+   * @param {Number} index Channel index
+   * @returns {Number}
+   */
+  readEntry(index) {
+    const entry = this.entryOf(index);
+    return entry ? entry.value : 0;
+  }
+
+  /**
+   * Sets this scene's value of a fixture channel, by the channel's index in the fixture, and
+   * activates it
+   *
+   * @public
+   * @param {Number} index Channel index
+   * @param {Number} value DMX value
+   */
+  writeEntry(index, value) {
+    const entry = this.entryOf(index);
+    if (!entry) return;
+    // Kept before the entry changes (setQuickAccessor records too, after it has)
+    if (History.on) History.record(this, 'channelValues');
+    entry.value = value;
+    entry.active = true;
+    this.setQuickAccessor(entry);
   }
 
   /**
@@ -267,8 +377,11 @@ class FixtureValue {
    *
    * @public
    * @param {Object} channel channel object
+   * @param {Boolean} [write=true] Whether the value is written onto the fixture too
    */
-  setQuickAccessor(channel) {
+  setQuickAccessor(channel, write = true) {
+    // Every scene value edit ends here: the fixture's values as they were are kept once per step
+    if (History.on) History.record(this, 'channelValues');
     const channels = this._quickChannelsAccessors[channel.type];
 
     if (!channels) {
@@ -284,7 +397,7 @@ class FixtureValue {
     accessor.value = channel.value;
     accessor.active = channel.active;
 
-    this.fixture.setChannel(accessor.id - 1, accessor.value);
+    if (write) this.fixture.setChannel(accessor.id - 1, accessor.value);
   }
 
   /**
@@ -325,6 +438,15 @@ class FixtureValue {
  */
 class Scene extends Cue {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Scene';
+  }
+
+  /**
    * Creates an instance of Scene.
    *
    * @param {Object} sceneData Scene configuration object
@@ -338,23 +460,71 @@ class Scene extends Cue {
   constructor(sceneData) {
     super(sceneData);
 
-    this.direction = SCENE_DIRECTIONS.IN;
     this.fixtures = sceneData.fixtures;
     this.fixtureValues = sceneData.fixtureValues;
+    // A scene saved before fades had their own time faded in over its Duration; a new scene fades
+    // in over a bar
+    this.fadeIn = Cue.buildFade(sceneData.fadeIn, 0, sceneData.duration ?? 1);
+  }
 
-    this.fadeIn = new Fade({
-      direction: 0,
-      // duration: sceneData.duration
-      ...sceneData.fadeIn,
+  /**
+   * A scene stays on until it is turned off, taken over or deleted, whatever its Loop Style
+   *
+   * @readonly
+   * @type {Boolean}
+   */
+  // eslint-disable-next-line class-methods-use-this
+  get endsAfterDuration() {
+    return false;
+  }
+
+  /**
+   * The scene's show data with only some families' channels active (an older Look split into one
+   * cue per family on load): the other entries stay, inactive
+   *
+   * @public
+   * @param {Function} keeps `(family) => Boolean` for a family index, -1 for no family
+   * @returns {Object} show data
+   */
+  familyData(keeps) {
+    const data = this.showData;
+    data.fixtureValues = data.fixtureValues.map((fixtureValue, i) => {
+      const { fixture } = this.fixtureValues[i];
+      // A placeholder's channels are unknown: its values stay with the cue keeping the channels
+      // of no family
+      if (fixture.isPlaceholder) {
+        return keeps(-1) ? fixtureValue : { ...fixtureValue, channelValues: [] };
+      }
+      const channels = fixture.channels || [];
+      return {
+        ...fixtureValue,
+        channelValues: fixtureValue.channelValues.map((entry) => ({
+          ...entry,
+          active: !!entry.active && keeps(familyAt(channels, entry.id - 1)),
+        })),
+      };
     });
+    return data;
+  }
 
-    this.fadeOut = new Fade({
-      direction: 1,
-      // duration: sceneData.duration
-      ...sceneData.fadeOut,
-    });
-
-    this.duration = sceneData.duration;
+  /**
+   * The families of the channels the scene sets (its active channels)
+   *
+   * @readonly
+   * @type {Array<Boolean>}
+   */
+  get usedFamilies() {
+    const used = noFamilies();
+    const fixtureValues = this._fixtureValues || [];
+    for (let i = 0; i < fixtureValues.length; i++) {
+      const { fixture, channels } = fixtureValues[i];
+      for (let j = 0; j < channels.length; j++) {
+        const entry = channels[j];
+        const channel = entry.active && fixture.channels ? fixture.channels[entry.id - 1] : null;
+        if (channel && channel.family > -1) used[channel.family] = true;
+      }
+    }
+    return used;
   }
 
   /**
@@ -398,6 +568,8 @@ class Scene extends Cue {
 
         if (fixtureValue) {
           fixtureValue.channelValues = fixtureValueData.channelValues;
+          // Older shows have no links
+          if (fixtureValueData.palettes) fixtureValue.palettes = { ...fixtureValueData.palettes };
         }
       }
     }
@@ -410,42 +582,6 @@ class Scene extends Cue {
    */
   get fixtureValues() {
     return this._fixtureValues || [];
-  }
-
-  /**
-   * Scene running direction (in/out)
-   *
-   * @type {Number}
-   */
-  set direction(direction) {
-    this._direction = direction;
-  }
-
-  get direction() {
-    return this._direction;
-  }
-
-  /**
-   * Cue duration in bars
-   *
-   * @type {Number}
-   */
-  set duration(duration) {
-    super.duration = duration;
-
-    if (this.fadeIn) {
-      this.fadeIn.duration = this.duration;
-      this.fadeOut.duration = this.duration;
-    }
-  }
-
-  /**
-   * Cue duration in bars
-   *
-   * @type {Number}
-   */
-  get duration() {
-    return super.duration;
   }
 
   /**
@@ -480,9 +616,9 @@ class Scene extends Cue {
           id: fv.fixture.id,
         },
         channelValues: fv.channelValues,
+        // Only when linked: a scene without links saves as it always did
+        ...(Object.keys(fv.palettes).length ? { palettes: { ...fv.palettes } } : {}),
       })),
-      fadeIn: this.fadeIn.showData,
-      fadeOut: this.fadeOut.showData,
     });
   }
 
@@ -493,7 +629,24 @@ class Scene extends Cue {
    * @param {Object} fixture
    */
   addFixture(fixture) {
-    this._fixtureValues.push(new FixtureValue(fixture, []));
+    const fixtureValue = new FixtureValue(fixture, []);
+    const index = this._fixtureValues.length;
+    History.change(
+      () => reactive(this).deleteFixture(fixture),
+      () => reactive(this).insertFixtureValue(fixtureValue, index),
+      () => this._fixtureValues.push(fixtureValue),
+    );
+  }
+
+  /**
+   * Puts a fixture's values back at an index (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {Object} fixtureValue FixtureValue
+   * @param {Number} index
+   */
+  insertFixtureValue(fixtureValue, index) {
+    this._fixtureValues.splice(Math.min(index, this._fixtureValues.length), 0, fixtureValue);
   }
 
   /**
@@ -545,85 +698,32 @@ class Scene extends Cue {
 
     for (let i = 0; i < fixtureValues.length; i++) {
       if (fixtureValues[i].fixture.id === fixture.id) {
-        fixtureValues.splice(i, 1);
+        // Its values are kept: Undo puts them back
+        const fixtureValue = fixtureValues[i];
+        History.change(
+          () => reactive(this).insertFixtureValue(fixtureValue, i),
+          () => reactive(this).deleteFixture(fixture),
+          () => fixtureValues.splice(i, 1),
+        );
         return;
       }
     }
   }
 
   /**
-   * Adds current DMX channel values to every channelValue
-   *
-   * This is used when running scenes in relative mode so
-   * transition from current value to preset value is smooth.
-   *
-   * @public
-   */
-  prepareStartValues() {
-    const fixtureValues = this._fixtureValues;
-
-    for (let i = 0; i < fixtureValues.length; i++) {
-      const fixtureValue = fixtureValues[i];
-      const { channels } = fixtureValue;
-      const { fixture } = fixtureValue;
-
-      for (let j = 0; j < channels.length; j++) {
-        const channel = channels[j];
-
-        if (channel.active) {
-          const accessor = fixture.getQuickAccessor(channel);
-
-          if (accessor) {
-            channel.startValue = accessor.value.DMX;
-          }
-        }
-      }
-    }
-  }
-
-  /**
-   * Updates scene over time
+   * Writes the scene's values. While it plays, they are proposals: the merge blends them with what
+   * is underneath by the cue's fade (claims.js)
    *
    * @public
    * @override
-   *
-   * @param {Number} time update time
-   * @param {Number} duration update duration
+   * @param {Number} time time since cued (or within the chase item), in ms
    */
-  update(time, duration = null) {
+  update(time) {
     this.time = time;
-    this.DMXActivity = 0;
-
-    const { relative } = this;
-
-    if (
-      (!this.state && relative)
-      || (time === 0 && relative)
-    ) {
-      this.prepareStartValues();
-      this.state = 1;
-    }
-
-    // Preserve the existing fallback behavior.
-    duration = duration || this.durationMS;
-
-    const directionIn = this.direction === SCENE_DIRECTIONS.IN;
-    const fade = directionIn ? this.fadeIn : this.fadeOut;
-
-    // Fade is calculated exactly once per Scene update.
-    const fadeFactor = time < duration
-      ? fade.getValue(time, duration)
-      : 1;
-
     const fixtureValues = this._fixtureValues;
-
     let activity = 0;
 
-    // Hot path:
-    // - no Object.keys()
-    // - no nested Object.keys()
-    // - no forEach callbacks
-    // - no repeated fixtureValues getter
+    // Hot path: no Object.keys(), no callbacks, no repeated getters
     for (let i = 0; i < fixtureValues.length; i++) {
       const fixtureValue = fixtureValues[i];
       const { channels } = fixtureValue;
@@ -637,21 +737,13 @@ class Scene extends Cue {
           continue;
         }
 
-        const finalValue = directionIn
-          ? channelValue.value
-          : 0;
+        const { value, fine } = channelValue;
 
-        const raw = relative
-          ? channelValue.startValue
-            + (finalValue - channelValue.startValue) * fadeFactor
-          : finalValue * fadeFactor;
-        // An overshooting fade curve goes past its target: DMX stays within 0-255
-        // eslint-disable-next-line no-nested-ternary
-        const value = raw < 0 ? 0 : (raw > 255 ? 255 : raw);
-
-        // This condition patches fine channels not updating automatically.
+        // A 16-bit channel goes out as one value, its fine byte as the fraction (the merge writes
+        // both); the fine entry itself isn't sent
         if (!channelValue.isFine) {
-          fixture.setQuickAccessor(channelValue, value);
+          const sent = fine && fine.active ? value + fine.value / MAX_FINE : value;
+          fixture.setQuickAccessor(channelValue, sent);
         }
 
         activity += value;
@@ -659,10 +751,6 @@ class Scene extends Cue {
     }
 
     this.DMXActivity = activity;
-
-    if (time >= duration) {
-      this.state = this.direction;
-    }
   }
 
   /**

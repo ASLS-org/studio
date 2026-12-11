@@ -18,8 +18,10 @@ All showfile actions are in the toolbar's **File** menu:
 | **Load Showfile** | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Opens a showfile from your computer |
 | **Save Showfile Locally** | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Keeps the show in Studio, for next time |
 | **Export Showfile** | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Downloads the show as a file |
+| **Versions…** | | Lists the show's last saves, to open one again ([Versions](#versions)) |
 
-Shortcuts use the <kbd>Ctrl</kbd> key on every system, Mac included.
+On a Mac, press <kbd>⌘</kbd> where a shortcut says <kbd>Ctrl</kbd>
+([Shortcuts](/reference/shortcuts)).
 
 ## Where Your Show Lives
 
@@ -28,7 +30,8 @@ web version, the app's for the desktop version. That's where **Save Showfile Loc
 and what Studio opens when you come back.
 
 - Studio doesn't save on its own. A `*` before the show's name in the toolbar means changes
-  since the last save: press <kbd>Ctrl</kbd>+<kbd>S</kbd>.
+  since the last save: press <kbd>Ctrl</kbd>+<kbd>S</kbd>. Unsaved changes are still kept aside,
+  in case Studio closes first ([Recovering Unsaved Changes](#recovering-unsaved-changes)).
 - Opening or starting another show replaces the one kept in Studio at once, saved or not.
   **Export** first if you want to keep it.
 - Browser storage belongs to the browser and the site: another browser, a private window, or
@@ -38,7 +41,38 @@ and what Studio opens when you come back.
 downloads folder, to back up, copy to another computer or send to someone.
 
 > **Tip:** Export before every big change and at the end of each session. Name the file by date
-> (`concert-2026-11-14.json`) to keep a history: there's no undo yet.
+> (`concert-2026-11-14.json`) to keep a history: [undo](/getting-started/interface#undo-and-redo) lasts until Studio
+> reloads, and [versions](#versions) stay on this computer only.
+
+## Recovering Unsaved Changes
+
+Studio keeps a copy of your unsaved changes a couple of seconds after each one, and when its
+window closes. If Studio closes before you save (a crash, a closed tab, a reload), the next start
+opens **Recover Show**: the show's name, when the changes were made and when it was last saved.
+
+- **Recover** opens the changes. The `*` stays: press <kbd>Ctrl</kbd>+<kbd>S</kbd> to keep them.
+  Until then the last save is unchanged, and Studio offers the changes again at the next start.
+- **Discard** opens the last save. The changes aren't lost: they're kept as a
+  [version](#versions). Closing the popup does the same.
+
+## Versions
+
+Each <kbd>Ctrl</kbd>+<kbd>S</kbd> also keeps a copy of the show, a **version**.
+**File → Versions…** lists the open show's versions, newest first, with when, what kind and how
+big:
+
+| Kind | Kept when |
+| --- | --- |
+| **saved** | You saved the show |
+| **discarded changes** | You discarded unsaved changes at startup |
+| **before restore** | You restored another version: the show as it was just before |
+
+Pick one and press **Restore**: Studio opens it as the saved show and reloads the window. The show
+it replaces is kept first, as **before restore**, so a restore can be taken back the same way.
+
+Studio keeps the last ten versions of each show, by name, in the same storage as the show: another
+browser, a private window or clearing the site's data doesn't have them. **Export** what you want
+to keep for good.
 
 ## Starting a Show
 
@@ -47,7 +81,7 @@ downloads folder, to back up, copy to another computer or send to someone.
 | Template | What you get |
 | --- | --- |
 | **Blank** | Four empty universes and four empty groups |
-| **ASLS Demo** | The demo show Studio opens with the first time: a rig already patched and programmed, to explore |
+| **ASLS Demo** | The demo show Studio opens with the first time: a light show on a ring of 16 beam heads, 8 more on the floor, washes on side booms, blinders over the stage and strobes, already patched and programmed. Its groups hold short looping chases, one look per row, so each [**Master** row](/programming/playback#master-rows) plays a look across the rig; the **Live** group holds the overrides (colours, blinders, strobes, crowd looks) to fire over them by hand |
 
 The new show replaces the one kept in Studio (see above).
 
@@ -64,8 +98,8 @@ files first: see [Opening a show with missing fixtures](/rig/fixtures#opening-a-
 1. On the first computer: **File → Export Showfile**.
 2. Copy the `.json` file, along with the `.gdtf` files of any imported fixtures.
 3. On the other computer: **File → Load Showfile**, then import the GDTF files when asked.
-4. Set up outputs again: connections and universe streams aren't part of the showfile yet
-   ([Outputs](/rig/outputs#what-s-verified)).
+4. Check the outputs: gateways and routes come with the show, but the other computer's
+   network may differ ([Outputs](/rig/outputs#_3-route-a-universe)).
 
 ## First Run
 

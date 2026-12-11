@@ -24,6 +24,48 @@ const FINE_CHANNEL_SPLIT_PATTERN = ' fine';
 const UNSET_CHANNEL_TYPE = 'Unset';
 
 /**
+ * Channel types that start at the centre of their range once patched
+ *
+ * @type {Array<String>}
+ */
+const CENTRED_TYPES = ['Pan', 'Tilt'];
+
+/**
+ * The centre of a range in coarse and fine DMX: 127 + 128/255, half of 255
+ *
+ * @type {{coarse: Number, fine: Number}}
+ */
+const CENTRE = Object.freeze({ coarse: 127, fine: 128 });
+
+/**
+ * Bytes of an OFL channel's default value, coarse first: its `defaultValue` (a DMX value in the
+ * channel's `dmxValueResolution`, by default its finest, or a percentage of its range) spread over
+ * the coarse byte and one byte per fine alias
+ *
+ * @param {?Object} channelData OFL channel data
+ * @returns {?Array<Number>} One value per byte, or null when the file gives none
+ */
+function defaultBytes(channelData) {
+  const value = channelData && channelData.defaultValue;
+  if (value == null) return null;
+  const count = 1 + ((channelData.fineChannelAliases || []).length);
+  const bits = count * 8;
+  const max = 2 ** bits - 1;
+  let full;
+  if (typeof value === 'string') {
+    const percent = Number.parseFloat(value);
+    if (!Number.isFinite(percent)) return null;
+    full = Math.round((Math.min(Math.max(percent, 0), 100) / 100) * max);
+  } else {
+    if (!Number.isFinite(value)) return null;
+    const resolution = Number.parseInt(channelData.dmxValueResolution, 10) || bits;
+    full = Math.round(value * 2 ** (bits - resolution));
+  }
+  full = Math.min(Math.max(full, 0), max);
+  return Array.from({ length: count }, (_, k) => Math.floor(full / 256 ** (count - 1 - k)) % 256);
+}
+
+/**
  * Builds one profile channel
  *
  * @param {String} name Channel name
@@ -219,7 +261,14 @@ function buildMode(availableChannels, mode, matrix, wheels = {}) {
     } else if (channelData && channelData.capabilities) {
       capabilityData = channelData.capabilities;
     }
-    return buildChannel(channelName, isFine, channelData, capabilityData, pixel, wheels);
+    const channel = buildChannel(channelName, isFine, channelData, capabilityData, pixel, wheels);
+    // Its byte of the file's start value: the coarse one, or a fine alias's by its place in the
+    // list (set below, then dropped)
+    const bytes = defaultBytes(channelData);
+    const aliases = (channelData && channelData.fineChannelAliases) || [];
+    const byte = isFine ? aliases.indexOf(entry) + 1 : 0;
+    channel.startByte = bytes && (byte > 0) === isFine ? bytes[byte] : null;
+    return channel;
   });
 
   channels.forEach((channel) => {
@@ -236,6 +285,19 @@ function buildMode(availableChannels, mode, matrix, wheels = {}) {
         return index > -1 ? [index] : [];
       });
     }
+  });
+
+  // Channels start at the file's default value, a 16-bit one on its coarse and fine bytes
+  channels.forEach((channel) => {
+    if (channel.startByte != null) channel.defaultValue = channel.startByte;
+    delete channel.startByte;
+  });
+
+  // Pan and Tilt start at the centre of their range (0°, 0°, as Home), not in a corner
+  channels.forEach((channel) => {
+    if (channel.isFine || !CENTRED_TYPES.includes(channel.type)) return;
+    channel.defaultValue = CENTRE.coarse;
+    channel.fine.forEach((index) => { channels[index].defaultValue = CENTRE.fine; });
   });
 
   const typeCounts = {};

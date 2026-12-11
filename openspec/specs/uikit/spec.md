@@ -209,7 +209,9 @@ select focused:
 - Escape SHALL close the list without changing the value.
 - Typing a letter SHALL mark the next option that starts with it.
 
-Choosing with the pointer SHALL work as before.
+Choosing with the pointer SHALL work as before. A value changed by the app (another item opened
+whose value differs) SHALL only change what the select shows: only the operator's choice SHALL
+change the item.
 
 #### Scenario: Change a chase's quantize with the keyboard
 - **GIVEN** a chase's **Quantize** select showing 1/4, focused
@@ -221,6 +223,12 @@ Choosing with the pointer SHALL work as before.
 - **GIVEN** an open select with another option marked by the arrows
 - **WHEN** the operator presses Escape
 - **THEN** the list closes and the value is unchanged
+
+#### Scenario: Opening another group
+- **GIVEN** the group view of Ring, its Color select showing Violet
+- **WHEN** the operator clicks Floor in the group pool
+- **THEN** the Color select shows Floor's colour, and neither group's colour nor its chases'
+  colours change
 
 ### Requirement: Panels resize from their whole border
 The border between the top panels and the modifier strip, the patch bay's right border and the right
@@ -308,3 +316,56 @@ never overlap a canvas or another field, in any state the widget can show.
 - **WHEN** the operator looks at the effect tool
 - **THEN** *Phase start*, *Phase stop* and *Width* end at least 8 px before the wave canvas,
   and no field's text is cut
+
+### Requirement: Choice input
+
+The uikit SHALL have a choice input: a labelled row of buttons, each with an icon and a short name,
+exactly one selected, drawn like a toggled button. Clicking a button, or Left and Right while the
+row has focus, SHALL select it. A disabled option SHALL show dimmed and SHALL NOT be selected.
+
+#### Scenario: Picking a type
+
+- **WHEN** the Add Cue popup is open and the operator clicks Effect in its Type row
+- **THEN** Effect shows selected and Scene doesn't
+
+#### Scenario: Keys
+
+- **WHEN** the Type row has focus with Scene selected and Right is pressed
+- **THEN** Effect is selected
+
+### Requirement: List rows with custom content
+
+A list SHALL accept custom content for its rows, keeping everything else of a list row: its height,
+the border between rows, hover, selection, focus, keys and, in a reorderable list, the drag grip.
+
+#### Scenario: Cue pool rows
+
+- **WHEN** a cue pool column's row is hovered, then clicked
+- **THEN** it shows the list's hover, then its selection, with the cue's picture and value line as
+  its content
+
+### Requirement: Shortcuts follow the platform
+
+On a Mac, every shortcut written with Ctrl SHALL use ⌘ (Command) instead, and Ctrl+… SHALL do
+nothing there; on other systems Ctrl SHALL be used as written. Menus SHALL show each shortcut the
+platform's way: on a Mac with its symbols, in the Mac order and with no separators (⌃ ⌥ ⇧ ⌘, then
+the key: ⇧⌘S), elsewhere as words joined by + (Ctrl+Shift+S). A shortcut without Ctrl (Shift+N,
+Space) SHALL be the same key everywhere, shown the platform's way. Ctrl+click and ⌘+click in lists
+are unchanged.
+
+#### Scenario: Saving on a Mac
+
+- **GIVEN** Studio running on a Mac, no popup open and no text field focused
+- **WHEN** the operator presses ⌘S
+- **THEN** the show is saved, and the browser's own save dialog does not open
+
+#### Scenario: Ctrl on a Mac
+
+- **GIVEN** Studio running on a Mac
+- **WHEN** the operator presses Ctrl+S
+- **THEN** nothing is saved
+
+#### Scenario: Menu labels
+
+- **WHEN** the operator opens the File menu
+- **THEN** Export Showfile shows ⇧⌘S on a Mac and Ctrl+Shift+S elsewhere

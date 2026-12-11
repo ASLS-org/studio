@@ -38,25 +38,32 @@ change touches: the pages are what the proposal's **Manual** line names, and the
 | Source | Pages | Presets |
 | --- | --- | --- |
 | `F/toolbar/toolbar.fragment.vue` (menus, show name, clock) | `getting-started/interface#toolbar`, `reference/shortcuts` | `toolbar-menus`, `toolbar-file` |
-| `F/toolbar/_popups/popup.newshow.vue`, `popup.saveas.vue`, `M/DMX/show.model.js` (save, load, export, templates) | `rig/showfiles` | `toolbar-file` |
-| `F/toolbar/_popups/popup.connections.vue`, `F/modifiers/universe/_widgets/universe.modifier.widget.connection.vue`, `src/plugins/wsc.connection.js`, `M/DMX/output.pool.model.js`, the bundled gateway (`src/electron/`) | `rig/outputs`, `reference/troubleshooting`, `reference/limitations` | `outputs-popup`, `universe-stream` |
+| `M/DMX/history.js` (Edit → Undo / Redo, step names) | `getting-started/interface#undo-and-redo`, `reference/shortcuts`, `reference/limitations` | `toolbar-menus` |
+| `src/views/utils/platform.js`, `src/views/components/uikit/menus/` (⌘ on a Mac, shortcut labels) | `reference/shortcuts`, `reference/troubleshooting` | `toolbar-menus`, `toolbar-file` |
+| `F/toolbar/_popups/popup.newshow.vue`, `popup.saveas.vue`, `popup.versions.vue`, `src/views/activities/app/_popups/popup.recover.vue`, `M/DMX/show.model.js`, `show.store.js` (save, load, export, templates, recovery, versions) | `rig/showfiles` | `toolbar-file` |
+| `F/toolbar/_popups/outputs/` (Outputs workspace), `F/toolbar/toolbar.fragment.vue` (OUTPUT indicator), `F/modifiers/universe/_widgets/universe.modifier.widget.output.vue`, `src/plugins/wsc.connection.js`, `M/DMX/output.pool.model.js`, `M/DMX/route.model.js`, `V/utils/outputs.js`, the bundled gateway (`src/electron/`) | `rig/outputs`, `reference/troubleshooting`, `reference/limitations`, `reference/glossary` | `outputs-popup`, `universe-output` |
+| `F/toolbar/_popups/popup.record.vue`, `M/DMX/record.js` (Record: the programmer into scenes, Ctrl+Shift+R) | `programming/scenes#recording-from-the-stage`, `programming/playback#the-programmer`, `reference/shortcuts`, `reference/glossary` | none |
 | `F/toolbar/_popups/popup.visualizer.vue` | `interface/visualizer#settings` | `visualizer-settings` |
 | `F/toolbar/_popups/popup.license.vue`, `popup.credits.vue` | `introduction/license` | none |
 | `F/patch-bay/` (fragment, `_popups/popup.media.vue`) | `getting-started/interface#patch-bay`, `programming/patching` | `patch-bay`, `patch-bay-new`, `patch-bay-select`, `patch-bay-filter`, `visualizer-modes` |
-| `F/modifiers/universe/universe.modifier.fragment.vue`, `_popups/universe.modifier.popup.patch.vue` | `programming/patching`, `rig/fixtures` | `patch-add`, `universe-stream` |
+| `F/modifiers/universe/universe.modifier.fragment.vue`, `_popups/universe.modifier.popup.patch.vue` | `programming/patching`, `rig/fixtures` | `patch-add`, `universe-output` |
 | `F/modifiers/universe/_widgets/universe.modifier.widget.settings.vue` | `programming/patching` | `universe-settings` |
 | `F/modifiers/universe/_widgets/universe.modifier.widget.fixture.settings.vue`, `_popups/universe.modifier.popup.repatch.vue`, `_widgets/universe.modifier.map.vue`, `V/utils/dmx.js` (addresses shown 1–512, also `getting-started/interface`, `concepts`, `rig/outputs`, `reference/glossary`, `reference/troubleshooting`) | `programming/patching` | `fixture-settings`, `patch-add` |
 | `F/modifiers/universe/_widgets/universe.modifier.widget.fixture.position.tool.vue` | `programming/patching`, `interface/visualizer#placing-fixtures` | `fixture-position` |
 | `F/modifiers/_widgets/modifier.widget.fixture.pool.vue` | `programming/patching`, `programming/groups` | `fixture-pool-delete`, `group-fixture-pool-delete` |
-| `F/modifiers/_widgets/modifier.widget.fixture.channels.vue`, `colorpicker`, `pantilt`, `cells`, `curve` (via the theme's `previews/FixtureControl.vue`) | `programming/patching`, `programming/scenes` | `fixture-channels`, `fixture-color`, `fixture-pantilt` |
-| `F/group-pool/` (fragment, `_popups/popup.group.vue`), `M/DMX/master.model.js` | `getting-started/interface#group-pool`, `programming/groups`, `programming/playback` | `group-pool`, `group-pool-new`, `chase-play`, `master-row` |
+| `F/modifiers/_widgets/modifier.popup.spread.*.vue`, `modifier.spread.map.vue`, `modifier.spread.gradient.vue`, `V/utils/spread.js`, `spread.target.js` (SPREAD in Pan/Tilt and the colour picker, Spread… in a channel's menu) | `programming/playback#spreading-values`, `programming/patching#pan-tilt`, `reference/glossary` | `fixture-channels`, `fixture-color`, `fixture-pantilt` |
+| `F/modifiers/_widgets/modifier.widget.fixture.channels.vue`, `colorpicker`, `pantilt` (degrees and Fine: `M/DMX/aim.js`), `cells`, `curve` (via the theme's `previews/FixtureControl.vue`) | `programming/patching`, `programming/scenes` | `fixture-channels`, `fixture-color`, `fixture-pantilt` |
+| `F/group-pool/` (fragment, `_popups/popup.group.vue`), `M/DMX/master.model.js`, `src/views/components/uikit/cues/uikit.cue.container.vue` (group knobs, Isolate, Blackout, grand master, DBO, activity dots) | `getting-started/interface#group-pool`, `programming/groups`, `programming/playback` (Group Controls), `concepts/timing`, `reference/glossary` | `group-pool`, `group-pool-new`, `chase-play`, `master-row` |
 | `F/modifiers/group/group.modifier.fragment.vue`, `_widgets/group.modifier.widget.settings.vue`, `_popups/group.modifier.popup.patch.vue`, `M/DMX/group.model.js` | `programming/groups`, `getting-started/interface#modifier-strip` | `group-modifier`, `group-settings` |
 | `F/modifiers/group/_widgets/group.modifier.widget.cuepool.vue`, `_popups/group.modifier.popup.cuepool.vue` | `programming/scenes`, `programming/effects`, `programming/playback` | `group-cuepool`, `cuepool-add`, `scene-stage`, `effect-stage` |
 | `F/modifiers/group/_widgets/group.modifier.widget.cue.settings.vue`, `M/DMX/cue.model.js` | `programming/scenes` | `cue-settings` |
-| `F/modifiers/group/group.scene.modifier.fragment.vue`, `group.scene.modifier.widget.*`, `F/modifiers/_widgets/modifier.widget.curve.vue`, `M/DMX/scene.model.js`, `fade.model.js` | `programming/scenes` | `scene-modifier`, `scene-curve` |
-| `F/modifiers/group/group.effect.modifier.fragment.vue`, `group.effect.modifier.widget.*`, `group.effect.modifier.popup.channels.vue`, `M/DMX/effect*.model.js` | `programming/effects` | `effect-wave`, `effect-channel-add`, `effect-pantilt-scope`, `effect-colour-scope` |
-| `F/modifiers/chase/`, `M/DMX/chase*.model.js`, `cue.item*.model.js` | `programming/chases` | `chase-modifier`, `timeline-add` |
+| `F/modifiers/_widgets/modifier.presets.vue`, `modifier.popup.preset.vue`, `V/utils/presets.js`, `M/DMX/palette.model.js`, `palette.pool.model.js`, `palettes.js` (presets in the colour picker and Pan/Tilt, links, Record's link, aimed Home / Down / Audience in the demo and blank showfiles) | `programming/palettes` (Presets), `programming/patching#color-picker`, `programming/scenes`, `reference/glossary` | `fixture-color`, `fixture-pantilt` |
+| `F/modifiers/group/group.scene.modifier.fragment.vue`, `group.scene.modifier.widget.*`, `F/modifiers/_widgets/modifier.widget.curve.vue`, `M/DMX/scene.model.js`, `fade.model.js` | `programming/scenes`, `programming/effects` (effect fades) | `scene-modifier`, `scene-curve`, `effect-fade` |
+| `F/modifiers/group/group.effect.modifier.fragment.vue`, `group.effect.modifier.widget.*`, `group.effect.modifier.popup.channels.vue`, `M/DMX/effect*.model.js` | `programming/effects` | `effect-wave`, `effect-channel-add`, `effect-pantilt-scope`, `effect-colour-scope`, `effect-fade` |
+| `F/modifiers/chase/`, `M/DMX/chase*.model.js`, `cue.item*.model.js`, `V/utils/chase.outcome.js` (lanes by family, who holds what) | `programming/chases` (The Timeline, Who Holds What) | `chase-modifier`, `timeline-add` |
 | `M/DMX/live.model.js`, `src/worker.js` (BPM, bars, quantize, play/pause) | `concepts/timing`, `programming/playback` | `chase-play`, `master-row` |
+| `M/DMX/claims.js`, `M/DMX/families.js`, `M/DMX/channel.model.js`, `V/utils/cue.families.js`, `V/utils/cue.previews.js`, `V/utils/cue.now.js`, `src/views/components/uikit/cues/uikit.cue.picture.vue` (families, one cue per family in a group, Replace and Layer, rest, kept and reset, priority, flashes, on stage and blind, the cue pool columns, NOW, chip pictures and value lines) | `concepts/timing` (What Plays Together), `concepts/index` (Cue), `programming/playback`, `programming/scenes` (Creating a Cue, Cue Settings), `programming/effects` (Fading in and out), `programming/chases` (When an item ends), `getting-started/first-show`, `reference/glossary`, `reference/limitations` | `group-cuepool`, `cuepool-add`, `cue-settings` |
+| `M/DMX/programmer.js`, `V/utils/channel.source.js`, the universe fragment's write handlers, `Fixture.park` (the programmer, Clear, Park, each channel's source colour) | `programming/playback` (The Programmer), `programming/patching` (Trying a Fixture), `concepts/timing`, `reference/shortcuts`, `reference/glossary` | `fixture-channels` |
 | `M/DMX/*.pool.model.js`, `universe.model.js`, `fixture.model.js` (what a show holds) | `concepts/index`, `introduction/overview` | none |
 | `F/visualizer/`, `src/views/activities/visualizer/`, `src/plugins/visualizer/` | `interface/visualizer`, `reference/limitations#visualizer` | `visualizer-modes`, every `stage: true` preset (the floating card) |
 | `M/fixtures/`, `public/fixtures/`, `public/gdtf/` | `rig/fixtures`, `programming/patching` | `patch-add` |
@@ -124,9 +131,8 @@ gives steps and links; Reference pages look things up.
 - Mark a protocol as working only after streaming it end to end (gateway + a receiver, e.g. a
   UDP listener for Art-Net on 6454).
 - Update **What's verified** on `rig/outputs` when the gateway (`WSC_VERSION`) changes.
-- Output demos never press **connect** or **Start streaming**.
-- The preview host drops demo outputs before reloading the show (`OutputPool.clearAll` throws
-  once an output exists).
+- Output demos never press **Connect** (the demo show's gateway and route stay disconnected).
+- The preview host clears gateways and routes (`OutputPool.clearAll`) before reloading the show.
 
 ### Theme: the manual is built from Studio's interface
 
@@ -237,15 +243,18 @@ Flows to watch rather than try are **demos**: a cursor plays them on the real co
   under 768 px. Collapsed and sizes are per-viewer conveniences in `localStorage`. It mounts
   `VisualizerPreview` through `host.mountVisualizer` after `host.loadShow(pathname)`.
 - **Illustrations** (global, in `theme/components/`): `<ShowMap />` draws the demo show from its
-  showfile (structure, what owns what); `<SceneFade />` animates a scene's fade (Absolute vs
-  Relative start, Warm wash → Sunset); `<EffectWave />` animates the four heads on a waveform with
+  showfile (structure, what owns what); `<SceneFade />` animates a scene's fade (on a dark
+  stage vs over Warm wash, → Sunset); `<EffectWave />` animates the four heads on a waveform with
   Waveform / Phase stop / Direction switches; `<CellsBar />` a 12-cell pixel bar (scene per cell,
   effect over cells vs over fixtures), since the demo rig has no cells. Diagrams, not pictures of
   the app: tokens and fonts only, animate only on screen, still for reduced motion.
 - **Demo show rules**: the demo show is the home page's rig (see below), so the manual and the
   hero tell one story. Cue and group colours come from Studio's palette (the accent tokens), never
   a custom colour; heads hang pointing down (rotation 180° on X); an effect's pan/tilt range suits
-  hung heads (Ballyhoo pan 92–164, tilt 104–152); scenes start **Relative** (cross-fades).
+  hung heads (Ballyhoo pan 92–164, tilt 104–152); scenes are **Layer** (they play over what they
+  cover), effects **Replace**; no cue saves a family, so each is split per family on load (one
+  cue per family, same name: ids in `presets.js`'s header; `playAll(show, name)` plays a whole
+  look).
 - **Popups** open in an overlay over the preview: `uk-popup` injects `popupHost` (provided by the
   host; Studio itself uses the body). The overlay scales a popup down to fit the frame.
 - **Reset** is enabled by a real reader input in a preview of the page, and disabled again after
@@ -429,6 +438,8 @@ outlined pills, no coloured shadows: plain type and Studio's solid round buttons
 - Use `> **Note:**` for behaviour that surprises users (BPM sync, quantization).
 - Link related pages with absolute paths: `[cues](/programming/scenes)`. Never link to a stub.
 - Second person, present tense, short sentences, the UI's exact labels in **bold**.
+- Never write placeholders in angle brackets (`Park at <value>`) outside code: VitePress compiles
+  them as HTML tags and the whole page renders empty. Write `Park at …` or a real example.
 - Link the <ResourceLink to="demo">live demo</ResourceLink> where readers are invited to try
   something in Studio (it hides itself while `MANUAL_URL_DEMO` is unset).
 

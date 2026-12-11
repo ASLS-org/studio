@@ -7,11 +7,17 @@ import * as THREE from 'three';
  */
 export const ACCUM = 0.25;
 
-// Solid-angle normalisation of beam intensity (see beamPower)
+// Solid-angle normalisation of beam intensity (see beamPower): 1 / tan² of the half angle,
+// relative to a 25° beam, limited only far outside real fixtures
 const TAN_REFERENCE = Math.tan((12.5 * Math.PI) / 180);
-const SPREAD_EXPONENT = 1.5;
-const MIN_SPREAD = 0.25;
-const MAX_SPREAD = 4;
+const SPREAD_EXPONENT = 2;
+const MIN_SPREAD = 0.005;
+const MAX_SPREAD = 200;
+// Soft knee on each beam's light on a surface, above what a normal beam gives: a very bright spot
+// (a narrow beam close by) rises toward SURFACE_START + SURFACE_KNEE instead of clipping, so its
+// gobo and rim stay readable; a 25°, 5,000 lm beam 6 m away (2.75) is untouched
+const SURFACE_START = 4;
+const SURFACE_KNEE = 4;
 
 // Highlight rolloff shared by the air beams and the lens glows: the brightest channel is
 // compressed (hue kept) and what goes past the knee bleeds toward white, so a saturating beam pales
@@ -53,13 +59,13 @@ float goboAt(vec2 uv, vec4 g) {
 }
 
 // Intensity per solid angle: a fixture spreads its light over its cone, so a wider beam is
-// dimmer and a narrower one brighter (relative to a 25 degree beam). The exponent is 1.5 instead
-// of the physical 2, since eyes adapt and wide fixtures usually have more output.
+// dimmer and a narrower one brighter (relative to a 25 degree beam), as 1 / tan² of its half
+// angle: a Sharpy's 4° shaft is far brighter per area than a 60° flood of the same output
 float beamPower(int id) {
   float tanHalf = max(beamTexel(id, 9).w, 1e-3);
   float spread = pow(${TAN_REFERENCE.toFixed(4)} / tanHalf, ${SPREAD_EXPONENT.toFixed(2)});
   return beamTexel(id, 8).a * beamTexel(id, 12).y
-    * clamp(spread, ${MIN_SPREAD.toFixed(2)}, ${MAX_SPREAD.toFixed(2)});
+    * clamp(spread, ${MIN_SPREAD.toFixed(4)}, ${MAX_SPREAD.toFixed(4)});
 }
 
 // Light a beam casts on world point P, before the surface's angle term; L: direction to the lens
@@ -79,7 +85,12 @@ vec3 beamLight(int id, vec3 P, out vec3 L) {
     g = goboAt(uv, beamTexel(id, 9)) * (1.0 - 0.2 * dot(uv, uv));
   }
   float d = loc.z * o.w;
-  return beamTexel(id, 8).rgb * (beamPower(id) * g * uGain / (4.0 + d * d));
+  // The knee acts on the beam's level, then the gobo and the field falloff shape it, so a bright
+  // spot keeps its pattern's contrast
+  float e = beamPower(id) * uGain / (4.0 + d * d);
+  float over = max(e - ${SURFACE_START.toFixed(1)}, 0.0);
+  e = min(e, ${SURFACE_START.toFixed(1)}) + over / (1.0 + over / ${SURFACE_KNEE.toFixed(1)});
+  return beamTexel(id, 8).rgb * (e * g);
 }
 `;
 

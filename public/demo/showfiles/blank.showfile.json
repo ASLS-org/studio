@@ -80,5 +80,47 @@
     "globalFoggingTurbulences": 50,
     "globalBrightness": 60
   },
-  "selectedOutputs": []
+  "selectedOutputs": [],
+  "palettes": [
+    {
+      "id": 0,
+      "name": "Home",
+      "family": "position",
+      "values": {},
+      "look": {
+        "pan": 127,
+        "panFine": 128,
+        "tilt": 127,
+        "tiltFine": 128,
+        "panRange": null,
+        "tiltRange": null
+      }
+    },
+    {
+      "id": 1,
+      "name": "Down",
+      "family": "position",
+      "values": {},
+      "look": {
+        "aim": {
+          "x": 0,
+          "y": 0,
+          "z": -1
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "Audience",
+      "family": "position",
+      "values": {},
+      "look": {
+        "aim": {
+          "x": 0,
+          "y": -0.966,
+          "z": -0.259
+        }
+      }
+    }
+  ]
 }

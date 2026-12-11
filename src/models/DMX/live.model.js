@@ -1,4 +1,5 @@
 import Worker from '@/worker?worker';
+import Claims from './claims';
 
 /**
  * Live states enumeration
@@ -217,6 +218,8 @@ class Live {
    * @public
    */
   update() {
+    // Set while the tick runs: the undo history warns (dev) when a saved field is written then
+    this.ticking = true;
     const time = parseInt(performance.now(), 10);
     this.realTime = time;
     if (this.state === LIVE_STATES.PLAYING) {
@@ -228,11 +231,14 @@ class Live {
     } else {
       this.pauseTimeOffset = time - this.pauseStartTime;
     }
+    // Merge: the slots cues hold are written once the tick's cues ran
+    Claims.settle();
     // Frame phase: runs on every tick, after the animations and whatever the play state
     for (let i = 0; i < this.frameCallbacks.length; i++) {
       this.frameCallbacks[i].fn(this.time);
     }
     this.processing = false;
+    this.ticking = false;
     if (this.animationMethod === ANIMATION_METHODS.RAF) {
       this.rafID = requestAnimationFrame(this.update.bind(this));
     }

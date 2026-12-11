@@ -96,6 +96,83 @@ export function readColor(channels, cells, read) {
 }
 
 /**
+ * Channels whose value picks a colour: colour wheels and colour macros
+ *
+ * @constant {RegExp} COLOUR_PICK_ATTRIBUTE
+ */
+const COLOUR_PICK_ATTRIBUTE = /^Color\d|^ColorMacro/;
+
+/**
+ * A channel's capability at a DMX value: a fixture channel's lookup, else a profile channel's
+ *
+ * @param {Object} channel fixture or profile channel
+ * @param {Number} dmx DMX value 0-255
+ * @returns {?Object} capability
+ */
+function capabilityAt(channel, dmx) {
+  if (channel.getCapability) return channel.getCapability(dmx);
+  const index = channel.lookup ? channel.lookup[dmx] : -1;
+  return index >= 0 ? channel.capabilities[index] : null;
+}
+
+/**
+ * RGB 0-255 of a CSS hex colour (`#rrggbb`), null when it isn't one
+ *
+ * @param {?String} hex
+ * @returns {?Array<Number>}
+ */
+function hexRgb(hex) {
+  const match = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!match) return null;
+  return [0, 2, 4].map((at) => parseInt(match[1].slice(at, at + 2), 16));
+}
+
+/**
+ * The colour of the light of the first selected cell (RGB 0-255), as the visualizer draws it
+ * (plugins/visualizer/geometry_fixture.js): a colour macro's colour over everything; on a fixture
+ * mixing additively its mix, else a wheel slot's colour while the mix is off; otherwise white (or
+ * the CMY mix) through the wheel slot's colour. An open slot or a spinning wheel gives no colour;
+ * a value between two slots gives the slot before (as the visualizer)
+ *
+ * @public
+ * @param {Array<Object>} channels Fixture channels
+ * @param {Object} wheels The fixture's wheels (profile `wheels`), by name
+ * @param {?Array<String>} cells Selected cells, null for all
+ * @param {Function} read `(index) => value` DMX value of a channel
+ * @returns {Array<Number>} RGB
+ */
+export function lightColour(channels, wheels, cells, read) {
+  const mixing = targets(channels, cells, isMixingChannel);
+  const mix = mixing.length ? readColor(channels, cells, read) : null;
+  const additive = mixing.some((i) => RGB.includes(channels[i].color));
+  let macro = null;
+  let slot = null;
+  targets(channels, cells, (c) => !c.isFine && COLOUR_PICK_ATTRIBUTE.test(c.attribute || ''))
+    .forEach((i) => {
+      const dmx = Math.min(Math.max(Math.round(read(i)) || 0, 0), MAX);
+      const capability = capabilityAt(channels[i], dmx);
+      if (!capability || !capability.getValue) return;
+      const value = capability.getValue(dmx);
+      if (capability.type === 'ColorPreset') {
+        const colour = hexRgb(Array.isArray(value.color) ? value.color[0] : value.color);
+        if (colour) macro = colour;
+      } else if (capability.type === 'WheelSlot') {
+        const wheel = wheels && wheels[value.wheel || channels[i].name];
+        const found = wheel && wheel.slots[Math.floor(value.slotNumber) - 1];
+        const colour = found && found.type === 'Color' && found.colors && hexRgb(found.colors[0]);
+        if (colour) slot = colour;
+      }
+    });
+  if (macro) return macro;
+  if (additive) {
+    if (mix.some((v) => v > 0)) return mix;
+    return slot || [0, 0, 0];
+  }
+  const base = mix || [MAX, MAX, MAX];
+  return slot ? base.map((v, c) => Math.round((v * slot[c]) / MAX)) : base;
+}
+
+/**
  * Writes a colour (RGB 0-255) to the selected cells: CMY inverted; on a cell with a white channel,
  * white takes the smallest of red, green and blue and they keep the rest
  *
@@ -184,4 +261,32 @@ export function hasMixing(channels, cells = null) {
 export function hasPanTilt(channels, cells = null) {
   return targets(channels, cells, (c) => isAxisChannel(c, 'Pan')).length > 0
     && targets(channels, cells, (c) => isAxisChannel(c, 'Tilt')).length > 0;
+}
+
+/**
+ * Angle range (degrees) of a fixture's Pan or Tilt channel, from its profile's capabilities
+ *
+ * @public
+ * @param {Object} fixture Fixture
+ * @param {String} kind 'Pan' or 'Tilt'
+ * @returns {?Number} null when the profile gives no angles
+ */
+export function angleRange(fixture, kind) {
+  const channels = fixture?.mode?.channels || [];
+  const channel = channels.find((c) => !c.isFine && (c.attribute === kind || c.type === kind));
+  if (!channel) return null;
+  const key = kind.toLowerCase();
+  let min = Infinity;
+  let max = -Infinity;
+  (channel.capabilities || []).forEach((capability) => {
+    const entity = capability.entities && capability.entities[key];
+    if (!entity) return;
+    [entity.start, entity.end, entity.value].forEach((v) => {
+      if (Number.isFinite(v)) {
+        min = Math.min(min, v);
+        max = Math.max(max, v);
+      }
+    });
+  });
+  return max > min ? max - min : null;
 }

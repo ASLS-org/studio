@@ -8,7 +8,7 @@ views/
   keyboard.js            Keyboard ($keyboard): top popup → focused block → global shortcuts
   activities/            top-level screens
     app/app.activity.vue   main shell: loads localStorage or demo showfile, lays out fragments
-    app/_popups/           app-level popups (splash, error)
+    app/_popups/           app-level popups (splash, error, Recover Show at startup)
     app/fragments/<area>/  toolbar, patch-bay, group-pool, visualizer, modifiers/{universe,group,chase}
       _widgets/            widgets scoped to that fragment (modifiers/_widgets: shared by the
                            modifiers, e.g. the cells selector used by universe and scene views)
@@ -26,7 +26,23 @@ views/
                          fixtures); effect.scope.js (an effect's waves sampled over one loop
                          and matched per fixture, colour mixing, pan/tilt angle ranges
                          from profiles and the degree view, speed, absolute shapes,
-                         spreads and colour presets: the Pan/Tilt and Colour scopes)
+                         spreads and colour presets: the Pan/Tilt and Colour scopes;
+                         availableChannels by family); cue.families.js (each cue family's
+                         name, icon and hint); cue.previews.js (a cue pool chip's
+                         picture and value line: colour, level, aims, beam, wave or path,
+                         "75%", "Pan 30° Tilt 45°"; waves over one cycle; cached per cue;
+                         colours through `getLightColour`: wheels and macros as lit);
+                         cue.now.js (NOW: a family's source and value, the kept cue);
+                         presets.js (saving a preset from the stage or a scene,
+                         new or overwritten; deleting presets; a colour preset's colour,
+                         wheels included, a position preset's aim);
+                         spread.js (Spread: Line and From centre factors, colour stops, paths
+                         along points, Width / Turn / Centre); spread.target.js (what a Spread
+                         popup writes: the stage through the programmer, or the scene being
+                         edited, one undo step); channel.source.js (what drives a channel: parked,
+                         programmer, cue, kept, rest, with its colour); chase.outcome.js
+                         (who holds what along a chase's timeline); outputs.js (gateway and route states for
+                         the Outputs views)
 ```
 
 ## Ground rules
@@ -54,8 +70,10 @@ views/
   `uk-popup` registers itself as a layer of `$view`: Escape and Enter go to the top one only.
 - **Keys:** never add a `window` keydown listener. A block that reacts to keys while focused uses
   `mixins/keys.mixin.js` (`handleKeys(e)` returns true when handled; give it a focusable
-  element); app-wide shortcuts use `$keyboard.addShortcut(match, handler)`. Fields keep their
-  keys, and nothing behind an open popup gets any.
+  element); app-wide shortcuts use `$keyboard.addShortcut(match, handler)`, matched with
+  `utils/platform.js` (Ctrl means ⌘ on a Mac). Fields keep their keys, and nothing behind an
+  open popup gets any. Edit → Undo / Redo (toolbar) apply `models/DMX/history.js` steps and
+  reopen where the step was made (`$view.where` / `goTo`).
 - Styling: `<style scoped>` plain CSS using the design tokens in `src/assets/styles/tokens.css`
   (colours `--primary-*`, `--secondary-*`, `--accent-*`; the design scale `--space-*`, `--font-*`,
   `--icon-*`, `--radius-*`, `--border-width` and the role sizes; shared with the user manual). No
@@ -68,12 +86,44 @@ views/
   its props, breaks them: update the preset (`npm run docs:manual:check` mounts all of them).
   `previews/FixtureControl.vue` copies the universe fragment's wiring of the channels, colour,
   pan/tilt and cells widgets.
+- **The universe view writes into the programmer** (`models/DMX/programmer.js`): every handler
+  wraps its writes in `Programmer.run($view.universeFixtures, …)`, so edits reach every selected
+  fixture. The channels widget is in live mode when given `sources` (`channelSource` per channel)
+  and `held`: menu box and fader coloured by source, Park / Clear first in the channel's menu,
+  **Clear programmer** and **Unpark** as `uk-widget` header `actions`. The scene editor passes
+  neither and stays blind.
+- **Spread** opens from the widget it spreads: SPREAD in Pan/Tilt's and the colour picker's
+  header (`uk-widget` `action` as an array), **Spread…** in a channel's menu. The panel passes
+  `spread-target` (a function making a `spread.target.js` target) and `spreadable`; the popups
+  (`modifiers/_widgets/modifier.popup.spread.*.vue`) never write fixtures or scenes themselves.
+  Pan and tilt in degrees and aiming live in the engine (`models/DMX/aim.js`).
 - `uk-list` keys rows by item `id`, else `name` (row state survives item changes, the list never
   writes to `items`): see skill `vue-ui-change` § Lists.
+- **The cue pool** (`group.modifier.widget.cuepool.vue`) is the group's programming view: one
+  column per family, a head with an **add** button and a read-only NOW (`utils/cue.now.js`),
+  the cues as `uk-list` rows (`row` slot) with a picture (`uk-cue-picture`) and a value line
+  (`utils/cue.previews.js`, `sharedContent`: one cached computed per cue, shared with the chase
+  timeline). Cues show no colour of their own. A click (or Up/Down) only opens a cue
+  (programming is blind); its play button (over the picture, on hover; the stop whenever it
+  plays) plays it with fades, and new cues are Replace; a playing row fills with
+  `cue.progress`, a kept cue's stays at `cue.stopProgress`. The chase timeline groups its lanes
+  the same way (foldable family heads, each family's accent from `cue.families.js` tinting its
+  items, holders and edges) and draws who holds each family
+  (`utils/chase.outcome.js`, a pass over the items by the playback rules).
+  Icons in rows are mask classes (`maskClass`): components or style objects per row pushed
+  panel switches over 50 ms.
+- **Outputs** (`toolbar/_popups/outputs/`): one workspace (Preferences → Outputs, Ctrl+Shift+O,
+  the toolbar OUTPUT indicator, a universe's Output widget), laid out as the Arrange popup: the
+  signal flow left (universes, gateways, destinations as three `uk-list`s under widget-like
+  headers with **Add**, joined by SVG wires drawn from row indexes, `OUTPUT_*` in
+  `utils/geometry.js`, never measured), the page of the item clicked last right
+  (`outputs.page.vue`, `outputs.row.vue`, `outputs.side.*`). Each list keeps its marked row
+  (`{universe, gateway, route}`, the popup's own, not `$view`'s): a route is added from the marked
+  universe through the marked gateway.
 - The patch bay lists top-level media items (DMX universes; other media types later, added
   through its **New** popup, `popup.media.vue`), each unfolding to its fixtures.
 - `uk-popup` opens in the injected `popupHost` element when one is provided (the manual's
   previews), else on the body. Idle surfaces (empty lists, the modifier strip, the group pool)
   use `var(--idle-stripes)` over their base colour.
 - File names: `<area>.<kind>.<thing>.vue`, e.g. `group.modifier.widget.cuepool.vue`,
-  `popup.connections.vue`, `uikit.input.select.vue`.
+  `popup.outputs.vue`, `uikit.input.select.vue`.

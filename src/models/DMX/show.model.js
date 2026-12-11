@@ -12,11 +12,21 @@ import GroupPool from './group.pool.model';
 import UniversePool from './universe.pool.model';
 import FixturePool from './fixture.pool.model';
 import Live from './live.model';
+import Claims from './claims';
+import Programmer from './programmer';
 import OutputPool from './output.pool.model';
+import PalettePool from './palette.pool.model';
+import Palettes from './palettes';
+import ShowStore from './show.store';
+import History from './history';
 import FixtureLibrary, { MissingFixtureError } from '../fixtures/fixture.library';
 import { PROFILE_SOURCES, placeholderProfile } from '../fixtures/fixture.profile';
 
 const LOCALSTORAGE_SHOWFILE_KEY = 'ASLS_STUDIO_SHOWFILE';
+/** When the show in localStorage was last written (ms), to tell a recovery copy is newer */
+const LOCALSTORAGE_SAVED_AT_KEY = 'ASLS_STUDIO_SAVED_AT';
+/** Pause in editing before unsaved changes are written to the recovery copy (ms) */
+const RECOVERY_DELAY = 2000;
 const DEFAULT_PROJECT_NAME = 'new_project.asls';
 const DEFAULT_BPM_VALUE = 120;
 
@@ -54,8 +64,11 @@ class Show extends EventEmitter {
     this.fixturePool = new FixturePool();
     this.universePool = new UniversePool();
     this.groupPool = new GroupPool();
-    this.master = new Master(this.groupPool);
+    this.master = new Master(this.groupPool, this.fixturePool);
     this.outputPool = new OutputPool();
+    this.palettePool = new PalettePool();
+    this.universePool.sink = this.outputPool;
+    this.universePool.master = this.master;
     this.running = false;
     this.slave = false;
     this.selectedOutputs = [];
@@ -101,8 +114,10 @@ class Show extends EventEmitter {
       fixtures: this.fixturePool.fixtures.map((f) => f.showData),
       universes: this.universePool.universes.map((u) => u.showData),
       groups: this.groupPool.groups.map((g) => g.showData),
+      palettes: this.palettePool.showData,
       visualizer: this.visualizerHandle.showData,
       outputs: this.outputPool.showData,
+      routes: this.outputPool.routesData,
     };
   }
 
@@ -219,6 +234,10 @@ class Show extends EventEmitter {
   persistLocally() {
     const snapshot = this.genShowFile();
     localStorage.setItem(LOCALSTORAGE_SHOWFILE_KEY, snapshot);
+    localStorage.setItem(LOCALSTORAGE_SAVED_AT_KEY, String(Date.now()));
+    // Saved: no unsaved changes left to recover
+    clearTimeout(this._recoveryTimer);
+    ShowStore.clearRecovery().catch((err) => this.reportStoreError(err));
     this._savedSnapshot = snapshot;
     this.isSaved = true;
     this.emit('saveState', this.isSaved);
@@ -238,6 +257,115 @@ class Show extends EventEmitter {
       this.isSaved = isSaved;
       this.emit('saveState', this.isSaved);
     }
+    if (!isSaved) this.scheduleRecovery();
+  }
+
+  /**
+   * When the show in localStorage (the last save, or the show last opened) was written, in ms
+   * (0: unknown)
+   *
+   * @readonly
+   * @type {Number}
+   */
+  // eslint-disable-next-line class-methods-use-this
+  get savedAt() {
+    return Number(localStorage.getItem(LOCALSTORAGE_SAVED_AT_KEY)) || 0;
+  }
+
+  /**
+   * Writes the unsaved changes to the recovery copy once editing pauses (one write per pause)
+   *
+   * @public
+   */
+  scheduleRecovery() {
+    clearTimeout(this._recoveryTimer);
+    this._recoveryTimer = setTimeout(() => this.writeRecovery(), RECOVERY_DELAY);
+  }
+
+  /**
+   * Writes the unsaved changes to the recovery copy now (also when Studio closes)
+   *
+   * @public
+   * @returns {Promise}
+   */
+  writeRecovery() {
+    clearTimeout(this._recoveryTimer);
+    if (!this.ready || this.isSaved) return Promise.resolve();
+    return ShowStore.writeRecovery({
+      name: this.name || '',
+      at: Date.now(),
+      savedAt: this.savedAt,
+      data: this.genShowFile(),
+    }).catch((err) => this.reportStoreError(err));
+  }
+
+  /**
+   * Opens recovered unsaved changes: the show they describe, marked unsaved, the last save left
+   * as it is until the next save (the recovery copy is kept until then)
+   *
+   * @public
+   * @async
+   * @param {Object} record the recovery copy `{ name, at, savedAt, data }`
+   */
+  async recover(record) {
+    await this.loadFromData(JSON.parse(record.data), { persist: false });
+    this._savedSnapshot = localStorage.getItem(LOCALSTORAGE_SHOWFILE_KEY);
+    this.refreshSaveState();
+    await ShowStore.writeRecovery(record).catch((err) => this.reportStoreError(err));
+  }
+
+  /**
+   * Drops recovered unsaved changes: kept as a version, then the recovery copy is cleared
+   *
+   * @public
+   * @async
+   * @param {Object} record the recovery copy `{ name, at, savedAt, data }`
+   */
+  async discardRecovery(record) {
+    await this.keepVersion('discarded', record.data, record.name);
+    await ShowStore.clearRecovery().catch((err) => this.reportStoreError(err));
+  }
+
+  /**
+   * Keeps a version of the show (the current one by default)
+   *
+   * @public
+   * @param {String} kind 'saved', 'discarded' or 'restore'
+   * @param {String} [data] showfile JSON (the current show's by default)
+   * @param {String} [name] show name (the current show's by default)
+   * @returns {Promise}
+   */
+  keepVersion(kind, data = this.genShowFile(), name = this.name) {
+    return ShowStore.addVersion({ name: name || '', kind, data })
+      .catch((err) => this.reportStoreError(err));
+  }
+
+  /**
+   * Opens a version as the show, and saves it: the show it replaces is kept as a version first
+   *
+   * @public
+   * @async
+   * @param {Number} id version id
+   */
+  async restoreVersion(id) {
+    const version = await ShowStore.readVersion(id);
+    if (!version) throw new Error('This version is no longer on this device.');
+    await this.keepVersion('restore');
+    await this.loadFromData(JSON.parse(version.data));
+  }
+
+  /**
+   * Reports, once per session, that copies can't be kept on this device (private browsing, full
+   * storage): saving to localStorage still works
+   *
+   * @private
+   * @param {Error} err
+   */
+  reportStoreError(err) {
+    if (this._storeErrorShown) return;
+    this._storeErrorShown = true;
+    EventBus.emit('app_error', new Error('Studio could not keep copies of the show on this device, '
+      + `so unsaved changes can't be recovered and versions aren't kept (${err?.message || err}).`));
   }
 
   /**
@@ -277,14 +405,24 @@ class Show extends EventEmitter {
           const fixture = this.fixturePool.getFromId(f.id);
           group.addFixture(fixture);
         });
-        g.cues.forEach((c) => {
-          group.addCue(c);
-        });
+        // Older cues setting several families are split per family: their chase lanes follow
+        const parts = group.loadCues(g.cues);
         g.chases.forEach((c) => {
-          group.addChase(c);
+          group.addChase(c, parts);
         });
       });
     }
+  }
+
+  /**
+   * Prepares the show's palettes from show data (an older show has none)
+   *
+   * @param {Object} showData show configuration object
+   */
+  preparePalettes(showData) {
+    (showData.palettes || []).forEach((data) => {
+      Palettes.fillLook(this.palettePool.addRaw(data), this.fixturePool.fixtures);
+    });
   }
 
   /**
@@ -293,12 +431,23 @@ class Show extends EventEmitter {
    * @param {Object} showData hande toa show configuration object
    */
   prepareOutputs(showData) {
-    if (showData.outputs) {
-      showData.outputs.forEach((o) => {
-        // An output's saved universe isn't used (and may have been deleted)
-        this.outputPool.addRaw(o);
+    (showData.outputs || []).forEach((o) => {
+      // An older output's saved universe isn't used (and may have been deleted)
+      this.outputPool.addRaw({
+        id: o.id,
+        name: o.name,
+        color: o.color,
+        remote: o.remote,
+        port: o.port,
+        autoConnect: o.autoConnect ?? false,
       });
-    }
+    });
+    // A route whose universe or gateway is gone is dropped
+    (showData.routes || []).forEach((r) => {
+      const universe = this.universePool.universes.some((u) => u.id === Number(r.universe));
+      const gateway = this.outputPool.outputs.some((o) => o.id === Number(r.output));
+      if (universe && gateway) this.outputPool.addRoute(r);
+    });
   }
 
   /**
@@ -324,6 +473,7 @@ class Show extends EventEmitter {
       .find((u) => u.fixturePool.checkIfExists(fixtureHandle.id))
       || this.universePool.universes.find((u) => u.id === Number(fixtureHandle.universe));
     if (universe) universe.unpatchFixture(fixtureHandle);
+    Programmer.drop(fixtureHandle);
     this.fixturePool.delete(fixtureHandle, true);
   }
 
@@ -334,6 +484,12 @@ class Show extends EventEmitter {
    */
   clearShowData() {
     this.groupPool.clearAll();
+    this.palettePool.clearAll();
+    // The cleared show's claims on the stage and its programmer go with it
+    Claims.reset();
+    Programmer.reset();
+    // A show opens with every master at full and DBO off (masters are never saved)
+    this.master.restore();
     this.universePool.clearAll();
     this.fixturePool.clearAll(true);
     this.outputPool.clearAll();
@@ -388,7 +544,8 @@ class Show extends EventEmitter {
   async loadFromLocalStorage() {
     const ls_showdata = localStorage.getItem(LOCALSTORAGE_SHOWFILE_KEY);
     if (ls_showdata != null) {
-      await this.loadFromData(JSON.parse(ls_showdata));
+      // Reopened as it is: rewriting it would date it after, and drop, unsaved changes to recover
+      await this.loadFromData(JSON.parse(ls_showdata), { persist: false });
       return true;
     }
     return false;
@@ -416,10 +573,32 @@ class Show extends EventEmitter {
    * Prepares and sets up a show from provided show data configuration
    *
    * @param {Object} showData raw show configuration data to be parsed/loaded
+   * @param {Object} [options]
+   * @param {Boolean} [options.persist=true] write it as the saved show (false: the saved show
+   * reopened, or recovered changes)
    * @public
    * @async
    */
-  async loadFromData(showData) {
+  async loadFromData(showData, options) {
+    // Loading isn't an edit: nothing is recorded, and the history starts empty on this show
+    History.pause();
+    try {
+      await this.loadShowData(showData, options);
+    } finally {
+      History.clear();
+      History.resume();
+    }
+  }
+
+  /**
+   * Builds the show from its data (loadFromData, with the history paused)
+   *
+   * @private
+   * @async
+   * @param {Object} showData
+   * @param {Object} [options] see loadFromData
+   */
+  async loadShowData(showData, { persist = true } = {}) {
     this.loading.state = true;
     this.loading.message = 'Clearing Show Data';
     this.loading.percentage = 20;
@@ -448,6 +627,8 @@ class Show extends EventEmitter {
     this.loading.percentage = 90;
     this.prepareGroups(showData);
 
+    this.preparePalettes(showData);
+
     this.loading.message = 'Loading outputs';
     this.loading.percentage = 90;
     this.prepareOutputs(showData);
@@ -464,8 +645,12 @@ class Show extends EventEmitter {
     this.ready = true;
     this.isSaved = true;
 
-    this.persistLocally();
+    // The saved show reopened, or recovered changes, leave the last save as it is
+    if (persist) this.persistLocally();
+    else this._savedSnapshot = this.genShowFile();
     EventBus.emit('show_loaded');
+    // Gateways set to connect on load connect once the show is up (never while loading)
+    setTimeout(() => this.outputPool.connectOnLoad(), 0);
   }
 
   /**

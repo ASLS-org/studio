@@ -1,6 +1,8 @@
 import Universe, { DMX_UNIVERSE_LENGTH } from './universe.model';
 import Live from './live.model';
 import EventBus from '../../plugins/eventbus';
+import History from './history';
+import { reactive } from '../utils/reactivity';
 
 /**
  * @class UniversePool
@@ -10,22 +12,34 @@ class UniversePool {
   constructor() {
     this.universes = [];
     this.selected = [0];
+    /**
+     * Where packed frames go (the show's output pool, raw), set by the show
+     *
+     * @type {OutputPool|null}
+     */
+    this.sink = null;
+    /**
+     * The show's master (raw), set by the show: its factors scale levels when packing
+     *
+     * @type {Master|null}
+     */
+    this.master = null;
     this.frameCallbackId = Live.onFrame(this.processFrame.bind(this));
   }
 
   /**
-   * Live frame phase: packs every universe's frame, then sends it on its running stream.
+   * Live frame phase: packs every universe's frame, then sends it on the universe's routes.
    * Runs after the animations of every tick, also while the show is paused or stopped.
    *
    * @public
    */
   processFrame() {
+    if (this.master) this.master.prepare();
+    if (this.sink) this.sink.startFrame(performance.now());
     for (let i = 0; i < this.universes.length; i++) {
       const universe = this.universes[i];
-      const frame = universe.packFrame();
-      if (universe.stream && universe.stream.isRunning) {
-        universe.stream.forward(frame);
-      }
+      const frame = universe.packFrame(this.master);
+      if (this.sink) this.sink.forward(universe.id, frame);
     }
   }
 
@@ -40,7 +54,11 @@ class UniversePool {
       id: universe.id,
       name: universe.name,
       color: universe.color,
-      unfold: universe.fixturePool.listable,
+      // The patch bay is narrow: its fixture rows keep the address only (no held marks)
+      unfold: universe.fixturePool.fixtures.map((fixture) => ({
+        ...fixture.listable,
+        more: fixture.addressLabel,
+      })),
     }));
   }
 
@@ -98,11 +116,29 @@ class UniversePool {
         }
       });
     });
-    changed.forEach(({ fixture }) => this.getFromId(fixture.universe).unpatchFixture(fixture));
-    changed.forEach(({ fixture, universe, chStart }) => {
-      fixture.chStart = chStart;
-      this.getFromId(universe).patchFixture(fixture);
+    // One change: every universe it touches is put back as it was (fixture order included)
+    const touched = new Set();
+    changed.forEach(({ fixture, universe }) => {
+      touched.add(this.getFromId(fixture.universe));
+      touched.add(this.getFromId(universe));
     });
+    const states = (list) => list.map((u) => [u, u.patchState]);
+    const before = states([...touched]);
+    let after = [];
+    const restore = (saved) => saved.forEach(([u, state]) => reactive(u).restorePatch(state));
+    History.change(
+      () => restore(before),
+      () => restore(after),
+      () => {
+        changed.forEach(({ fixture }) => this.getFromId(fixture.universe).unpatchFixture(fixture));
+        changed.forEach(({ fixture, universe, chStart }) => {
+          fixture.chStart = chStart;
+          this.getFromId(universe).patchFixture(fixture);
+        });
+        after = states([...touched]);
+      },
+      'Repatch',
+    );
   }
 
   /**
@@ -112,7 +148,7 @@ class UniversePool {
    * @param {Object} universe universe instance
    */
   addExisting(universe) {
-    this.universes.push(universe);
+    this.add(universe);
   }
 
   /**
@@ -128,8 +164,36 @@ class UniversePool {
     if (universeData.id == null) {
       universe.id = this.genUniverseId();
     }
-    this.universes.push(universe);
+    this.add(universe);
     return universe;
+  }
+
+  /**
+   * Appends a universe, as an undoable change
+   *
+   * @private
+   * @param {Object} universe
+   */
+  add(universe) {
+    const index = this.universes.length;
+    History.change(
+      () => reactive(this).delete(universe),
+      () => reactive(this).insert(universe, index),
+      () => this.universes.push(universe),
+      'Add Universe',
+    );
+  }
+
+  /**
+   * Puts a universe back at an index (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {Object} universe
+   * @param {Number} index
+   */
+  insert(universe, index) {
+    this.universes.splice(Math.min(index, this.universes.length), 0, universe);
+    EventBus.emit('patch_changed');
   }
 
   /**
@@ -141,7 +205,14 @@ class UniversePool {
   delete(universe) {
     const universeIndex = this.universes.findIndex((item) => item.id === universe.id);
     if (universeIndex > -1) {
-      this.universes.splice(universeIndex, 1);
+      // Its routes go with it, recorded by the output pool (Undo brings them back first)
+      if (this.sink) this.sink.deleteUniverseRoutes(universe.id);
+      History.change(
+        () => reactive(this).insert(universe, universeIndex),
+        () => reactive(this).delete(universe),
+        () => this.universes.splice(universeIndex, 1),
+        'Delete Universe',
+      );
       EventBus.emit('patch_changed');
     } else {
       throw new Error('Could not find universe in universe pool');

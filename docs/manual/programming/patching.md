@@ -4,7 +4,7 @@ Patching tells Studio which lights you have and where they listen: each fixture 
 **universe**, a first **address** and a **mode**, plus a position on stage for the visualizer. You
 patch, try and adjust fixtures in the **universe view**, which opens at the bottom of the screen
 when you pick a universe in the [patch bay](/getting-started/interface#patch-bay). From left to
-right: the universe's settings and **Stream**, its **Fixture Pool**, then the selected fixture's
+right: the universe's settings and its **Output** ([where it is sent](/rig/outputs#_3-route-a-universe)), its **Fixture Pool**, then the selected fixture's
 settings, position and controls, each explained below.
 
 A new show comes with four universes (**Universe 0** to **Universe 3**). Each holds 512 DMX
@@ -105,7 +105,6 @@ and the rig on stage loses its right-hand head.
 | --- | --- |
 | **Name** | The universe's name |
 | **ID** | The universe's number, given when it is created and fixed from then on (shown greyed out). Its output sends to this universe number |
-| **Output** | The connection this universe is sent through: see [Outputs](/rig/outputs#_3-send-a-universe) |
 | **Color** | The universe's colour in the patch bay |
 
 ## Fixture Settings and Position
@@ -116,8 +115,10 @@ uses. To move it, press **Edit** in the widget's header ([Repatching](#repatchin
 
 <LivePreview preset="fixture-settings" />
 
-When you change a fixture's mode, channels found in both modes (for example **Dimmer** or **Pan**)
-keep their value and new channels start at 0. If the new mode needs more addresses than are free
+A patched fixture starts each channel at the value its fixture file gives, else 0: pan and tilt
+centred, a blinder's or strobe's shutter open, so raising its dimmer lights it. When you change a
+fixture's mode, channels found in both modes (for example **Dimmer** or **Pan**) keep their value
+and new channels start at those values. If the new mode needs more addresses than are free
 after the fixture, or goes past the end of the universe, the change is refused and the fixture keeps
 its mode.
 
@@ -193,8 +194,15 @@ The demo heads hang at Y 0, height 6: on a truss 6 m up, across the middle of th
 
 ## Trying a Fixture
 
-The universe view controls the selected fixture directly, so you can check it responds: these
-values go out live but are **not saved**. To keep a look, make a [scene](/programming/scenes).
+The universe view controls the selected fixtures directly, so you can check they respond: what you
+set goes into the [programmer](/programming/playback#the-programmer), above every cue, and is
+**not saved**. To keep a look, make a [scene](/programming/scenes).
+
+With several fixtures selected, every control sets all of them: a channel goes to the same kind of
+channel on each fixture that has one (fixtures without it are left alone), the colour picker mixes
+the colour on each fixture's own colour channels, and pan/tilt aims each moving head at the same
+angle when its range is known (else the same values). The widgets show the first selected
+fixture.
 
 This is the first thing to do after patching real lights: bring each one's dimmer up, move its
 pan and tilt, and check the right light answers the right way. In the previews below, the
@@ -214,7 +222,13 @@ Click the box to see the channel's full name and its ranges: each shows its valu
 does, and the one holding the current value is highlighted. Pick one to set the channel to the
 start of that range, or use <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Enter</kbd>; <kbd>Esc</kbd> closes
 the list without a change. Type in the list's search field to keep only the matching ranges.
-Range names come from the fixture's definition.
+Range names come from the fixture's definition. At the top of the list, **Park at …** (the current value) locks
+the channel ([Parking a channel](/programming/playback#parking-a-channel)), and **Clear** gives a
+channel you set back to playback.
+
+The box and the fader are coloured by what drives the channel: violet for your own values, blue for
+a cue, red for a parked channel. **Clear programmer** and **Unpark** in the widget's header act on
+the selected fixtures ([The programmer](/programming/playback#the-programmer)).
 
 <LivePreview preset="fixture-channels" />
 
@@ -227,12 +241,35 @@ the **Mode** list switches them between HSV, RGB and CMY. **Hex code** shows the
 (red 255, green 128, blue 128 gives white 128 and red 127). Amber, UV and lime stay on their
 faders.
 
+The list on the right holds the show's **colour presets**: click one to put it on the selected
+fixtures, or press **ADD** in the header to save the current colour as a new one
+([Presets](/programming/palettes)).
+
 <LivePreview preset="fixture-color" />
 
 ### Pan/Tilt
 
-Drag the point to aim a moving head. **Set fine channels** also moves the fine pan and tilt
-channels, for 256 steps between two coarse values, on fixtures that have them.
+Drag the point to aim a moving head, or type **Pan** and **Tilt** in degrees. Degrees count from
+the middle of each fixture's range: with 540° of pan, from −270° to +270°. The fine channels
+follow on their own, on fixtures that have them, and each axis shows its **Fine** value (0–255)
+next to its degrees. Different models selected together turn to the same angle. A newly patched
+head starts in the middle, at 0° and 0°.
+
+To set the fine channels yourself, tick **Set fine channels**: the **Fine** fields open, the
+degrees are greyed, and dragging moves the pink point, which sets only the fine channels. Use it
+to nudge a beam by less than a degree.
+
+The list on the right holds the show's **position presets**, used the same way as colour presets
+([Presets](/programming/palettes)). Every show starts with three that work on any fixture, worked
+out from where it hangs:
+
+- **Home** puts pan and tilt in the middle of their ranges;
+- **Down** points the beam straight at the floor;
+- **Audience** points it towards the audience, a little below the horizon.
+
+**SPREAD** in the header fans the selected fixtures along a path
+([Spreading values](/programming/playback#spreading-values)); the Color Picker's spreads a colour
+gradient, and **Spread…** in a channel's menu spreads that channel.
 
 <LivePreview preset="fixture-pantilt" />
 
@@ -247,6 +284,7 @@ fixture. For these, the **Cells** widget lists them after **All cells**:
 The channels widget then shows the selected cells' channels plus those of the whole fixture (a
 master dimmer, a strobe). Fixtures without cells, such as the demo rig's heads, don't show the
 widget. [Cells](/rig/fixtures#cells) shows them on a 12-pixel bar.
+
 
 ## Supported Channel Types
 

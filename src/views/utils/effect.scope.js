@@ -6,6 +6,10 @@
  *
  * @module views/utils/effect.scope
  */
+import { angleRange } from '@/models/DMX/cell.access';
+
+// Angle ranges are the engine's (palettes aim with them too)
+export { angleRange };
 
 /**
  * Samples per loop drawn by a scope
@@ -199,34 +203,6 @@ export function shapeKey(wave) {
 }
 
 /* ------------------------------------------------------------------ Angles and view */
-
-/**
- * Angle range (degrees) of a fixture's Pan or Tilt channel, from its profile's capabilities
- *
- * @public
- * @param {Object} fixture Fixture
- * @param {String} kind 'Pan' or 'Tilt'
- * @returns {?Number} null when the profile gives no angles
- */
-export function angleRange(fixture, kind) {
-  const channels = fixture?.mode?.channels || [];
-  const channel = channels.find((c) => !c.isFine && (c.attribute === kind || c.type === kind));
-  if (!channel) return null;
-  const key = kind.toLowerCase();
-  let min = Infinity;
-  let max = -Infinity;
-  (channel.capabilities || []).forEach((capability) => {
-    const entity = capability.entities && capability.entities[key];
-    if (!entity) return;
-    [entity.start, entity.end, entity.value].forEach((v) => {
-      if (Number.isFinite(v)) {
-        min = Math.min(min, v);
-        max = Math.max(max, v);
-      }
-    });
-  });
-  return max > min ? max - min : null;
-}
 
 /**
  * Pan and tilt ranges (degrees) of the first fixture of a list that has them
@@ -799,17 +775,21 @@ const MIXING = /^Color(Add|Sub|RGB)_/;
 
 /**
  * Channel types an effect can modulate on its fixtures: each fixture channel that isn't fine,
- * by its colour for colour mixing, else by its kind; in the fixtures' order, once each
+ * by its colour for colour mixing, else by its kind; in the fixtures' order, once each. An effect
+ * made for a family gets that family's channels and those of no family (speeds, control)
  *
  * @public
  * @param {Array<Object>} fixtures Fixtures (with their runtime `channels`)
+ * @param {Number} [family=-1] family index (models/DMX/families.js), -1 for every channel
  * @returns {Array<Object>} `{ type, channel }` (channel: one that has it, for its icon)
  */
-export function availableChannels(fixtures) {
+export function availableChannels(fixtures, family = -1) {
   const seen = new Map();
   fixtures.forEach((fixture) => {
     (fixture.channels || []).forEach((channel) => {
-      if (channel.isFine) return;
+      if (channel.isFine || (family > -1 && channel.family > -1 && channel.family !== family)) {
+        return;
+      }
       const type = channel.color && MIXING.test(channel.attribute || '')
         ? channel.color : channel.kind || channel.type;
       if (type && !seen.has(type)) seen.set(type, { type, channel });

@@ -1,8 +1,9 @@
 # Shortcuts
 
-Every key and mouse action Studio responds to, by where it works. Keys use <kbd>Ctrl</kbd> on
-every system, Mac included (not <kbd>Cmd</kbd>), except where a row says otherwise. They don't
-fire while you type in a field.
+Every key and mouse action Studio responds to, by where it works. On a Mac, press <kbd>⌘</kbd>
+(Command) wherever a key says <kbd>Ctrl</kbd>: <kbd>⌘</kbd>+<kbd>S</kbd> saves, and
+<kbd>Ctrl</kbd> does nothing there. The menus show each shortcut the way your system writes it
+(⇧⌘S on a Mac, Ctrl+Shift+S elsewhere). Keys don't fire while you type in a field.
 
 A key goes to one place only: an open popup first, then the part of the window you last
 clicked in (a list, the cue pool, the group pool, a chase), then the shortcuts that work
@@ -17,8 +18,12 @@ is open, nothing behind it reacts to keys.
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Load a showfile |
 | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Save the show locally |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Export the show as a file |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo the last change ([Undo and Redo](/getting-started/interface#undo-and-redo)) |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>, or <kbd>Ctrl</kbd>+<kbd>Y</kbd> (not on a Mac) | Redo it |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> | Visualizer settings |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | Outputs |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | Record what is on stage into scenes ([Recording from the stage](/programming/scenes#recording-from-the-stage)) |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Clear every value set by hand ([Playing a show](/programming/playback#the-programmer)) |
 | <kbd>Space</kbd> | Pause or resume the show ([Playing a show](/programming/playback#the-clock)) |
 
 ## Popups
@@ -77,10 +82,11 @@ Fixture pools, the patch bay, a popup's lists, an effect's channels.
 
 | Action | Result |
 | --- | --- |
-| Double click an empty cue slot | Create a cue ([Scenes](/programming/scenes#creating-a-cue)) |
-| Click a cue's body / its name | Play or stop it / select it without playing |
-| Drag a cue to an empty slot | Move it |
-| <kbd>Delete</kbd> or <kbd>Backspace</kbd> | Delete the selected cue (cue pool), the selected group after a confirmation (group pool), or the open chase, at once (chase view). Click in the pool or the chase view first; typing in a field never deletes |
+| **add** in a cue pool column's head | Create a cue of that column's family ([Scenes](/programming/scenes#creating-a-cue)) |
+| Click a cue / its **play** button (over its picture, with the pointer on the row) | Open it, without playing it ([Programming blind](/programming/scenes#programming-blind)) / play or stop it with its fades |
+| Drag a cue's row by its grip | Reorder its column (as in any list; <kbd>Esc</kbd> cancels) |
+| <kbd>↑</kbd> <kbd>↓</kbd> in a cue pool column | Select the next cue, as a click does |
+| <kbd>Delete</kbd> or <kbd>Backspace</kbd> | Delete the selected cue after a confirmation (cue pool), the selected group after a confirmation (group pool), or the open chase, at once (chase view). Click in the pool or the chase view first; typing in a field never deletes |
 | Double click an empty chase slot | Create a chase |
 
 ## Chase Timeline
@@ -91,6 +97,7 @@ Fixture pools, the patch bay, a popup's lists, an effect's channels.
 | Drag an item / its right edge | Move it / resize it |
 | Right click an item | Remove it |
 | Drag up or down on the ruler | Zoom; double click the ruler to reset |
+| Click a family's head | Fold or unfold its lanes |
 
 ## Visualizer
 

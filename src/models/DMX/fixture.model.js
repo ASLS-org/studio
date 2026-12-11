@@ -1,11 +1,15 @@
 import { markRaw } from '../utils/reactivity';
 import Channel from './channel.model';
+import Claims from './claims';
+import Programmer from './programmer';
+import { familyOf, scaleOf, snapOf } from './families';
 import { PROFILE_SOURCES, resolveModeName } from '../fixtures/fixture.profile';
 import modeCells from '../fixtures/fixture.cells';
 import {
-  readColor, writeColor, readPanTilt, writePanTilt, isAxisChannel, hasMixing,
+  hasMixing, isAxisChannel, lightColour, readColor, readPanTilt, writeColor, writePanTilt,
 } from './cell.access';
 import EventBus from '../../plugins/eventbus';
+import History from './history';
 
 /**
  * Highest DMX channel value
@@ -58,6 +62,15 @@ const DEFAULT_FIXTURE_DATA = {
  */
 class Fixture {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Fixture';
+  }
+
+  /**
    * @param {Object} data Fixture initialisation data
    * @param {Object} data.profile Fixture profile (see models/fixtures/fixture.profile.js)
    * @param {Object} data.id Fixture's unique identifier
@@ -75,6 +88,7 @@ class Fixture {
    */
   constructor(data = DEFAULT_FIXTURE_DATA) {
     if (!data.isStub) {
+      History.created(this);
       this.profile = data.profile;
       this.source = data.profile.source || PROFILE_SOURCES.OFL;
       this.id = parseInt(data.id, 10);
@@ -116,6 +130,13 @@ class Fixture {
       this._swapPanTilt = !!data.swapPanTilt;
       // Channels start at their home value (GDTF Default, 0 for OFL)
       this.parseFromProfile();
+      // Parked channels (absent in showfiles saved before Park): channel index → DMX value. A
+      // placeholder keeps them as saved, to save them back unchanged
+      this._savedParked = data.parked || null;
+      Object.entries(data.parked || {}).forEach(([index, value]) => {
+        const channel = this.channels[Number(index)];
+        if (channel) this.park(channel, value);
+      });
     }
   }
 
@@ -124,11 +145,27 @@ class Fixture {
    ******************************************** */
 
   set model(model) {
+    if (History.on) History.record(this, 'model');
     this._model = model?.replace('.json', '');
   }
 
   get model() {
     return this._model;
+  }
+
+  /**
+   * The fixture's name
+   *
+   * @type {String}
+   */
+  set name(name) {
+    if (History.on) History.record(this, 'name');
+    // Not `_name`: parseFromProfile keeps the fixture type's name there
+    this._fixtureName = name;
+  }
+
+  get name() {
+    return this._fixtureName;
   }
 
   get listable() {
@@ -137,9 +174,81 @@ class Fixture {
       icon: 'movinghead',
       id: this.id,
       universe: this.universe,
-      // DMX addresses read 1 to 512 (stored from 0)
-      more: `U${this.universe} - CH${this.chStart + 1}`,
+      // Held fixtures say so after their address
+      more: `${this.addressLabel}${this.heldMark}`,
     };
+  }
+
+  /**
+   * The fixture's address as rows show it, `U0 - CH1` (DMX addresses read 1 to 512, stored from 0)
+   *
+   * @readonly
+   * @type {String}
+   */
+  get addressLabel() {
+    return `U${this.universe} - CH${this.chStart + 1}`;
+  }
+
+  /**
+   * What a fixture row adds when the fixture is held by hand: " · prog", " · parked", both, or ''
+   *
+   * @readonly
+   * @type {String}
+   */
+  get heldMark() {
+    let mark = '';
+    if (Programmer.holds(this)) mark += ' · prog';
+    if (Programmer.state.parked.includes(this.id)) mark += ' · parked';
+    return mark;
+  }
+
+  /**
+   * How many of its channels are parked (fine channels not counted)
+   *
+   * @readonly
+   * @type {Number}
+   */
+  get parkedCount() {
+    return this.channels.filter((channel) => !channel.isFine && channel.parked !== null).length;
+  }
+
+  /**
+   * Parks a channel: it outputs the value whatever plays, above the programmer, until unparked
+   * (the fine channel takes the fraction). Saved with the show.
+   *
+   * @public
+   * @param {Channel} channel
+   * @param {Number} [value] DMX 0-255, its current output by default
+   */
+  park(channel, value = channel.output) {
+    if (History.on) History.record(this, 'parked');
+    // Written through this fixture's own list, so a change made from the UI reaches the views
+    const own = this.channels[this.channels.indexOf(channel)];
+    if (!own) return;
+    const clamped = Math.min(Math.max(Number(value) || 0, 0), MAX_DMX_VALUE);
+    const fine = own.fineChannels.length ? this.channels[own.fineChannels[0].id - 1] : null;
+    if (fine) {
+      fine.parked = Math.round((clamped % 1) * MAX_DMX_VALUE);
+      own.parked = Math.floor(clamped);
+    } else {
+      own.parked = Math.round(clamped);
+    }
+    Programmer.trackParked(this);
+  }
+
+  /**
+   * Frees a parked channel (and its fine channel)
+   *
+   * @public
+   * @param {Channel} channel
+   */
+  unpark(channel) {
+    if (History.on) History.record(this, 'parked');
+    const own = this.channels[this.channels.indexOf(channel)];
+    if (!own) return;
+    own.parked = null;
+    if (own.fineChannels.length) this.channels[own.fineChannels[0].id - 1].parked = null;
+    Programmer.trackParked(this);
   }
 
   /**
@@ -165,7 +274,49 @@ class Fixture {
       invertPan: this.invertPan,
       invertTilt: this.invertTilt,
       swapPanTilt: this.swapPanTilt,
+      ...this.parkedData,
     };
+  }
+
+  /**
+   * Parked channels as saved, `{ parked: { <channel index>: <value> } }`, or nothing
+   *
+   * @readonly
+   * @type {Object}
+   */
+  /**
+   * The parked channels as saved: channel index → DMX value (16-bit ones as one fractional value).
+   * Setting it replaces every park (Undo puts a fixture's parks back this way)
+   *
+   * @type {Object}
+   */
+  set parked(parked) {
+    if (History.on) History.record(this, 'parked');
+    this.channels.forEach((channel) => {
+      if (!channel.isFine && channel.parked !== null) this.unpark(channel);
+    });
+    Object.entries(parked || {}).forEach(([index, value]) => {
+      const channel = this.channels[Number(index)];
+      if (channel) this.park(channel, value);
+    });
+  }
+
+  get parked() {
+    return this.parkedData.parked || {};
+  }
+
+  get parkedData() {
+    if (this.isPlaceholder) return this._savedParked ? { parked: this._savedParked } : {};
+    const parked = {};
+    this.channels.forEach((channel, index) => {
+      if (!channel.isFine && channel.parked !== null) {
+        const fine = channel.fineChannels[0];
+        parked[index] = fine && fine.parked !== null
+          ? channel.parked + fine.parked / MAX_DMX_VALUE
+          : channel.parked;
+      }
+    });
+    return Object.keys(parked).length ? { parked } : {};
   }
 
   /**
@@ -223,6 +374,8 @@ class Fixture {
    * @param {Object} rotation `{ x, y, z }`
    */
   setPose(position, rotation) {
+    if (History.on) History.record(this, 'position');
+    if (History.on) History.record(this, 'rotation');
     this._position = { x: position.x, y: position.y, z: position.z };
     this._rotation = {
       x: Fixture.degToRad(rotation.x),
@@ -238,6 +391,7 @@ class Fixture {
    * @type {Number}
    */
   set posX(xVal) {
+    if (History.on) History.record(this, 'position');
     if (!Number.isNaN(xVal)) {
       this._position.x = xVal;
       this.emitPose(true);
@@ -256,6 +410,7 @@ class Fixture {
    * @type {Number}
    */
   set posY(yVal) {
+    if (History.on) History.record(this, 'position');
     if (!Number.isNaN(yVal)) {
       this._position.y = yVal;
       this.emitPose(true);
@@ -274,6 +429,7 @@ class Fixture {
    * @type {Number}
    */
   set posZ(zVal) {
+    if (History.on) History.record(this, 'position');
     if (!Number.isNaN(zVal)) {
       this._position.z = zVal;
       this.emitPose(true);
@@ -292,6 +448,7 @@ class Fixture {
    * @type {Object}
    */
   set position(positionData) {
+    if (History.on) History.record(this, 'position');
     this._position = {
       x: positionData.x,
       y: positionData.y,
@@ -314,6 +471,7 @@ class Fixture {
    * @type {Number}
    */
   set rotX(xVal) {
+    if (History.on) History.record(this, 'rotation');
     this._rotation.x = Fixture.degToRad(xVal);
     this.emitPose(true);
   }
@@ -328,6 +486,7 @@ class Fixture {
    * @type {Number}
    */
   set rotY(yVal) {
+    if (History.on) History.record(this, 'rotation');
     this._rotation.y = Fixture.degToRad(yVal);
     this.emitPose(true);
   }
@@ -342,6 +501,7 @@ class Fixture {
    * @type {Number}
    */
   set rotZ(zVal) {
+    if (History.on) History.record(this, 'rotation');
     this._rotation.z = Fixture.degToRad(zVal);
     this.emitPose(true);
   }
@@ -356,6 +516,7 @@ class Fixture {
    * @type {Object}
    */
   set rotation(rotationData) {
+    if (History.on) History.record(this, 'rotation');
     this._rotation = {
       x: Fixture.degToRad(rotationData.x),
       y: Fixture.degToRad(rotationData.y),
@@ -374,6 +535,8 @@ class Fixture {
 
   set rotationRad(rotationData) {
     if (rotationData) {
+      if (History.on) History.record(this, 'rotation');
+
       this._rotation = {
         x: rotationData.x,
         y: rotationData.y,
@@ -403,6 +566,7 @@ class Fixture {
     this.modeName = this.modeNames[modeIndex];
     this.prepareChannels();
     this.setupFineChannels();
+    this.setupFamilies();
     this.setupQuickAccessors();
     this.setupOutput();
     // Channels the old mode didn't have keep their home value. Coarse channels first: writing a
@@ -423,8 +587,9 @@ class Fixture {
   }
 
   /**
-   * Plain channel rows for the channels widget: value, type, colour, attribute, name and the
-   * channel's ranges (shared profile capabilities, read only)
+   * Plain channel rows for the universe view's channels widget: the value that goes out (parked,
+   * programmer or playback), type, colour, attribute, name and the channel's ranges (shared profile
+   * capabilities, read only)
    *
    * @type {Object}
    */
@@ -439,7 +604,7 @@ class Fixture {
       color: channel.color,
       type: channel.type,
       id: channel.id + this.chStart,
-      value: channel.value.DMX,
+      value: channel.output,
       active: channel.active,
       qaIndex: channel.qaIndex,
       cell: channel.cell,
@@ -477,14 +642,27 @@ class Fixture {
   }
 
   /**
-   * Reads the colour of the first of some cells (see cell.access.js)
+   * Reads the colour that goes out (parked, programmer or playback) of the first of some cells
+   * (see cell.access.js)
    *
    * @public
    * @param {?Array<String>} [cells=null] Cell names, null for all
    * @returns {Array<Number>} RGB 0-255
    */
   getColor(cells = null) {
-    return readColor(this.channels, cells, (i) => this.channels[i].value.DMX);
+    return readColor(this.channels, cells, (i) => this.channels[i].output);
+  }
+
+  /**
+   * The colour of the light of the first of some cells, wheels and colour macros included, as the
+   * visualizer shows it (see cell.access.js lightColour): for colour previews
+   *
+   * @public
+   * @param {?Array<String>} [cells=null] Cell names, null for all
+   * @returns {Array<Number>} RGB 0-255
+   */
+  getLightColour(cells = null) {
+    return lightColour(this.channels, this.wheels || {}, cells, (i) => this.channels[i].output);
   }
 
   /**
@@ -499,14 +677,15 @@ class Fixture {
   }
 
   /**
-   * Reads the pan&tilt of the first of some cells (see cell.access.js)
+   * Reads the pan&tilt that goes out (parked, programmer or playback) of the first of some cells
+   * (see cell.access.js)
    *
    * @public
    * @param {?Array<String>} [cells=null] Cell names, null for all
    * @returns {Object} `pan`, `panFine`, `tilt`, `tiltFine` (0-255)
    */
   getPanTilt(cells = null) {
-    return readPanTilt(this.channels, cells, (i) => this.channels[i].value.DMX);
+    return readPanTilt(this.channels, cells, (i) => this.channels[i].output);
   }
 
   /**
@@ -644,6 +823,16 @@ class Fixture {
    */
   setChannel(id, value) {
     const channel = this.channels[id];
+    // A hand edit from the universe view goes to the programmer, above playback
+    if (Programmer.writing) {
+      Programmer.program(this, channel, value);
+      return;
+    }
+    // A playing cue's values go to its claim; the merge writes them once the tick's cues ran
+    if (Claims.writer) {
+      Claims.write(channel, value);
+      return;
+    }
     const clampedValue = Math.min(Math.max(Number(value) || 0, 0), MAX_DMX_VALUE);
     if (channel.fineChannels.length > 0) {
       // Fine channel takes the fractional part
@@ -668,6 +857,7 @@ class Fixture {
     this.modes = profile.modes; // Fixture's modes, shared with every fixture of this type
     this.prepareChannels(); // Prepare fixture's channels
     this.setupFineChannels();
+    this.setupFamilies();
     this.setupQuickAccessors();
     this.setupOutput();
   }
@@ -708,6 +898,75 @@ class Fixture {
   }
 
   /**
+   * Sets each channel's family and builds the fixture's slots: one per family it has, the channels
+   * a cue holding that family drives together (see claims.js). Runtime only
+   *
+   * @public
+   */
+  setupFamilies() {
+    const slots = [null, null, null, null];
+    this.channels.forEach((channel) => {
+      channel.family = familyOf(channel);
+      channel.slot = null;
+      if (channel.family < 0) return;
+      if (!slots[channel.family]) {
+        slots[channel.family] = markRaw({
+          family: channel.family,
+          channels: [],
+          cands: [],
+          top: null,
+          under: null,
+          fader: null,
+          live: false,
+          // The cue whose value it keeps once nobody holds it (Colour, Position, Beam)
+          keptFrom: null,
+        });
+      }
+      slots[channel.family].channels.push(channel);
+      channel.slot = slots[channel.family];
+    });
+    this.slots = markRaw(slots);
+    this.setupScales();
+    this.setupSnaps();
+  }
+
+  /**
+   * Marks the channels that jump instead of fading during a fade (claims.js `settle`): channels
+   * made of separate steps (families.js `snapOf`); fine channels follow their coarse channel.
+   * Runtime only
+   *
+   * @public
+   */
+  setupSnaps() {
+    this.channels.forEach((channel) => {
+      if (channel.isFine) return;
+      channel.snap = snapOf(channel);
+      channel.fineChannels.forEach((fine) => { fine.snap = channel.snap; });
+    });
+  }
+
+  /**
+   * Marks what the masters scale (models/DMX/master.model.js): level channels, else on a fixture
+   * without one its additive colour channels; fine channels follow their coarse channel
+   *
+   * @public
+   */
+  setupScales() {
+    const coarse = this.channels.filter((channel) => !channel.isFine);
+    const scales = coarse.map((channel) => scaleOf(channel));
+    const dimmed = scales.includes('level');
+    this.channels.forEach((channel) => { channel.scale = null; channel.coarse = null; });
+    coarse.forEach((channel, i) => {
+      const scale = scales[i];
+      channel.scale = scale === 'level' || (scale === 'colour' && !dimmed) ? scale : null;
+      channel.fineChannels.forEach((fine) => {
+        fine.coarse = channel;
+        fine.scale = channel.scale;
+      });
+    });
+  }
+
+  /**
    * Sets up fine channels
    *
    * @public
@@ -724,6 +983,7 @@ class Fixture {
    * @type {Boolean}
    */
   set invertPan(invert) {
+    if (History.on) History.record(this, 'invertPan');
     this._invertPan = !!invert;
     this.setupOutput();
   }
@@ -738,6 +998,7 @@ class Fixture {
    * @type {Boolean}
    */
   set invertTilt(invert) {
+    if (History.on) History.record(this, 'invertTilt');
     this._invertTilt = !!invert;
     this.setupOutput();
   }
@@ -752,6 +1013,7 @@ class Fixture {
    * @type {Boolean}
    */
   set swapPanTilt(swap) {
+    if (History.on) History.record(this, 'swapPanTilt');
     this._swapPanTilt = !!swap;
     this.setupOutput();
   }

@@ -1,16 +1,20 @@
 <template>
   <button
     class="uikit_button"
-    :style="{background: toggled && color ? color : 'var(--secondary-dark)' }"
-    :class="{ disabled, toggled, toggleable, square }"
+    :style="{background: (toggled || filled) && color ? color : 'var(--secondary-dark)' }"
+    :class="{ disabled, toggled, toggleable, square, filled }"
     @click.stop="handleClick"
   >
     <uk-icon
       v-if="icon"
       class="uikit_button_icon"
+      :class="{ with_label: !!label }"
       :name="icon"
     />
-    <h4>{{ label }}</h4>
+    <!-- An icon-only button keeps its icon centred -->
+    <h4 v-if="label">
+      {{ label }}
+    </h4>
   </button>
 </template>
 
@@ -22,6 +26,7 @@
  * @story Square {"label":"square", "square": true, "value": false}
  * @story Toggle {"label":"toggle", "toggleable": true, "value": false}
  * @story Icon {"label":"Icon", "toggleable": true, "value": false, "icon":"new"}
+ * @story Filled {"label":"connect", "filled": true, "color": "var(--accent-green)"}
  */
 export default {
   name: 'UkButton',
@@ -49,6 +54,11 @@ export default {
      * Whether alternate "square" styling should be applied
      */
     square: Boolean,
+    /**
+     * Opt-in: the button always shows its `color` (an action that carries a meaning, such as
+     * Connect / Disconnect), not only while toggled
+     */
+    filled: Boolean,
     /**
      * The button's current value. Either true or false.
      */
@@ -123,8 +133,14 @@ export default {
   padding: 0 var(--space-6);
   opacity: .9;
 }
-.uikit_button:not(.disabled):not(.toggleable){
+.uikit_button:not(.disabled):not(.toggleable):not(.filled){
   background: var(--secondary-dark)!important;
+}
+.uikit_button.filled h4 {
+  color: var(--on-color-text);
+}
+.uikit_button.filled.disabled {
+  opacity: .4;
 }
 .uikit_button.toggleable{
   background: var(--secondary-darker);
@@ -153,6 +169,9 @@ export default {
 .disabled h4{
   color: var(--secondary-light)!important;
 }
+.uikit_button_icon.with_label {
+  margin-right: var(--space-4);
+}
 .disabled .uikit_button_icon{
   fill: var(--secondary-light)!important;
 }
@@ -161,7 +180,6 @@ export default {
 }
 .uikit_button_icon{
   fill: var(--secondary-lighter);
-  margin-right:var(--space-4);
   height:var(--icon-sm)!important;
   width:14px!important
 }

@@ -33,6 +33,9 @@
   --accent-gold: #E2C753;
   --accent-orange: #E76D58;
   --accent-red: #E25D6A;
+  /* A status that needs attention (a gateway skipping frames). Not in the colour palette: it
+     stays apart from gold (connecting) and red (lost), which --accent-orange doesn't */
+  --accent-amber: #E8943A;
 
   /* Content on a coloured surface (cue tiles, chase cells): the same in both themes, since the
      colour under it is the cue's or the chase's own */
@@ -65,6 +68,8 @@
   --secondary-light: #00000033;
   --secondary-dark: #0000001A;
   --secondary-darker: #0000001D;
+
+  --accent-amber: #9A5700; /* readable as text on the light panels */
 }
 
 /** Design scale: spacing, type, sizes, radii, borders. Steps, not pixel values: a step's value can
@@ -109,6 +114,8 @@
 
   --border-width: 1px;
 
+  --opacity-dimmed: 0.35; /* an option that can't be picked, a family another cue holds */
+
   --widget-width-sm: 250px;
   --widget-width-md: 300px;
   --widget-width-lg: 350px;
@@ -119,8 +126,9 @@
 /** Fixed geometry: sizes the code computes with. Never part of the scale, never snapped. Each is
     also exported by src/views/utils/geometry.js, which the code reads: change both together. **/
 :root {
-  --cue-tile-width: 100px; /* cue pool grid: group.modifier.widget.cuepool.vue computeCueStyle */
-  --cue-tile-height: 81px;
   --chase-row-height: 26px; /* group pool chase rows: uikit.cue.container.vue, uikit.cue.vue */
   --select-option-height: 25px; /* uk-select options: computeOptionListStyle */
+  --output-head-height: 30px; /* Outputs flow: a column's header (a widget header's height) */
+  --output-column-width: 170px; /* Outputs flow: the universes and gateways columns */
+  --output-wire-gap: 48px; /* Outputs flow: the room the wires cross between columns */
 }

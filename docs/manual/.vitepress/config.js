@@ -173,6 +173,9 @@ export default {
           text: 'Scenes',
           link: '/programming/scenes',
         }, {
+          text: 'Presets',
+          link: '/programming/palettes',
+        }, {
           text: 'Effects',
           link: '/programming/effects',
         }, {

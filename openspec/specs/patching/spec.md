@@ -331,3 +331,103 @@ on the first row, 1 m right of its rightmost fixture.
 #### Scenario: Every row taken
 - **WHEN** every hung row already holds a fixture at X 0 and two more fixtures are patched
 - **THEN** they go on Y −3 m at X 1 and 2 m, right of the fixture already there
+
+### Requirement: Universe-view edits reach every selected fixture
+
+A value set in the universe view (a channel fader or value, a channel preset, the colour picker,
+pan/tilt) SHALL apply to every selected fixture of that universe, and the faders SHALL show the
+first selected fixture. A channel value SHALL go to the channels of the same function on each
+fixture (the same cells where they exist); fixtures without that channel SHALL be left alone.
+
+#### Scenario: Two fixtures of different types
+
+- **GIVEN** a MAC Aura and a generic PAR selected, the Aura first
+- **WHEN** the operator sets the Dimmer fader to 200
+- **THEN** both fixtures' Dimmer channels carry 200
+
+#### Scenario: A channel one fixture lacks
+
+- **GIVEN** a moving head and a PAR without pan selected
+- **WHEN** the operator moves pan
+- **THEN** the moving head pans and the PAR is unchanged
+
+### Requirement: Colour and aim across fixture types
+
+The colour picker SHALL mix the colour on each selected fixture's own colour channels. Pan/tilt
+SHALL set the same angle on each selected fixture whose pan and tilt ranges are known, and the same
+DMX values otherwise.
+
+#### Scenario: Same colour
+
+- **GIVEN** an RGBW fixture and an RGB fixture selected
+- **WHEN** the operator picks orange in the colour picker
+- **THEN** both show orange, each from its own colour channels
+
+#### Scenario: Same angle
+
+- **GIVEN** two moving heads with different pan ranges (540° and 360°) selected
+- **WHEN** the operator sets pan to 90° from the first
+- **THEN** both point 90° from their pan centre
+
+### Requirement: Park and Clear are in the channel's menu
+
+A channel's range menu (its box under the value) SHALL start with **Park at <value>**, which parks
+that channel at that value (the first selected fixture's) on every selected fixture, or **Unpark** when the channel is
+parked, which frees it on every selected fixture. While the channel is in the programmer,
+**Clear** SHALL follow it. The ranges come after them.
+
+#### Scenario: Parking a hazer
+
+- **GIVEN** a hazer fixture selected, its output channel at 76
+- **WHEN** the operator opens the channel's menu and picks **Park at 76**
+- **THEN** the channel is parked at 76 and the menu now starts with **Unpark**
+
+#### Scenario: Clear in the menu
+
+- **GIVEN** a selected fixture's Dimmer in the programmer
+- **WHEN** the operator opens the Dimmer's menu
+- **THEN** it reads **Park at <value>**, then **Clear**, then the Dimmer's ranges
+
+### Requirement: Pan/Tilt in degrees
+The Pan/Tilt widget's pad and fields SHALL show pan and tilt in degrees from the middle of the
+first selected fixture's ranges (for example −270° to +270° for a 540° pan), using default ranges
+of 540° and 270° when the fixture's profile gives none. A degree value set SHALL be written with
+its fine channel where the fixture has one. Pan and tilt SHALL still be saved in DMX.
+
+#### Scenario: A 540° pan
+- **GIVEN** a MAC Aura (540° pan) at pan DMX 191, fine 0
+- **THEN** its Pan field reads 135°
+
+#### Scenario: Typing degrees
+- **WHEN** the operator types −90 in Pan on a fixture with a 540° pan and 16-bit pan
+- **THEN** its pan channels carry 85 and 0 (85 is a third of the way through 255)
+
+### Requirement: Pan/Tilt fine channels
+Each axis SHALL have a **Fine** field (DMX 0–255) after its degrees. **Set fine channels** SHALL
+grey the degree fields and enable the Fine fields, and the pad SHALL then move a second (pink)
+tick setting the fine channels; unchecked, the Fine fields SHALL be greyed and show the fine
+values. A Fine value set SHALL keep the coarse value.
+
+#### Scenario: Nudge with Fine
+- **GIVEN** a MAC Aura at Pan 0°, fine 128, and Set fine channels checked
+- **WHEN** the operator types 200 in Pan's Fine
+- **THEN** its pan fine channel carries 200, its coarse pan is unchanged, and Pan reads 0.6°
+
+### Requirement: Pan and Tilt start at the centre
+A newly patched OFL fixture's Pan and Tilt SHALL start at the middle of their ranges (coarse 127,
+fine 128: 0°, 0°). GDTF fixtures SHALL start at their profile's home values. Other OFL channels
+SHALL start at 0.
+
+#### Scenario: A new head
+- **WHEN** the operator patches a MAC Aura
+- **THEN** its Pan/Tilt reads 0° and 0°
+
+### Requirement: Aiming matches the visualizer
+Aiming a fixture at a spot or a direction (Spread's path, aimed presets) SHALL give the pan and
+tilt that make the visualizer draw its beam that way, for OFL and GDTF fixtures, hung or standing,
+and allowing for *Invert pan*, *Invert tilt* and *Swap pan/tilt*.
+
+#### Scenario: Aim at a floor point
+- **GIVEN** a hung MAC Aura at x −7.5 m, height 11.5 m
+- **WHEN** it is aimed at the stage centre
+- **THEN** the visualizer draws its beam from the fixture to the stage centre

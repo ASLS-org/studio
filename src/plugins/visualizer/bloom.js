@@ -13,6 +13,14 @@ const GLOW_CELL = 1.2;
 // A glowing cell's halo sits in front of its face (diffuse emitter), a lens's inside the lens
 const GLOW_CELL_OFFSET = 0.04; // meters
 const GLOW_STRENGTH = [0.6, 1.6]; // glow strength limits over the light output
+// Glare: a lens seen from inside its own beam. Full within the field angle, fading over GLARE_FADE
+// degrees past it to the side glow; it grows with the light output (log2 of 1 + output), so a wide
+// beam glares from anywhere in its cone and a narrow one only near its axis
+const GLARE_FADE = 8; // degrees
+const GLARE_SIZE = 0.6; // extra size per doubling of light output
+const GLARE_STRENGTH = 0.5; // extra strength per doubling of light output
+const GLARE_MAX = 1.0; // glare radius limit, meters
+const SIDE_GLOW = [0.15, 0.45]; // a lens seen from outside its beam: base, plus by facing³
 const GLOW_BLOOM = 0.5; // share of the lens glows in the bloom
 const GLOW_OFFSET = -0.01; // glow centre behind the lens, in meters, so it sits in the lens
 // Depth pulled toward the camera, plus the glow's own size: the whole glow stays in front of the
@@ -22,8 +30,8 @@ const BLOOM_LEVELS = 4;
 const BLOOM_THRESHOLD = 1.2; // light below this doesn't bloom (only beam cores and lenses)
 const BLOOM_STRENGTH = 0.25;
 
-// One camera-facing quad per beam at its lens, brighter when looking into the beam: sized from the
-// lens, scaled by the light output within limits, so faint cells still show
+// One camera-facing quad per beam at its lens: sized from the lens, scaled by the light output
+// within limits, so faint cells still show; seen from inside the beam it glares (GLARE_*)
 const GLOW_VERTEX = /* glsl */`
 ${BEAM_GLSL}
 uniform float uOffset;
@@ -37,14 +45,24 @@ void main() {
   // Glowing cells emit over a wide angle: they fade much less than a lens when seen from aside
   bool cell = o.w < 0.01;
   vec3 centre = o.xyz + axis * (cell ? ${GLOW_CELL_OFFSET.toFixed(3)} : uOffset);
-  float facing = max(dot(axis, normalize(cameraPosition - centre)), 0.0);
+  float cosOff = dot(axis, normalize(cameraPosition - centre));
+  float facing = max(cosOff, 0.0);
   float facing3 = facing * facing * facing;
   vec4 lens = beamTexel(gl_InstanceID, 12);
   float only = cell ? ${GLOW_ONLY.toFixed(2)} : 1.0;
-  float aside = cell ? 0.4 + 0.6 * facing : 0.15 + 0.85 * facing3;
-  float grow = cell ? 0.8 + 0.4 * facing : 0.6 + 1.4 * facing3;
+  // Inside the beam's field (1), fading to the side glow (0) past its edge
+  float fieldHalf = atan(max(beamTexel(gl_InstanceID, 9).w, 1e-3));
+  float off = acos(clamp(cosOff, -1.0, 1.0));
+  float inBeam = cell ? 0.0
+    : 1.0 - smoothstep(fieldHalf, fieldHalf + radians(${GLARE_FADE.toFixed(1)}), off);
+  float side = ${SIDE_GLOW[0].toFixed(2)} + ${SIDE_GLOW[1].toFixed(2)} * facing3;
+  float aside = cell ? 0.4 + 0.6 * facing : mix(side, 1.0, inBeam);
+  float grow = cell ? 0.8 + 0.4 * facing : mix(0.6 + 0.6 * facing3, 2.0, inBeam);
+  float doublings = log2(1.0 + max(lens.y, 0.0));
   float radius = clamp(lens.x * ${GLOW_LENS.toFixed(2)}, ${GLOW_MIN.toFixed(3)}, ${GLOW_MAX.toFixed(3)});
-  float size = radius * only * (0.5 + 0.5 * c.a) * grow;
+  float size = radius * only * (0.5 + 0.5 * c.a) * grow
+    * (1.0 + ${GLARE_SIZE.toFixed(2)} * inBeam * doublings);
+  size = min(size, ${GLARE_MAX.toFixed(2)});
   vec4 view = viewMatrix * vec4(centre, 1.0);
   view.xy += position.xy * size;
   // Depth only is pulled toward the camera: the glow stays on the lens on screen, in front of the
@@ -53,7 +71,8 @@ void main() {
   vec4 lifted = projectionMatrix * vec4(view.xy, min(view.z + lift, -1e-3), 1.0);
   vDisk = position.xy;
   float strength = cell ? ${GLOW_CELL.toFixed(2)}
-    : clamp(lens.y, ${GLOW_STRENGTH[0].toFixed(2)}, ${GLOW_STRENGTH[1].toFixed(2)});
+    : clamp(lens.y, ${GLOW_STRENGTH[0].toFixed(2)}, ${GLOW_STRENGTH[1].toFixed(2)})
+      + ${GLARE_STRENGTH.toFixed(2)} * inBeam * doublings;
   vColor = c.rgb * c.a * strength * aside * uExposure;
   gl_Position = projectionMatrix * view;
   gl_Position.z = lifted.z / lifted.w * gl_Position.w;
@@ -97,8 +116,11 @@ uniform float uThreshold;
 in vec2 vUv;
 out highp vec4 outColor;
 void main() {
+  // On the brightest channel, the colour scaled: a threshold per channel would keep only the
+  // dominant one (a bright tungsten lens blooming orange-red)
   vec3 c = texture(uSource, vUv).rgb;
-  outColor = vec4(max(c - uThreshold, 0.0), 1.0);
+  float peak = max(max(c.r, c.g), c.b);
+  outColor = vec4(peak > uThreshold ? c * ((peak - uThreshold) / peak) : vec3(0.0), 1.0);
 }
 `;
 

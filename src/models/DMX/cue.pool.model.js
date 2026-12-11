@@ -1,5 +1,7 @@
 import Effect from './effect.model';
 import Scene from './scene.model';
+import { reactive, toRaw } from '../utils/reactivity';
+import History from './history';
 
 /**
  * Cue types enumeration
@@ -17,8 +19,14 @@ const CUE_TYPES = {
  * @classdesc Pool of cue instances
  */
 class CuePool {
-  constructor() {
+  /**
+   * @param {Array<Array>} [stage] the family stacks of the pool's group (claims.js)
+   * @param {Object} [output] the group's master factor `{ factor }` (master.model.js)
+   */
+  constructor(stage = null, output = null) {
     this.cues = [];
+    this.stage = stage;
+    this.output = output;
   }
 
   /**
@@ -54,18 +62,48 @@ class CuePool {
    * @param {Object} cue cue instance
    */
   addExisting(cue) {
-    this.cues.push(cue);
+    toRaw(cue).stage = this.stage;
+    toRaw(cue).output = this.output;
+    this.add(cue);
   }
 
   /**
-   * Creates a new cue instance from provided configuraion data and pushes it to the pool
+   * Appends a cue, as an undoable change
+   *
+   * @private
+   * @param {Object} cue
+   */
+  add(cue) {
+    const index = this.cues.length;
+    History.change(
+      () => reactive(this).delete(cue),
+      () => reactive(this).insert(cue, index),
+      () => this.cues.push(cue),
+      'Add Cue',
+    );
+  }
+
+  /**
+   * Puts a cue (it comes back stopped) back at an index (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {Object} cue
+   * @param {Number} index
+   */
+  insert(cue, index) {
+    this.cues.splice(Math.min(index, this.cues.length), 0, cue);
+  }
+
+  /**
+   * Creates a cue instance from configuration data, without adding it to the pool (Group.loadCues
+   * reads an older cue's families before adding it)
    *
    * @public
    * @param {Object} cueData cue configuration object
    * @return {Object} Cue instance
    * @see Cue
    */
-  addRaw(cueData) {
+  build(cueData) {
     let cue;
     switch (cueData.type) {
       case CUE_TYPES.SCENE:
@@ -78,7 +116,22 @@ class CuePool {
         throw new Error('Unsupported cue type provided.');
     }
     cue.id = cueData.id !== undefined ? cueData.id : this.genCueId();
-    this.cues.push(cue);
+    cue.stage = this.stage;
+    cue.output = this.output;
+    return cue;
+  }
+
+  /**
+   * Creates a new cue instance from provided configuraion data and pushes it to the pool
+   *
+   * @public
+   * @param {Object} cueData cue configuration object
+   * @return {Object} Cue instance
+   * @see Cue
+   */
+  addRaw(cueData) {
+    const cue = this.build(cueData);
+    this.add(cue);
     return cue;
   }
 
@@ -91,9 +144,15 @@ class CuePool {
   delete(cue) {
     const cueIndex = this.cues.findIndex((item) => item.id === cue.id);
     if (cueIndex > -1) {
-      // A playing cue's Live animation would otherwise keep driving its fixtures
-      if (cue.animationId != null) cue.cue(false);
-      this.cues.splice(cueIndex, 1);
+      // Stopped at once (no fade-out), its claims released: playing, and from a chase item
+      cue.stopNow();
+      cue.releaseItem();
+      History.change(
+        () => reactive(this).insert(cue, cueIndex),
+        () => reactive(this).delete(cue),
+        () => this.cues.splice(cueIndex, 1),
+        'Delete Cue',
+      );
     } else {
       throw new Error('Could not find cue in cue pool');
     }
@@ -117,14 +176,7 @@ class CuePool {
    * @returns {Number} The cue's unique ID
    */
   genCueId() {
-    return this.chases.reduce(
-      (prev, current) => (
-        (prev && prev.id > current.id)
-          ? prev.id
-          : current.id
-      ),
-      -1,
-    ) + 1;
+    return this.cues.reduce((max, cue) => Math.max(max, Number(cue.id)), -1) + 1;
   }
 
   /**

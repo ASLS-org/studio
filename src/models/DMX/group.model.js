@@ -4,6 +4,9 @@ import CuePool from './cue.pool.model';
 import ChasePool from './chase.pool.model';
 import Modifier from './modifier.model';
 import FixturePool from './fixture.pool.model';
+import { markRaw } from '../utils/reactivity';
+import { FAMILY_COUNT, FAMILY_KEYS } from './families';
+import History from './history';
 
 /**
  * List of available modifier types
@@ -23,6 +26,15 @@ const MODIFIER_TYPES = [
  */
 class Group {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Group';
+  }
+
+  /**
    * Creates an instance of Group.
    * @param {Object} [data={}] group configuration object
    * @param {Number} data.id the group's unique ID
@@ -31,13 +43,21 @@ class Group {
    */
   constructor(data = {}) {
     if (!data.isStub) {
+      History.created(this);
       this.id = data.id;
       this.name = data.name;
       this._fixtures = [];
       this.modifiers = [];
       this.fixturePool = new FixturePool();
-      this.cuePool = new CuePool();
+      // One stack per family of the tokens playing it in the group (claims.js), runtime only
+      this.familyStacks = markRaw([[], [], [], []]);
+      // What the masters let through of the group's playback (Master.prepare, once per tick),
+      // read by its cues' claim tokens when frames are packed. Runtime only
+      this.output = markRaw({ factor: 1 });
+      this.cuePool = new CuePool(this.familyStacks, this.output);
       this.chasePool = new ChasePool();
+      // The masters (never saved: a show opens at full): dimmer knob (DMX 0-255), Isolate,
+      // Blackout
       this.solo = false;
       this.disabled = false;
       this._color = data.color;
@@ -46,14 +66,18 @@ class Group {
   }
 
   /**
-   * Group color
+   * Group color. Its chases still in the previous colour follow it; chases given a colour of their
+   * own keep it. The colour it already has changes nothing
    *
    * @type {String}
    */
   set color(color) {
+    const previous = this.color;
+    if (color === previous) return;
+    if (History.on) History.record(this, 'color');
     this._color = color;
     this.chasePool.chases.forEach((chase) => {
-      chase.color = this.color;
+      if (chase.color === previous) chase.color = this.color;
     });
   }
 
@@ -71,7 +95,24 @@ class Group {
    * @type {String}
    */
   set name(name) {
+    if (History.on) History.record(this, 'name');
     this._name = name;
+  }
+
+  /**
+   * Stops what the group plays (it is being deleted): its cues at once, claims released, and its
+   * chases. Its content stays, so Undo can put the group back
+   *
+   * @public
+   */
+  stopPlayback() {
+    this.chasePool.chases.forEach((chase) => {
+      if (chase.animationId != null) chase.cue(false);
+    });
+    this.cuePool.cues.forEach((cue) => {
+      cue.stopNow();
+      cue.releaseItem();
+    });
   }
 
   /**
@@ -89,10 +130,7 @@ class Group {
       })),
       cues: this.cuePool.cues.map((c) => c.showData),
       chases: this.chasePool.chases.map((c) => c.showData),
-      solo: this.solo,
-      disabled: this.disabled,
       color: this.color,
-      master: this.master,
     };
   }
 
@@ -183,6 +221,45 @@ class Group {
   }
 
   /**
+   * Adds the cues of a show file. A cue saved without a family, or as a Look (several families),
+   * is split into one cue per family it sets, in family order, each with only that family's
+   * content: the first keeps its id and the channels of no family, the others get ids after every
+   * saved one; a cue setting no family is an Intensity cue
+   *
+   * @public
+   * @param {Array<Object>} cuesData cue configuration objects
+   * @returns {Map<Number, Array<Object>>} the cues each saved id was loaded as
+   */
+  loadCues(cuesData) {
+    let nextId = cuesData.reduce((max, c) => Math.max(max, Number(c.id) || 0), -1) + 1;
+    const parts = new Map();
+    cuesData.forEach((cueData) => {
+      if (FAMILY_KEYS.includes(cueData.family)) {
+        parts.set(cueData.id, [this.addCue(cueData)]);
+        return;
+      }
+      const whole = this.cuePool.build({ ...cueData, fixtures: this.fixturePool.fixtures });
+      const used = whole.usedFamilies;
+      const families = [];
+      for (let f = 0; f < FAMILY_COUNT; f++) if (used[f]) families.push(f);
+      if (families.length < 2) {
+        parts.set(cueData.id, [this.addCue({ ...cueData, family: FAMILY_KEYS[families[0] || 0] })]);
+        return;
+      }
+      parts.set(cueData.id, families.map((family, i) => {
+        // The first part also keeps the channels of no family, and the waves of a family the
+        // cue doesn't use (on inactive fixtures)
+        const keeps = i === 0
+          ? (f) => f === family || f < 0 || !used[f]
+          : (f) => f === family;
+        const id = i === 0 ? cueData.id : nextId++;
+        return this.addCue({ ...whole.familyData(keeps), id, family: FAMILY_KEYS[family] });
+      }));
+    });
+    return parts;
+  }
+
+  /**
    * Removes a cue from the group's cue pool
    *
    * @public
@@ -200,13 +277,18 @@ class Group {
    *
    * @public
    * @param {Object} chase handle to chase to be added
+   * @param {Map<Number, Array<Object>>} [parts] the cues each loaded cue id became (loadCues): a
+   * split cue's lane is copied for each part, with the same items
    */
-  addChase(chase) {
+  addChase(chase, parts) {
     chase.color = chase.color || this.color;
-    chase.cues = chase.cues ? chase.cues.map((cue) => ({
-      cue: this.cuePool.getFromId(cue.cue),
-      items: cue.items,
-    })) : this.cuePool.cues;
+    chase.cues = chase.cues ? chase.cues.flatMap((lane) => {
+      const cues = (parts && parts.get(lane.cue)) || [this.cuePool.getFromId(lane.cue)];
+      return cues.map((cue, i) => ({
+        cue,
+        items: i === 0 ? lane.items : (lane.items || []).map((item) => ({ ...item })),
+      }));
+    }) : this.cuePool.cues;
 
     return this.chasePool.addRaw(chase);
   }
@@ -249,19 +331,6 @@ class Group {
     this.chasePool.chases.forEach((chase) => {
       if (except.id !== chase.id) chase.cue(false);
     });
-  }
-
-  /**
-   * Manually remove group instance reference from memory
-   *
-   * @private
-   * @param {Object} instance handle to group instance to be freed
-   */
-  static deleteInstance(instance) {
-    Object.keys(instance).forEach((prop) => {
-      delete instance[prop];
-    });
-    instance = null;
   }
 }
 

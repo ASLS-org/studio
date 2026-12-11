@@ -1,13 +1,17 @@
 <template>
   <uk-flex>
-    <widget-curve :fade="scene ? scene.fadeIn : undefined" />
-    <!--
-      TODO: Check if fadeout is necessary in this mode.
-      It seem like t could only be confusing ? Would
-      having a custom blackout or reset position scene with fade
-      make more sense ?
-    -->
-    <!-- <widget-curve :fade="scene ? scene.fadeOut : undefined" /> -->
+    <!-- Fade in from what the fixtures show when started, then hold; fade out when turned off,
+      into what takes its families back -->
+    <widget-curve
+      class="scene_fade_in"
+      :fade="scene ? scene.fadeIn : undefined"
+      timed
+    />
+    <widget-curve
+      class="scene_fade_out"
+      :fade="scene ? scene.fadeOut : undefined"
+      timed
+    />
     <widget-scene-fixtures
       v-show="fixtureValue"
       :scene="scene ? scene : undefined"
@@ -27,6 +31,8 @@
       tabindex="0"
       :channels="channelValues"
       toggleable
+      :spread-target="makeSpreadTarget"
+      :spreadable="selectedFixtureValues.length > 1"
       class="modifier_widget"
       @input="updateFixtureChannels"
     />
@@ -35,20 +41,39 @@
       ref="colorPicker"
       tabindex="0"
       :rgb-data="fixtureValue ? fixtureValue.getColor(selectedCells) : undefined"
+      :model-value="fixtureValue ? fixtureValue.getColor(selectedCells) : undefined"
+      :presets-savable="savable.colour"
+      :spread-target="makeSpreadTarget"
+      :spreadable="selectedFixtureValues.length > 1"
       @input="updateFixtureColor"
+      @preset="applyPreset"
+      @save-preset="savePreset"
     />
     <widget-pan-tilt
       v-show="panTiltPickerState && fixtureValue"
       ref="panTiltPicker"
       tabindex="0"
       :pan-tilt="fixtureValue ? fixtureValue.getPanTilt(selectedCells) : undefined"
+      :ranges="panTiltRanges"
+      :presets-savable="savable.position"
+      :spread-target="makeSpreadTarget"
+      :spreadable="selectedFixtureValues.length > 1"
       @input="updateFixturePanTilt"
+      @preset="applyPreset"
+      @save-preset="savePreset"
     />
   </uk-flex>
 </template>
 
 <script>
 import { sameRanges } from '@/views/utils/channel.presets';
+import {
+  FAMILIES, FAMILY_KEYS, familyAt, familyIndex, familyOfAttribute,
+} from '@/models/DMX/families';
+import Palettes from '@/models/DMX/palettes';
+import { savePreset } from '@/views/utils/presets';
+import { rangesOf } from '@/models/DMX/aim';
+import { sceneTarget } from '@/views/utils/spread.target';
 import WidgetCurve from '../_widgets/modifier.widget.curve.vue';
 import WidgetColorPicker from '../_widgets/modifier.widget.colorpicker.vue';
 import WidgetPanTilt from '../_widgets/modifier.widget.pantilt.vue';
@@ -81,6 +106,26 @@ export default {
     },
   },
   computed: {
+    /**
+     * The shown fixture's pan and tilt ranges (degrees), for Pan/Tilt
+     *
+     * @type {Object}
+     */
+    panTiltRanges() {
+      return rangesOf(this.fixtureValue ? this.fixtureValue.fixture : null);
+    },
+    /**
+     * Whether the scene's selected fixtures have a colour, a position to save as a preset
+     *
+     * @type {{colour: Boolean, position: Boolean}}
+     */
+    savable() {
+      const fixtures = this.selectedFixtureValues.map((value) => value.fixture);
+      const read = this.scene ? Palettes.sceneReader(this.scene) : () => null;
+      const has = (family) => Object.keys(Palettes.capture(fixtures, family, read).values)
+        .length > 0;
+      return { colour: has('colour'), position: has('position') };
+    },
     /**
      * Fixture ids selected in the group (shared with its fixture pool)
      *
@@ -116,7 +161,8 @@ export default {
      * @type {Boolean}
      */
     colorPickerState() {
-      return this.selectedFixtureValues.some((f) => f.fixture.hasColor);
+      return this.showsFamily(FAMILIES.COLOUR)
+        && this.selectedFixtureValues.some((f) => f.fixture.hasColor);
     },
     /**
      * Whether a selected fixture has pan or tilt
@@ -124,7 +170,8 @@ export default {
      * @type {Boolean}
      */
     panTiltPickerState() {
-      return this.selectedFixtureValues.some((f) => f.fixture.hasPan || f.fixture.hasTilt);
+      return this.showsFamily(FAMILIES.POSITION)
+        && this.selectedFixtureValues.some((f) => f.fixture.hasPan || f.fixture.hasTilt);
     },
     /**
      * Cells the controls apply to, null for all (remembered with the group)
@@ -146,7 +193,8 @@ export default {
         const ranks = new Map();
         fixtureValue.fixture.channels.forEach((channel, index) => {
           const entry = fixtureValue.entryOf(index);
-          if (!entry) return;
+          // A scene shows its family's channels (fine ones included) and those of no family
+          if (!entry || !this.showsFamily(familyOfAttribute(channel.attribute))) return;
           let key;
           if (!channel.cell) {
             key = `fixture|${channel.type}|${channel.color}|${channel.qaIndex}`;
@@ -203,6 +251,59 @@ export default {
   },
   methods: {
     /**
+     * Spread in the scene: its values of the selected fixtures, in the order picked
+     *
+     * @public
+     * @returns {Object} a spread target
+     */
+    makeSpreadTarget() {
+      return sceneTarget(
+        this.selectedFixtureValues.slice(),
+        this.selectedCells,
+        () => this.$show.refreshSaveState(),
+      );
+    },
+    /**
+     * A saved preset picked: the scene's selected fixtures take its values and link to it
+     *
+     * @public
+     * @param {Palette} preset
+     */
+    applyPreset(preset) {
+      // A scene sets its own family only
+      if (this.scene?.family && preset.family !== this.scene.family) return;
+      Palettes.applyScene(preset, this.selectedFixtureValues);
+      this.$show.refreshSaveState();
+    },
+    /**
+     * SAVE in the colour picker or Pan/Tilt: the scene's values of its selected fixtures, as a
+     * new preset or into an existing one
+     *
+     * @public
+     * @param {Object} data `{ family, name, into }`
+     */
+    savePreset({ family, name, into }) {
+      if (!this.scene) return;
+      savePreset(this.$show, {
+        family,
+        name,
+        into,
+        fixtures: this.selectedFixtureValues.map((value) => value.fixture),
+        read: Palettes.sceneReader(this.scene),
+      });
+    },
+    /**
+     * Whether the scene's editor shows a family: its own, and the channels of no family
+     *
+     * @public
+     * @param {Number} family family index (-1: none)
+     * @returns {Boolean}
+     */
+    showsFamily(family) {
+      const own = this.scene?.family;
+      return !own || family < 0 || familyIndex(own) === family;
+    },
+    /**
      * Selects fixtures of the group (a new main fixture shows all its cells again)
      *
      * @public
@@ -230,12 +331,19 @@ export default {
      */
     updateFixtureChannels(channel) {
       channel.targets.forEach((target) => {
-        target.fixtureValue.setQuickAccessor({
+        const { fixtureValue } = target;
+        fixtureValue.setQuickAccessor({
           type: target.type,
           qaIndex: target.qaIndex,
           value: channel.value,
           active: channel.active,
         });
+        // A value set by hand: the fixture no longer follows its palette for that family
+        const accessor = fixtureValue.getQuickAccessor(target);
+        if (accessor) {
+          const { channels } = fixtureValue.fixture;
+          fixtureValue.unlink(FAMILY_KEYS[familyAt(channels, accessor.id - 1)]);
+        }
       });
     },
     /**
@@ -247,6 +355,7 @@ export default {
     updateFixtureColor(rgbValue) {
       this.selectedFixtureValues.forEach((fixtureValue) => {
         fixtureValue.setColor(rgbValue, this.selectedCells);
+        fixtureValue.unlink('colour');
       });
     },
     /**
@@ -262,6 +371,7 @@ export default {
     updateFixturePanTilt(panTilt) {
       this.selectedFixtureValues.forEach((fixtureValue) => {
         fixtureValue.setPanTilt(panTilt, this.selectedCells);
+        fixtureValue.unlink('position');
       });
     },
   },

@@ -9,15 +9,18 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 ├─ fixturePool  FixturePool → Fixture → Channel (runtime value per fixture)
 │                Fixture.profile → shared, frozen FixtureProfile (src/models/fixtures/):
 │                modes → channels { type, attribute, fine, capabilities, lookup }
-├─ universePool UniversePool → Universe        (patch map, 512-byte frame, .stream)
+├─ universePool UniversePool → Universe        (patch map, 512-byte frame; packed frames → sink)
 ├─ groupPool    GroupPool → Group
 │                ├─ fixturePool (shared Fixture refs, via addExisting)
 │                ├─ cuePool  CuePool → Cue → Scene | Effect
 │                │            Scene: per-fixture channel values + Fade (Bézier in/out)
 │                │            Effect: EffectPreset waves (sine/triangle/square), phase, spread
 │                └─ chasePool ChasePool → Chase → CueItemPool → CueItem (bar-grid timeline)
-├─ master       Master: triggers chase "rows" (same chase id) across all groups
-├─ outputPool   OutputPool → WscConnection (plugins/wsc.connection.js)
+├─ palettePool  PalettePool → Palette (named Colour, Position or Beam values per fixture)
+│                aim.js: pan/tilt in degrees, aiming at a spot or a direction as the
+│                visualizer draws it (OFL +pan one way, GDTF the other; invert and swap)
+├─ master       Master: chase "rows" across all groups; grand master, DBO, group factors
+├─ outputPool   OutputPool → WscGateway (plugins/wsc.connection.js) + DmxRoute (route.model.js)
 └─ Live         live.model.js: singleton clock, BPM, tap tempo, animation pool
 ```
 
@@ -52,15 +55,38 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   scene's `FixtureValue` (`getColor(cells)`, `setPanTilt(value, cells)`; `color` / `panTilt` are
   all cells). Effects write precomputed per-cell targets (`FXFixture.targets`), never quick
   accessors.
-- GDTF channels start at their home value (`profileChannel.defaultValue`, runtime only, never
-  saved); OFL channels start at 0 (their `defaultValue` isn't read, to keep shows unchanged).
+- Channels start at `profileChannel.defaultValue` (runtime only, never saved): GDTF's home value,
+  OFL's `defaultValue` (DMX value in its `dmxValueResolution` or a percentage, spread over coarse
+  and fine bytes), else 0; OFL Pan and Tilt always at the centre (127, fine 128: 0°, 0°). It is
+  also where Intensity rests. Loading a scene writes the values it uses (active entries)
+  onto its fixtures, so a show opens with its heads where their scenes last put them; unused
+  entries stay in the scene only (also on Undo and Spread's Cancel). Effects write nothing until
+  they play (`FXChannel.built`).
 
 ## Invariants
 
+- **Show copies (show.store.js, IndexedDB `asls-shows`):** the recovery copy of unsaved changes
+  (written 2 s after edits settle and on `beforeunload`, cleared by a save or Discard) and
+  versions (each Ctrl+S, discarded changes, the show before a restore; 10 per show name). The
+  saved show stays in localStorage. `loadFromData(data, { persist: false })` opens without
+  rewriting the save: startup's `loadFromLocalStorage` and `recover` (rewriting would drop
+  the recovery copy). Records go to IndexedDB as plain objects, never Vue proxies.
 - **Serialization:** every persisted model exposes `get showData()`. `Show.showData` aggregates
   them; `Show.loadFromData()` rebuilds in this order: fixtures → universes (patch) → groups
-  (fixtures, cues, chases) → outputs. References are serialized as ids and resolved through pools.
-- **No undo:** models are plain classes; undo/redo is removed until change `add-undo-redo`.
+  (fixtures, cues, chases) → outputs (gateways, then routes; a route missing its universe or
+  gateway is dropped). References are serialized as ids and resolved through pools.
+- **Undo (history.js):** recorded, never observed: no proxies, nothing per tick.
+  - Saved fields are accessors whose setter starts `if (History.on) History.record(this, 'key')`
+    (read through the getter, written back through the setter; the first value per step wins).
+    A field holding several (route `settings`, fixture `parked`, scene `channelValues`) is
+    one virtual accessor. Never edit a saved object in place (`Fade.setPoint`, not `cp.x =`).
+  - Structural edits (pool add, delete, move; patch, repatch, mode; scene, effect and chase
+    lists) run in `History.change(undo, redo, fn, label)`: nothing `fn` writes is recorded,
+    so a larger edit made of them isn't replayed twice. Deletes stop and detach, never wipe
+    (Undo puts the same object back); only a load frees (`History.loading`).
+  - Constructors call `History.created(this)`: a new object records nothing until the step ends.
+    Each model names itself for step labels (`static get historyName`).
+  - Steps end at each gesture (toolbar) or `History.step(label, fn)`; loads pause and clear it.
   The unsaved `*` compares `Show.showData` with the last save (`Show.refreshSaveState()`), so keep
   playback/runtime state out of `showData`.
 - **Reactivity:** `$show` is deeply reactive. Wrap render objects stored on models (3D instances)
@@ -68,9 +94,41 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
 - **Output remap:** `Universe.packFrame` writes each address from
   `channels[channel.outputSource]`, as `255 - value` when `channel.outputInvert`; `Fixture.setupOutput`
   sets both from `invertPan` / `invertTilt` / `swapPanTilt` (saved). Programmed values never change.
+- **Programmer and Park (programmer.js):** two runtime fields per `Channel`, `programmed` and
+  `parked` (DMX or `null`), applied only in `Universe.packFrame` (parked, else programmed, else
+  `value.DMX`; `Channel.output` is the same). Playback keeps writing `value` underneath, so Clear
+  is `programmed = null`. Hand edits go through `Programmer.run(fixtures, write)`: while
+  `Programmer.writing`, `Fixture.setChannel` stores into `programmed` (checked before
+  `Claims.writer`). Park is `Fixture.park` / `unpark`, saved as `showData.parked` (index → value);
+  the programmer is never saved and `Programmer.reset()` runs on show clear. The UI reads
+  `Programmer.state` (reactive id lists), not the channels; `Programmer.snapshot` / `restore`
+  put back values and links (Spread's Cancel). **Record** (`record.js`) writes the values on
+  stage of a group's fixtures into scenes (one per family, `writeEntry`) in one `History.step`,
+  then clears those channels; it plays nothing.
+- **Palettes (palette.model.js, palettes.js):** copy, then link. A scene's `FixtureValue` keeps
+  real values plus `palettes` (`{family: paletteId}`, saved only when not empty); applying or
+  updating a palette writes its values into linked entries (`Palettes.update`, one step), so
+  playback never reads palettes. `valuesFor(fixture)`: its own saved values, else a saved
+  fixture's of the same type (`Palette.typeOf`), else `lookFor` (the model-free `look`: rgb mix,
+  angle via `cell.access`, an aimed Position look `{ aim: {x, y, z} }` worked out per fixture
+  with `aim.js`, beam kinds; `fillLook` builds a missing one on load), else null.
+  `update` replaces only the models it saves. Scene editor edits unlink their
+  family; `Programmer.links` remembers what was applied live, and Record keeps a link while the
+  held values still equal the palette's (`Palettes.heldPalette`).
+- **Masters (master.model.js):** applied in `Universe.packFrame` too, never written to channels
+  (they'd leak into fades, kept values and the rest). `Master.prepare()` runs once per tick
+  (`UniversePool.processFrame`) and sets each group's raw `output.factor` (knob, Blackout,
+  Isolate) and `grand` (grand master, DBO). Cues reach their group's factor as `cue.output`
+  (`CuePool`), tokens as `token.output`. `scaledLevel` scales a channel marked `scale`
+  (`Fixture.setupScales`: `'level'` dimmers, else additive colour on a dimmerless fixture;
+  shutters never) by its slot's group (blended while fading) × grand, the programmer by grand
+  only, 16-bit pairs as one value; parked channels skip it. Masters are runtime only (never in
+  `showData`).
 - **Frames:** `Live.onFrame(fn)` callbacks run after the animations on every tick, also while
   paused or stopped. `UniversePool` uses one to pack each universe's persistent `frame`
-  (`Uint8Array(512)`) and send it on running streams. Output, and later the visualizer, read
+  (`Uint8Array(512)`) and hand it to `UniversePool.sink` (the output pool, raw), which sends it on
+  the universe's enabled routes when it changed, else once a second, and skips a busy gateway
+  (skill `wsc-output`). Output, and later the visualizer, read
   frames, never channel objects.
 - **Live:** `Live.add(updateFn, quantize = 0, fps = 60, onReady)` returns an id. With `quantize`
   (in beats, fractions allowed) the callback starts on the next multiple of that many beats of
@@ -82,11 +140,76 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   Presets are indexed in `FADE_PRESETS` order (stored in showfiles): append, never reorder.
   Control point Y may overshoot (−1 to 2); scenes clamp each written value to 0–255 (the universe
   frame is a `Uint8Array`, which would wrap).
+- **Merge (claims.js, families.js):** cues never write channels directly while they play.
+  - **Families.** `familyOf(channel)` sorts channels by GDTF attribute into Intensity, Colour,
+    Position, Beam (else -1: newest writer wins). `Fixture.setupFamilies()` gives each fixture one
+    raw **slot** per family. Family sets are arrays of 4 booleans (lint forbids bitwise ops).
+  - **Tokens.** Each play (`cue(true)`, a chase item entering in `playItem`) takes a raw token
+    (`Claims.take(cue, { layer, temporary })`): start stamp (the newest wins; no priority), fade
+    state, and a `values` Map of what the cue last wrote. `Cue.play` wraps `update(t)` in
+    `Claims.open/close`;
+    `Fixture.setChannel` then only stores values (`Claims.write`), so skipped ticks keep them.
+  - **Events, not ticks.** `close()` places a token in its group's `familyStacks` (newest
+    first) and its slots when what it writes changes; `release()` takes it out. Each slot's
+    `top` = the best group holder reaching that fixture; `under` = what it fades from or hands
+    back to. A Replace token turns off cues it covers entirely once faded in (`pendingOff` →
+    `Cue.letGo`); Layer and Temporary tokens never do.
+  - **Settle.** `Live.update` calls `Claims.settle()` after the animations: one pass over
+    `liveSlots`, blending top with under by the fader's factor, except snap channels
+    (`channel.snap`: wheels, prism, shutters, macros; `families.js` `snapOf`, set by
+    `Fixture.setupSnaps`, runtime), which take the top's value while it fades in or out;
+    undriven colour channels at 0, other undriven channels at `fromValue`. A slot nobody holds
+    rests (Intensity → `restValue`, the channel's start value, fixed: never what loading,
+    recording or a hand edit wrote; others keep what the stage showed, with `keptFrom` = the cue
+    that left, until another cue takes them; there is no reset) and leaves `liveSlots`.
+  - **No direct writes.** Writes with no writer (scene editing, loading) go straight to the
+    channel; the universe view writes into the programmer, so hand values never become the rest.
+  - **16 bits.** `Claims.write` drops writes to fine channels: a 16-bit value arrives as one
+    fractional value on the coarse channel (effects, the programmer, `Scene.update` with
+    `coarse + fine / 255` via `FixtureValue` entries' runtime `fine` link).
+  - **Programming is blind.** A click on a cue only opens it; only `cue()` and chase items play.
+    There is no preview token and no raise.
+  - **One family per cue.** `Cue.family` (saved key, one of `FAMILY_KEYS`) is its cue pool column.
+    `Group.loadCues` splits an older cue (no family, or `LOOK_FAMILY` `'custom'`) into one cue per
+    family it uses (`familyData(keeps)` on scenes and effects; the first part keeps the id and
+    the channels of no family) and `Group.addChase(data, parts)` copies its lanes.
+  - **Progress.** `Cue.progress` (a scene's fade factor, an effect's pass) fills its row;
+    `stopProgress` records it when a play stops (stop, fade-out start, One Shot end, item let
+    go): a kept cue's row shows it.
+  - **Chips** read `cue.heldFamilies` (set on events), `usedFamilies` (from content),
+    `holdsItem`; NOW (`views/utils/cue.now.js`) reads `group.familyStacks[f][0]`, else the slots'
+    `keptFrom`. `Claims.reset()` runs on show clear; `CuePool.delete` stops and releases.
+- **Cue fades:** every `Cue` has `fadeIn` / `fadeOut` (`Fade`, `duration` in bars, 0 = none;
+  `Cue.buildFade`; an older scene's Fade In takes its saved Duration).
+  - Every cue fades, scenes and effects in either Mode (`relative`, labelled Replace/Layer in
+    the UI); a Replace cue turns off what it covers once faded in.
+  - `Cue._update` computes one `fadeFactor` per tick (`computeFadeFactor`). The token carries it
+    (`factor`, `releasing`), and the merge does the blending. Scenes and effects write plain
+    values.
+  - `cue(false)` with a Fade Out sets `IDLE` at once and keeps the Live animation until the
+    release ends (`stopNow`).
+  - Scenes stay on until turned off (`endsAfterDuration` false). A One Shot effect ends at its
+    Duration, fading out first when it has a Fade Out.
+  - `cue()` on a running cue stops it, whatever the argument (the cue pool toggles with
+    `cue(true)`).
+- **Chase items:** `Chase.update` calls `CueItem.update` → `Cue.playItem(t, lengthMS)` for the item
+  under the playhead, and `cue.endItem()` once the item is left (faded out: released; else its
+  token keeps its families until taken, the chase stops, or NOW naming it is clicked). It tags
+  `cue.itemChase` for NOW.
+  - An item token a Replace cue turns off (`Cue.letGo`) sets `itemCut`: the item stays off until
+    the cue's next item (re-taking at once made two overlapping Replace items swap every tick).
+  - The factor comes from `itemFades(lengthMS)`, the fades shrunk to fit; `itemOut` marks the
+    item's fade-out as releasing.
+  - Items never call `cue()`. The timeline's item preview uses the same `itemFades`.
+  - In a Loop chase an item reaching the end and its cue's item at tick 0 play as one
+    (`Chase.runsOn` / `continues`): same claim, no fade at the join, time carried (`itemCarry`),
+    so a whole-loop look holds and an override on top stays on top. The wrap tick plays from 0.
+  - A chase stopped, by hand or at a One Shot end, releases its items' tokens.
 - **Pools:** `addRaw`, `addExisting`, `getFromId` (throws), `delete`, `clearAll`, plus a `listable`
   getter that shapes data for `uk-list`. New pools follow the same API.
 - **Ids:** numeric and unique per pool. Getters coerce with `Number(id)`. A fixture or universe
   loaded from a show keeps its saved id (references point to it); new ones get the highest id + 1.
-  A universe's id never changes after that (it is also its output's universe number).
+  A universe's id never changes after that (routes refer to it; the number sent is the route's).
   Addresses (`chStart`) are 0-based in the engine and showfiles; views show them 1–512
   (`views/utils/dmx.js`). Move patched fixtures only through `UniversePool.repatch(moves)` (checks
   the whole result, then unpatches and patches), never by writing `chStart`. Loading

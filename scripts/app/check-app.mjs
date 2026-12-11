@@ -1,16 +1,20 @@
 /**
  * Checks the app's navigation, selection, focus, keys and popups end to end in headless Chrome.
  *
- * Starts the app's dev server, loads the demo show fresh for every scenario, then drives it with
- * real clicks and keys and reads only what the operator can observe: which panel is shown, which
- * rows and tiles are selected, which popups are open, what the 3D view highlights, and whether the
- * main thread blocked. Prints PASS/FAIL per check and exits non-zero on any failure.
+ * Starts the app's dev server, loads the test show (check.showfile.json, served as the demo show)
+ * fresh for every scenario, then drives it with real clicks and keys and reads only what the
+ * operator can observe: which panel is shown, which rows and tiles are selected, which popups are
+ * open, what the 3D view highlights, and whether the main thread blocked. Prints PASS/FAIL per
+ * check and exits non-zero on any failure.
  *
  * Usage: npm run app:check [-- --url http://localhost:5173] [--only <scenario> ...]
  *   --url    use a running dev server instead of starting one
  *   --only   run only these scenarios (repeatable): panels, playing, textscroll, select, resize,
- *            widgets, curves, repatch, position, scopes, presets, memory, shared, highlight,
- *            deletes, keys, popups
+ *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
+ *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
+ *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
+ *            colours, demo (rows, colours and demo open the real demo show, the others the test
+ *            show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -30,6 +34,11 @@ const MAX_BLOCK_MS = 50;
 const BOOT_MS = 30000;
 /** Pause after a click or key, for Vue and the visualizer to settle (ms) */
 const SETTLE_MS = 250;
+/**
+ * The key shortcuts written Ctrl take on this system: ⌘ on a Mac (views/utils/platform.js reads
+ * the same platform from the browser), Ctrl elsewhere
+ */
+const MOD_KEY = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
@@ -182,6 +191,13 @@ function installProbes() {
   });
   window.__check = {
     show,
+    // An app module, the instance the app runs (the URL it was loaded from: a module edited
+    // while the dev server runs is served with a version query, another URL is another instance)
+    module(modulePath) {
+      const url = performance.getEntriesByType('resource').map((e) => e.name)
+        .find((n) => n.split('?')[0].endsWith(modulePath));
+      return import(url || modulePath);
+    },
     errors,
     longTasks,
     resetLongTasks() { longTasks.length = 0; steps.length = 0; inputs.length = 0; },
@@ -207,7 +223,7 @@ function installProbes() {
     fixturePool() { return listState(panelEl()?.querySelector('.modifier_widget_fixture_pool')); },
     sceneList() { return listState(panelEl()?.querySelector('.scene_fixtures')); },
     selectedCue() {
-      const tile = panelEl()?.querySelector('.cuepool_widget .grid_item.selected:not(.empty) .grid_item_footer');
+      const tile = panelEl()?.querySelector('.cuepool_widget .cue_chip.selected .cue_chip_name');
       return text(tile);
     },
     groupName() {
@@ -249,8 +265,27 @@ function check(label, ok, detail) {
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The checks' own show, served in place of the demo show (keep it matching the scenarios) */
+const TEST_SHOW = fs.readFileSync(path.join(ROOT, 'scripts/app/check.showfile.json')).toString('base64');
+
 /**
- * A fresh page with the demo show loaded and the probes installed
+ * Serves the test show for the demo show's request (only that one is intercepted). The real demo
+ * stays reachable with a query string (`demo.showfile.json?demo`), for the `demo` scenario
+ * @param {import('puppeteer-core').Page} page page
+ */
+async function serveTestShow(page) {
+  const cdp = await page.createCDPSession();
+  cdp.on('Fetch.requestPaused', ({ requestId }) => cdp.send('Fetch.fulfillRequest', {
+    requestId,
+    responseCode: 200,
+    responseHeaders: [{ name: 'Content-Type', value: 'application/json' }],
+    body: TEST_SHOW,
+  }).catch(() => {}));
+  await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*/demo/showfiles/demo.showfile.json' }] });
+}
+
+/**
+ * A fresh page with the test show loaded and the probes installed
  * @param {import('puppeteer-core').Browser} browser browser
  * @param {String} url app url
  * @returns {Promise<import('puppeteer-core').Page>} page
@@ -258,8 +293,25 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 async function freshPage(browser, url) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1600, height: 1000 });
+  await serveTestShow(page);
   await page.goto(url, { waitUntil: 'networkidle2' });
-  await page.evaluate(() => localStorage.removeItem('ASLS_STUDIO_SHOWFILE'));
+  // The show's copies on this device too: a scenario's unsaved edits would be offered for
+  // recovery in the next one (cleared once Studio has opened its database)
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready, { timeout: BOOT_MS, polling: 250 });
+  await page.evaluate(() => new Promise((resolve) => {
+    localStorage.removeItem('ASLS_STUDIO_SHOWFILE');
+    const req = indexedDB.open('asls-shows');
+    req.onsuccess = () => {
+      const db = req.result;
+      const names = [...db.objectStoreNames];
+      if (!names.length) { db.close(); resolve(); return; }
+      const t = db.transaction(names, 'readwrite');
+      names.forEach((n) => t.objectStore(n).clear());
+      t.oncomplete = () => { db.close(); resolve(); };
+      t.onerror = () => { db.close(); resolve(); };
+    };
+    req.onerror = () => resolve();
+  }));
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {
     const app = document.querySelector('#app')?.__vue_app__;
@@ -346,7 +398,13 @@ async function unfoldUniverse(page, id) {
 /** Clicks a fixture row (by fixture id) in a list of the panel in view */
 const clickRow = (page, list, id, modifiers) => click(page, `${list} .uikit_list_item[data-key="id:${id}"]`, null, { modifiers, within: '.universe_modifier, .group_modifier', x: 40 });
 /** Selects a cue (its name strip) in the group's cue pool */
-const selectCueTile = (page, name) => click(page, '.cuepool_widget .grid_item_footer', name);
+/**
+ * Clicks a cue's row in the cue pool: by its id (a cue `{ id }` or an id: names repeat once older
+ * cues are split per family), else by its name
+ */
+const selectCueTile = (page, cue) => (typeof cue === 'string'
+  ? click(page, '.cuepool_widget .cue_chip .cue_chip_name', cue)
+  : click(page, `.cuepool_widget .cue_chip[data-cue="${cue.id ?? cue}"] .cue_chip_name`));
 /** Presses a key, with modifiers */
 async function press(page, key, modifiers = []) {
   for (const m of modifiers) await page.keyboard.down(m);
@@ -364,6 +422,14 @@ const PAGE_MODULES = {
   placement: '/src/views/utils/placement.js',
   palette: '/src/views/utils/palette.js',
   scope: '/src/views/utils/effect.scope.js',
+  live: '/src/models/DMX/live.model.js',
+  claims: '/src/models/DMX/claims.js',
+  programmer: '/src/models/DMX/programmer.js',
+  record: '/src/models/DMX/record.js',
+  palettes: '/src/models/DMX/palettes.js',
+  cells: '/src/models/DMX/cell.access.js',
+  previews: '/src/views/utils/cue.previews.js',
+  presets: '/src/views/utils/presets.js',
 };
 /** Text of a channel preset option: its span and label */
 const presetText = (r) => `${r.label} ${r.start === r.end ? r.start : `${r.start}–${r.end}`}`;
@@ -376,7 +442,7 @@ const pickPreset = (page, r) => click(
   new RegExp(`^${presetText(r).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(' ', '\\s*')}$`),
 );
 
-/** Facts about the demo show used by the scenarios */
+/** Facts about the test show used by the scenarios */
 const demo = (page) => page.evaluate(() => {
   const { show } = window.__check;
   const groups = show.groupPool.groups.map((g) => ({
@@ -734,7 +800,7 @@ const SCENARIOS = {
     const effectGroup = d.groups.find((g) => g.cues.some((c) => c.type === 1));
     if (effectGroup) {
       await openGroup(page, effectGroup.name);
-      await selectCueTile(page, effectGroup.cues.find((c) => c.type === 1).name);
+      await selectCueTile(page, effectGroup.cues.find((c) => c.type === 1));
       const fields = () => page.evaluate(() => {
         const w = [...document.querySelectorAll('.widget_wave')].find((e) => e.offsetParent);
         if (!w) return null;
@@ -777,7 +843,7 @@ const SCENARIOS = {
     const sceneGroup = d.groups.find((g) => g.cues.some((c) => c.type === 0));
     const scene = sceneGroup.cues.find((c) => c.type === 0);
     await openGroup(page, sceneGroup.name);
-    await selectCueTile(page, scene.name);
+    await selectCueTile(page, scene);
     const onCurve = () => page.evaluate(() => {
       const w = [...document.querySelectorAll('.widget_curve')].find((e) => e.offsetParent);
       const canvas = w.querySelector('canvas');
@@ -833,7 +899,7 @@ const SCENARIOS = {
     const group = d.groups.find((g) => g.cues.some((c) => c.type === 0));
     const scene = group.cues.find((c) => c.type === 0);
     await openGroup(page, group.name);
-    await selectCueTile(page, scene.name);
+    await selectCueTile(page, scene);
     const fadeOf = () => page.evaluate((id) => {
       const cue = window.__check.show.groupPool.groups.flatMap((g) => g.cuePool.cues)
         .find((c) => c.id === id);
@@ -846,14 +912,14 @@ const SCENARIOS = {
     await page.evaluate(() => window.__check.show.refreshSaveState());
 
     // The picker: a standard select of named presets, each with a picture of its curve
-    await click(page, '.widget_curve .widget_curve_type .uikit_select_textbox_wrapper');
+    await click(page, '.scene_fade_in .widget_curve_type .uikit_select_textbox_wrapper');
     const options = await page.evaluate(() => [...document.querySelectorAll(
       '.uikit_select_option_list .uikit_select_option',
     )].map((o) => ({ name: o.textContent.trim(), curve: !!o.querySelector('svg path') })));
     await click(page, '.uikit_select_option_list .uikit_select_option', 'Expo out');
     const picked = await fadeOf();
     const box = await page.evaluate(() => {
-      const t = document.querySelector('.widget_curve_type .uikit_select_textbox');
+      const t = document.querySelector('.scene_fade_in .widget_curve_type .uikit_select_textbox');
       return { text: t?.textContent.trim(), curve: !!t?.querySelector('svg path') };
     });
     const unsaved = await page.evaluate(() => {
@@ -872,7 +938,8 @@ const SCENARIOS = {
     );
 
     // Playback follows the drawn curve: Ease in at half time plays its value at time 0.5
-    const played = await page.evaluate((id) => {
+    const played = await page.evaluate(async (id, modules) => {
+      const Claims = (await window.__check.module(modules.claims)).default;
       const cue = window.__check.show.groupPool.groups.flatMap((g) => g.cuePool.cues)
         .find((c) => c.id === id);
       if (cue.animationId != null) cue.cue(false);
@@ -881,10 +948,20 @@ const SCENARIOS = {
       const channel = fv.channels.find((c) => c.active && !c.isFine);
       const target = 200;
       channel.value = target;
+      // Faded in from what the fixture shows: 0 here
+      fv.fixture.getQuickAccessor(channel).value = 0;
+      const token = Claims.take(cue);
       const read = () => fv.fixture.getQuickAccessor(channel).value.DMX;
       const at = (type, fraction) => {
         cue.fadeIn.type = type;
-        cue.update(fraction * 1000, 1000);
+        // The scene's own fade-in at that fraction of its time
+        cue.fadeIn.duration = 1;
+        cue.fadeStart = 0;
+        cue.fadeFrom = 0;
+        cue.computeFadeFactor(fraction * cue.fadeInMS);
+        // Played under a claim, then merged (the merge blends by the fade)
+        cue.play(token, 0);
+        Claims.settle();
         return read();
       };
       const easeIn = at(3, 0.5);
@@ -896,10 +973,11 @@ const SCENARIOS = {
         max = Math.max(max, at(28, k / 100));
         raw = Math.max(raw, cue.fadeIn.value);
       }
+      Claims.release(token);
       return {
         easeIn, linear, max, raw, back: cue.fadeIn.presetNames[28],
       };
-    }, scene.id);
+    }, scene.id, PAGE_MODULES);
     check(
       'an Ease in fade to 200 plays about 63 at half time (its curve), Linear 100',
       Math.abs(played.easeIn - 63) <= 2 && Math.round(played.linear) === 100,
@@ -1129,23 +1207,27 @@ const SCENARIOS = {
   /** Pan/Tilt and Colour scopes: views, drags, keys, fields, shapes, presets and the editor */
   async scopes(page) {
     const d = await demo(page);
-    // An effect with Pan, Tilt and colour waves, and one with colour waves only
+    // A Position effect (Pan and Tilt waves), a Colour effect and an Intensity effect (Dimmer)
     const found = await page.evaluate(() => {
       const types = (cue) => (cue.channels || []).map((c) => c.type);
       for (const group of window.__check.show.groupPool.groups) {
         const effects = group.cuePool.cues.filter((c) => c.type === 1);
-        const both = effects.find((c) => ['Pan', 'Tilt', 'Red'].every((t) => types(c).includes(t)));
+        const both = effects.find((c) => ['Pan', 'Tilt'].every((t) => types(c).includes(t)));
         const colour = effects.find((c) => !types(c).includes('Pan') && types(c).includes('Red'));
-        if (both && colour) return { group: group.id, both: both.id, colour: colour.id };
+        const dimmer = effects.find((c) => types(c).includes('Dimmer'));
+        if (both && colour && dimmer) {
+          return {
+            group: group.id, both: both.id, colour: colour.id, dimmer: dimmer.id,
+          };
+        }
       }
       return null;
     });
     if (!found) {
-      check('the demo has an effect with Pan, Tilt and colour waves, and a colour-only one', false, found);
+      check('the demo has a Position effect, a Colour effect and an Intensity effect', false, found);
       return;
     }
     const group = d.groups.find((g) => g.id === found.group);
-    const cueName = (id) => group.cues.find((c) => c.id === id).name;
     const waves = (id = found.both) => page.evaluate((gid, cid) => {
       const { cues } = window.__check.show.groupPool.getFromId(gid).cuePool;
       const cue = cues.find((c) => c.id === cid);
@@ -1214,7 +1296,7 @@ const SCENARIOS = {
       await wait(300);
     };
     await openGroup(page, group.name);
-    await selectCueTile(page, cueName(found.both));
+    await selectCueTile(page, found.both);
     await wait(300);
     await selectChannel('Pan');
     const both = await shown();
@@ -1226,12 +1308,18 @@ const SCENARIOS = {
         && both.dots.slice(1).every((text) => text === ''),
       both,
     );
+    await selectCueTile(page, found.colour);
+    await wait(300);
     await selectChannel('Red');
     const red = await shown();
+    await selectCueTile(page, found.dimmer);
+    await wait(300);
     await selectChannel('Dimmer');
     const dimmer = await shown();
+    await selectCueTile(page, found.both);
+    await wait(300);
     check(
-      'Red selected: the Colour Scope alone; Dimmer selected: no scope',
+      'Red selected (a Colour effect): the Colour Scope alone; Dimmer selected (an Intensity effect): no scope',
       red.colour === 1 && red.pantilt === 0 && dimmer.colour === 0 && dimmer.pantilt === 0,
       { red, dimmer },
     );
@@ -1246,12 +1334,12 @@ const SCENARIOS = {
     });
     check('the scope comes before the Effect Tool', order.pantilt >= 0 && order.pantilt < order.wave, order);
 
-    await selectCueTile(page, cueName(found.colour));
+    await selectCueTile(page, found.colour);
     await wait(300);
     await selectChannel('Red');
     const colourOnly = await shown();
     check('a colour-only effect shows the Colour Scope and no Pan/Tilt Scope', colourOnly.pantilt === 0 && colourOnly.colour === 1, colourOnly);
-    await selectCueTile(page, cueName(found.both));
+    await selectCueTile(page, found.both);
     await wait(300);
     await selectChannel('Pan');
 
@@ -1491,6 +1579,9 @@ const SCENARIOS = {
       },
     );
 
+    // The colour channels: on the Colour effect
+    await selectCueTile(page, found.colour);
+    await wait(300);
     await selectChannel('Red');
     // Colour strip: drags snap to 15°, fields, presets
     await reveal('.colour_scope');
@@ -1515,10 +1606,10 @@ const SCENARIOS = {
       await page.mouse.up();
       await wait(SETTLE_MS);
     };
-    const colourBefore = await waves();
+    const colourBefore = await waves(found.colour);
     const colourTypes = ['Red', 'Green', 'Blue'].filter((t) => colourBefore[t]);
     await dragStrip(strip.y + strip.band / 2, strip.width / 4 + 3);
-    const shifted = await waves();
+    const shifted = await waves(found.colour);
     const expectPhase = (t) => {
       const phase = colourBefore[t].phase - 90 * colourBefore[t].frequency;
       return Math.round(((phase % 360) + 360) % 360) % 360;
@@ -1542,7 +1633,7 @@ const SCENARIOS = {
       const canvas = [...document.querySelectorAll('.colour_scope_canvas')].find((e) => e.offsetParent);
       canvas.closest('.colour_scope_field').scrollTop = 0;
     });
-    const spread = await waves();
+    const spread = await waves(found.colour);
     check(
       'dragging the last row changes every colour wave\'s Phase stop',
       colourTypes.every((t) => spread[t].stop !== shifted[t].stop),
@@ -1552,7 +1643,7 @@ const SCENARIOS = {
       const { cues } = window.__check.show.groupPool.getFromId(gid).cuePool;
       return cues.find((c) => c.id === cid).channels.map((c) => c.type)
         .filter((t) => ['Red', 'Green', 'Blue', 'Cyan', 'Magenta', 'Yellow', 'White', 'Amber'].includes(t));
-    }, found.group, found.both);
+    }, found.group, found.colour);
     // Preset and Spread share the first row half and half, nothing else on it
     const head = await page.evaluate(() => {
       const scope = [...document.querySelectorAll('.colour_scope')].find((e) => e.offsetParent);
@@ -1573,7 +1664,7 @@ const SCENARIOS = {
     );
     // Fields: Phase stop 0 on every colour wave
     await typeIn('.colour_scope_fixturePhaseStop', '0');
-    const stopped = await waves();
+    const stopped = await waves(found.colour);
     check('typing Phase stop 0 sets it on every colour wave', colourWaves.every((t) => stopped[t].stop === 0), colourWaves.map((t) => stopped[t].stop));
     // A preset that adds a channel: it shows in Modulated Channels at once
     await page.evaluate((gid, cid) => {
@@ -1581,7 +1672,7 @@ const SCENARIOS = {
       const cue = cues.find((c) => c.id === cid);
       const blue = cue.channels.find((c) => c.type === 'Blue');
       if (blue) cue.deleteChannel(blue);
-    }, found.group, found.both);
+    }, found.group, found.colour);
     await wait(SETTLE_MS);
     const channelNames = () => page.evaluate(() => [...document.querySelectorAll(
       '.modifier_widget_effect_channels .uikit_list_item',
@@ -1606,10 +1697,10 @@ const SCENARIOS = {
       input.value = h;
       input.dispatchEvent(new Event('input', { bubbles: true }));
     }, end, hex);
-    const rainbow = await waves();
+    const rainbow = await waves(found.colour);
     await setColourInput('b', '#ff8000');
     await wait(SETTLE_MS);
-    const warm = await waves();
+    const warm = await waves(found.colour);
     check(
       'Colour B #ff8000 on Rainbow sets the Max of red, green, blue to 255, 128, 0 and keeps their phases',
       warm.Red.max === 255 && warm.Green.max === 128 && warm.Blue.max === 0
@@ -1624,7 +1715,7 @@ const SCENARIOS = {
     await page.keyboard.type('20c0ff');
     await page.keyboard.press('Enter');
     await wait(SETTLE_MS);
-    const typedA = await waves();
+    const typedA = await waves(found.colour);
     const shownA = await colourInputs();
     check(
       'typing 20c0ff in Colour A sets every channel\'s Min (32, 192, 255) and the field shows it',
@@ -1632,7 +1723,8 @@ const SCENARIOS = {
         && shownA[0] === '#20c0ff',
       { red: typedA.Red, shownA },
     );
-    // Add Modulated Channel: the fixtures' channels with icons, in use marked; OK adds and selects
+    // Add Modulated Channel: the Colour effect's channels (colour, and of no family) with icons, in
+    // use marked; OK adds and selects
     await click(page, '.modifier_widget_effect_channels .uikit_button', 'add');
     const offered = await page.evaluate(() => {
       const popup = [...document.querySelectorAll('.popup_fx_channels')].find((e) => e.offsetParent);
@@ -1653,10 +1745,11 @@ const SCENARIOS = {
       const sel = [...document.querySelectorAll('.modifier_widget_effect_channels .uikit_list_item.selected')]
         .filter((e) => e.offsetParent).map((e) => e.textContent.trim());
       return { types, sel };
-    }, found.group, found.both);
+    }, found.group, found.colour);
     check(
-      'Add Modulated Channel lists the fixtures\' channels with icons (Pan in use); OK adds one and selects it',
-      offered.length > 4 && offered.every((o) => o.icon) && offered.some((o) => o.inUse && /^Pan/.test(o.name))
+      'Add Modulated Channel lists a Colour effect\'s channels (colour and of no family) with icons (Red in use, no Pan or Dimmer); OK adds one and selects it',
+      offered.length > 4 && offered.every((o) => o.icon) && offered.some((o) => o.inUse && /^Red/.test(o.name))
+        && !offered.some((o) => /^(Pan|Tilt|Dimmer)/.test(o.name))
         && fresh && afterAdd.types.includes(fresh.name)
         && afterAdd.sel.some((n) => n.startsWith(fresh.name)),
       { offered: offered.map((o) => `${o.name}${o.inUse ? '*' : ''}`), fresh, afterAdd },
@@ -1667,7 +1760,7 @@ const SCENARIOS = {
     const policeInputs = await colourInputs();
     await setColourInput('b', '#4b0082');
     await wait(SETTLE_MS);
-    const police = await waves();
+    const police = await waves(found.colour);
     const swatches = await page.evaluate(
       async (modules) => (await import(modules.palette)).default,
       PAGE_MODULES,
@@ -1684,7 +1777,7 @@ const SCENARIOS = {
     // Chase: a Width field, setting every PWM colour wave
     await pickFrom('.colour_scope_preset', 'Chase');
     await typeIn('.colour_scope_width', '30');
-    const chased = await waves();
+    const chased = await waves(found.colour);
     check(
       'Chase shows a Width field; typing 30 sets every colour wave\'s PWM width',
       ['Red', 'Green', 'Blue'].every((t) => chased[t].width === 30),
@@ -1693,14 +1786,14 @@ const SCENARIOS = {
 
     // Presets are absolute: Strobe and Police, then Fade, equal Fade alone, from Colour A to B
     await pickFrom('.colour_scope_preset', 'Fade');
-    const fadeAlone = await waves();
+    const fadeAlone = await waves(found.colour);
     await pickFrom('.colour_scope_preset', 'Strobe');
     const strobeSpread = await selectText('.colour_scope_spread');
     const strobePreset = await selectText('.colour_scope_preset');
     await page.evaluate((gid, cid) => {
       const { cues } = window.__check.show.groupPool.getFromId(gid).cuePool;
       cues.find((c) => c.id === cid).channels.find((c) => c.type === 'Green').phase = 33;
-    }, found.group, found.both);
+    }, found.group, found.colour);
     await wait(SETTLE_MS);
     const editedPreset = await selectText('.colour_scope_preset');
     check(
@@ -1710,7 +1803,7 @@ const SCENARIOS = {
     );
     await pickFrom('.colour_scope_preset', 'Police');
     await pickFrom('.colour_scope_preset', 'Fade');
-    const fadeAgain = await waves();
+    const fadeAgain = await waves(found.colour);
     const [hexA, hexB] = await colourInputs();
     const rgbOf = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
     const [a, b] = [rgbOf(hexA), rgbOf(hexB)];
@@ -1728,13 +1821,18 @@ const SCENARIOS = {
     const dotsNow = () => page.evaluate(() => [...document.querySelectorAll('.pantilt_scope_dot')]
       .filter((e) => e.getClientRects().length).map((e) => `${e.style.left},${e.style.top}`).join(' '));
     await probe(page, 'resetLongTasks');
-    await page.evaluate((gid, cid) => {
+    // The Colour and Position effects play
+    await page.evaluate((gid, ids) => {
       const { cues } = window.__check.show.groupPool.getFromId(gid).cuePool;
-      const cue = cues.find((c) => c.id === cid);
-      if (cue.animationId == null) cue.cue(true);
-    }, found.group, found.both);
+      ids.forEach((cid) => {
+        const cue = cues.find((c) => c.id === cid);
+        if (cue.animationId == null) cue.cue(true);
+      });
+    }, found.group, [found.colour, found.both]);
     await wait(800);
     const playhead = await page.evaluate(() => [...document.querySelectorAll('.colour_scope_playhead')].some((e) => e.offsetParent));
+    await selectCueTile(page, found.both);
+    await wait(300);
     await selectChannel('Pan');
     const still = await dotsNow();
     await wait(700);
@@ -2210,9 +2308,10 @@ const SCENARIOS = {
     const dimmerList = await openList();
     await press(page, 'Escape');
     check(
-      'every channel has a menu; a dimmer\'s shows its full name and its one range',
+      'every channel has a menu; a dimmer\'s shows its full name, Park first, then its one range',
       before.every((c) => c.menu) && before[target.dimmer]?.text === target.dimmerName
-        && dimmerList?.header === target.dimmerName && dimmerList.options.length === 1,
+        && dimmerList?.header === target.dimmerName && dimmerList.options.length === 2
+        && /^Park at/.test(dimmerList.options[0]),
       { dimmer: before[target.dimmer], dimmerList },
     );
     const triggerSel = triggerOf(target.index);
@@ -2231,9 +2330,10 @@ const SCENARIOS = {
     );
     await click(page, triggerSel);
     await pickPreset(page, target);
+    // The universe view writes into the programmer: what is sent is the channel's output
     const picked = await page.evaluate((t) => {
       const fixture = window.__check.show.fixturePool.getFromId(t.fixtureId);
-      return fixture.channels[t.index].value.DMX;
+      return fixture.channels[t.index].output;
     }, target);
     await click(page, triggerSel);
     const marked = (await openList())?.current;
@@ -2248,15 +2348,15 @@ const SCENARIOS = {
     const shown = (await columns())[target.index];
     check(
       'the channel\'s box shows the current range, its tooltip the name and range',
-      shown.text === target.label && shown.title === `${target.name}: ${target.label}`,
+      shown.text === target.label && shown.title === `${target.name}: ${target.label} · Programmer`,
       shown,
     );
 
     // Keys: Down then Enter picks the next range, Escape leaves it
     const expected = await page.evaluate((t) => {
       const ch = window.__check.show.fixturePool.getFromId(t.fixtureId).channels[t.index];
-      const at = ch.capabilities.findIndex((c) => ch.value.DMX >= c.range[0]
-        && ch.value.DMX <= c.range[1]);
+      const at = ch.capabilities.findIndex((c) => ch.output >= c.range[0]
+        && ch.output <= c.range[1]);
       return ch.capabilities[(at + 1) % ch.capabilities.length].range[0];
     }, target);
     await click(page, triggerSel);
@@ -2264,25 +2364,30 @@ const SCENARIOS = {
     await press(page, 'Enter');
     const next = await page.evaluate((t) => {
       const fixture = window.__check.show.fixturePool.getFromId(t.fixtureId);
-      return { value: fixture.channels[t.index].value.DMX };
+      return { value: fixture.channels[t.index].output };
     }, target);
     next.expected = expected;
     await click(page, triggerSel);
     await press(page, 'ArrowDown');
     await press(page, 'Escape');
     const kept = await page.evaluate((t) => window.__check.show.fixturePool
-      .getFromId(t.fixtureId).channels[t.index].value.DMX, target);
+      .getFromId(t.fixtureId).channels[t.index].output, target);
     check(
       'Down and Enter pick the next range; Escape closes the menu unchanged',
       next.value === next.expected && kept === next.value,
       { next, kept },
     );
 
-    // Scene: two fixtures of the same type, an inactive channel: both set, the channel active
+    // Scene: two fixtures of the same type, an inactive channel: both set, the channel active (an
+    // Intensity scene, whose editor shows the shutter)
     const sceneGroup = d.groups.find((g) => g.fixtures.length > 1
       && g.cues.some((c) => c.type === 0));
+    const shutterScene = await page.evaluate((gid) => {
+      const g = window.__check.show.groupPool.getFromId(gid);
+      return g.addCue({ type: 0, name: 'Shutter presets', family: 'intensity' }).id;
+    }, sceneGroup.id);
     await openGroup(page, sceneGroup.name);
-    await selectCueTile(page, sceneGroup.cues.find((c) => c.type === 0).name);
+    await selectCueTile(page, shutterScene);
     const ids = sceneGroup.fixtures.slice(0, 2);
     await page.evaluate((list) => {
       document.querySelector('#app').__vue_app__.config.globalProperties.$view.selectFixtures(list);
@@ -2344,13 +2449,1424 @@ const SCENARIOS = {
     );
   },
 
+  /** Cue fades: effects (Relative only), scenes (hold, fade out), chase items and their preview */
+  async fxfades(page) {
+    const d = await demo(page);
+    // Errors Vue reports (watchers, renders) go to the app's error bus, not to window
+    await page.evaluate(async () => {
+      // The app's own instance: the URL it was loaded from
+      const url = performance.getEntriesByType('resource').map((e) => e.name)
+        .find((n) => n.includes('/plugins/eventbus.js'));
+      const bus = (await import(url)).default;
+      window.__appErrors = [];
+      bus.on('app_error', (e) => window.__appErrors.push(String((e && e.message) || e)));
+    });
+    const found = await page.evaluate(() => {
+      for (const group of window.__check.show.groupPool.groups) {
+        const fx = group.cuePool.cues.find((c) => c.type === 1
+          && c.channels.some((ch) => ch.type === 'Pan'));
+        if (fx) return { group: group.id, fx: fx.id };
+      }
+      return null;
+    });
+    if (!found) {
+      check('the demo has an effect with a Pan wave', false, found);
+      return;
+    }
+    const group = d.groups.find((g) => g.id === found.group);
+    const fadesShown = () => page.evaluate(() => ['.effect_fade_in', '.effect_fade_out']
+      .map((s) => [...document.querySelectorAll(s)].some((e) => e.getClientRects().length)));
+    const setFx = (fields) => page.evaluate((gid, cid, f) => {
+      const fx = window.__check.show.groupPool.getFromId(gid).cuePool.cues
+        .find((c) => c.id === cid);
+      Object.assign(fx, f);
+    }, found.group, found.fx, fields);
+
+    await openGroup(page, group.name);
+    await selectCueTile(page, found.fx);
+    await setFx({ relative: 0 });
+    await wait(SETTLE_MS);
+    const absolute = await fadesShown();
+    await setFx({ relative: 1 });
+    await wait(SETTLE_MS);
+    const relative = await fadesShown();
+    check(
+      'Fade In and Fade Out widgets show in either Mode (every cue fades)',
+      absolute.every(Boolean) && relative.every(Boolean),
+      { absolute, relative },
+    );
+
+    // Played by hand (Live's tick replaced by a no-op) so the times are exact
+    const run = await page.evaluate(async (gid, cid, modules) => {
+      const Live = (await window.__check.module(modules.live)).default;
+      const fx = window.__check.show.groupPool.getFromId(gid).cuePool.cues
+        .find((c) => c.id === cid);
+      const pan = fx.channels.find((ch) => ch.type === 'Pan');
+      const fxFixture = pan._fixtures.find((f) => f.active);
+      const fixture = fxFixture.handle;
+      const index = fxFixture.targets[0].direct[0];
+      const value = () => fixture.channels[index].value.DMX;
+      const effectValue = () => Math.floor(fxFixture.value);
+      const Claims = (await window.__check.module(modules.claims)).default;
+      // A value already on the channel (written outside playback)
+      const hold = (v) => fixture.setChannel(index, v);
+      const start = (relativeStart) => {
+        fx.relative = relativeStart;
+        fx.cue(true);
+        // A no-op in place of the effect's tick: the test drives update() itself
+        Live.remove(fx.animationId);
+        fx.animationId = Live.add(() => {});
+        fx.deltaStart = 0;
+      };
+      // One tick of the cue's own playback at a time since cued, then the merge
+      const tick = (t) => {
+        fx._update(t);
+        Claims.settle();
+      };
+      const bar = Live.barDuration;
+      fx.fadeIn.duration = 2;
+      fx.fadeOut.duration = 1;
+      const out = {};
+
+      // Replace fades too: from the held value on the first frame
+      hold(10);
+      start(0);
+      tick(0);
+      out.absolute = { value: value(), effect: effectValue() };
+      fx.cue(false);
+
+      // Relative: from the held value, to the effect after the Fade In
+      hold(10);
+      start(1);
+      tick(0);
+      out.first = value();
+      tick(bar);
+      out.half = { value: value(), effect: effectValue(), factor: fx.fadeFactor };
+      tick(2 * bar + 1);
+      out.full = { value: value(), effect: effectValue(), factor: fx.fadeFactor };
+
+      // Stop: shown stopped at once; nothing underneath, so Pan rests where it was stopped
+      fx.cue(false);
+      out.stopped = { state: fx.state, running: fx.animationId != null };
+      tick(2 * bar + 1 + bar / 2);
+      out.mid = value();
+      tick(3 * bar + 2);
+      out.end = {
+        value: value(), running: fx.animationId != null, factor: fx.fadeFactor,
+      };
+
+      // Cued again halfway through a fade-out: no jump
+      hold(10);
+      start(1);
+      tick(2 * bar + 1);
+      fx.cue(false);
+      tick(2 * bar + 1 + bar / 2);
+      const before = value();
+      fx.cue(true);
+      tick(2 * bar + 1 + bar / 2);
+      out.again = { before, after: value(), state: fx.state };
+      fx.fadeOut.duration = 0;
+      fx.cue(false);
+      fx.fadeOut.duration = 1;
+
+      // Saved with the show; an older effect without fades has none
+      const data = JSON.parse(JSON.stringify(fx.showData));
+      const Fx = fx.constructor;
+      const copy = new Fx({ ...data, fixtures: [], channels: [] });
+      const older = new Fx({
+        ...data, fadeIn: undefined, fadeOut: undefined, fixtures: [], channels: [],
+      });
+      out.saved = {
+        fadeIn: data.fadeIn,
+        copy: [copy.fadeIn.duration, copy.fadeOut.duration],
+        older: [older.fadeIn.duration, older.fadeOut.duration],
+      };
+      const { show } = window.__check;
+      show.refreshSaveState();
+      out.unsaved = !show.isSaved;
+      return out;
+    }, found.group, found.fx, PAGE_MODULES);
+    check(
+      'Replace fades too: the effect starts at the held value on its first frame',
+      run.absolute.value === 10,
+      run.absolute,
+    );
+    check(
+      'Layer: starts at the held value, blends halfway, reaches the effect after the Fade In',
+      run.first === 10 && run.half.factor > 0 && run.half.factor < 1
+        && run.full.factor === 1 && run.full.value === run.full.effect,
+      run,
+    );
+    check(
+      'Stop: shown stopped at once, still running, Pan rests where it was stopped (nothing underneath), then removed',
+      run.stopped.state === 0 && run.stopped.running
+        && run.end.value === run.full.value && !run.end.running && run.end.factor === 1,
+      run,
+    );
+    check(
+      'Cued again while fading out: no jump, running again',
+      Math.abs(run.again.after - run.again.before) <= 1 && run.again.state === 1,
+      run.again,
+    );
+    check(
+      'Fades are saved (with their time), older effects load with none, the show is unsaved',
+      run.saved.fadeIn.duration === 2 && run.saved.copy[0] === 2 && run.saved.copy[1] === 1
+        && run.saved.older[0] === 0 && run.saved.older[1] === 0 && run.unsaved,
+      run.saved,
+    );
+
+    // An effect in a chase item: fades by its times, in either Mode
+    const fxItem = await page.evaluate(async (gid, cid, modules) => {
+      const Live = (await window.__check.module(modules.live)).default;
+      const fx = window.__check.show.groupPool.getFromId(gid).cuePool.cues
+        .find((c) => c.id === cid);
+      const bar = Live.barDuration;
+      const at = (t) => {
+        fx.playItem(t, 4 * bar);
+        return Number(fx.fadeFactor.toFixed(3));
+      };
+      fx.fadeIn.duration = 1;
+      fx.fadeOut.duration = 1;
+      fx.relative = 1;
+      fx.itemActive = false;
+      const faded = [at(bar / 2), at(2 * bar), at(3.5 * bar)];
+      fx.endItem();
+      fx.relative = 0;
+      fx.itemActive = false;
+      const replaced = [at(bar / 2), at(2 * bar), at(3.5 * bar)];
+      fx.endItem();
+      return { relative: faded, absolute: replaced };
+    }, found.group, found.fx, PAGE_MODULES);
+    check(
+      'Effect in a chase item: fades in, holds, fades out, in Layer and Replace alike',
+      fxItem.relative[0] > 0 && fxItem.relative[0] < 1 && fxItem.relative[1] === 1
+        && fxItem.relative[2] > 0 && fxItem.relative[2] < 1
+        && same(fxItem.absolute, fxItem.relative),
+      fxItem,
+    );
+
+    // In the app, with the clock running: tiles toggle, Temporary holds, delete stops at once
+    const ids = await page.evaluate((gid) => {
+      const g = window.__check.show.groupPool.getFromId(gid);
+      g.cuePool.cues.forEach((c) => {
+        if (c.animationId != null) c.stopNow();
+        // Chase items earlier checks left on stage: a click on their tile would release them first
+        c.releaseItem();
+      });
+      const sc = g.cuePool.cues.find((c) => c.type === 0 && c.fixtureValues.length);
+      const fx = g.cuePool.cues.find((c) => c.type === 1);
+      sc.relative = 0;
+      sc.fadeIn.duration = 1;
+      sc.fadeOut.duration = 0.25;
+      fx.relative = 0;
+      return { scene: sc.id, fx: fx.id };
+    }, found.group);
+    const cueState = (id) => page.evaluate((gid, cid) => {
+      const c = window.__check.show.groupPool.getFromId(gid).cuePool.cues.find((q) => q.id === cid);
+      return {
+        state: c.state, running: c.animationId != null, releasing: c.releasing,
+      };
+    }, found.group, id);
+    // A chip's play button (its row scrolled to it)
+    const tileOf = (id) => `.cuepool_widget .cue_chip[data-cue="${id}"] .cue_chip_play`;
+    const playBox = (id) => page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      el.closest('.cue_chip').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, tileOf(id));
+    const playTile = async (id) => {
+      const box = await playBox(id);
+      await page.mouse.click(box.x, box.y);
+      return box;
+    };
+    await openGroup(page, group.name);
+    await wait(SETTLE_MS);
+    await playTile(ids.scene);
+    await wait(600);
+    const sceneOn = await cueState(ids.scene);
+    await playTile(ids.scene);
+    const sceneStopping = await cueState(ids.scene);
+    await wait(900);
+    const sceneOff = await cueState(ids.scene);
+    check(
+      'Clicking a scene fading in stops it: shown stopped at once, fades out, then off Live',
+      sceneOn.state === 1 && sceneOn.running && sceneStopping.state === 0
+        && sceneStopping.releasing && !sceneOff.running && sceneOff.state === 0,
+      { sceneOn, sceneStopping, sceneOff },
+    );
+    await page.evaluate((gid, cid) => {
+      const c = window.__check.show.groupPool.getFromId(gid).cuePool.cues.find((q) => q.id === cid);
+      c.fadeIn.duration = 0.25;
+    }, found.group, ids.scene);
+    await playTile(ids.scene);
+    await wait(1000);
+    const sceneOnAfter = await cueState(ids.scene);
+    await playTile(ids.scene);
+    await wait(900);
+    const sceneOffAfter = await cueState(ids.scene);
+    check(
+      'A scene stays on once faded in; a click turns it off',
+      sceneOnAfter.state === 1 && sceneOnAfter.running
+        && sceneOffAfter.state === 0 && !sceneOffAfter.running,
+      { sceneOnAfter, sceneOffAfter },
+    );
+    await page.evaluate((gid, cid) => {
+      const c = window.__check.show.groupPool.getFromId(gid).cuePool.cues.find((q) => q.id === cid);
+      c.fadeIn.duration = 1;
+    }, found.group, ids.scene);
+    await playTile(ids.fx);
+    await wait(400);
+    const fxOn = await cueState(ids.fx);
+    await playTile(ids.fx);
+    const fxOff = await cueState(ids.fx);
+    check(
+      'Clicking a playing Replace effect stops it at once',
+      fxOn.state === 1 && fxOn.running && fxOff.state === 0 && !fxOff.running,
+      { fxOn, fxOff },
+    );
+    // Temporary: plays while held, fades out on release, pressed again while fading comes back
+    await page.evaluate((gid, cid) => {
+      window.__check.show.groupPool.getFromId(gid).cuePool.cues
+        .find((q) => q.id === cid).triggerStyle = 1;
+    }, found.group, ids.scene);
+    const box = await playBox(ids.scene);
+    await page.mouse.move(box.x, box.y);
+    await page.mouse.down();
+    await wait(600);
+    const held = await cueState(ids.scene);
+    await page.mouse.up();
+    const released = await cueState(ids.scene);
+    await page.mouse.down();
+    await wait(100);
+    const pressedAgain = await cueState(ids.scene);
+    await page.mouse.up();
+    await wait(900);
+    const temporaryOff = await cueState(ids.scene);
+    check(
+      'Temporary: plays while held, fades out on release, comes back when pressed during the fade-out, then stops',
+      held.state === 1 && released.state === 0 && released.releasing
+        && pressedAgain.state === 1 && !pressedAgain.releasing && !temporaryOff.running,
+      {
+        held, released, pressedAgain, temporaryOff,
+      },
+    );
+    // A One Shot cue reaching its end stops (Absolute at once; with a Fade Out, after it)
+    const ends = await page.evaluate(async (gid, cid) => {
+      const pause = (ms) => new Promise((res) => { setTimeout(res, ms); });
+      const fx = window.__check.show.groupPool.getFromId(gid).cuePool.cues
+        .find((c) => c.id === cid);
+      const look = () => ({
+        state: fx.state, running: fx.animationId != null, releasing: fx.releasing,
+      });
+      const saved = { loopStyle: fx.loopStyle, duration: fx.duration, relative: fx.relative };
+      fx.loopStyle = 0;
+      fx.duration = 0.5;
+      fx.relative = 0;
+      fx.fadeIn.duration = 0;
+      fx.fadeOut.duration = 0;
+      fx.cue(true);
+      await pause(1400);
+      const atOnce = look();
+      fx.fadeOut.duration = 0.25;
+      fx.cue(true);
+      await pause(1150);
+      const fading = look();
+      await pause(700);
+      const faded = look();
+      Object.assign(fx, saved);
+      return { absolute: atOnce, fading, faded };
+    }, found.group, ids.fx);
+    check(
+      'A One Shot effect at its end stops; one with a Fade Out fades out first, then stops (Replace too)',
+      ends.absolute.state === 0 && !ends.absolute.running
+        && ends.fading.state === 0 && ends.fading.releasing && ends.fading.running
+        && !ends.faded.running,
+      ends,
+    );
+    const errors = await page.evaluate(() => [...window.__check.errors, ...window.__appErrors]);
+    check('No app error while cues are started and stopped', errors.length === 0, errors);
+    // Deleting a cue that fades out stops it at once
+    const deleted = await page.evaluate((gid, cid) => {
+      const g = window.__check.show.groupPool.getFromId(gid);
+      const c = g.cuePool.cues.find((q) => q.id === cid);
+      c.triggerStyle = 0;
+      c.cue(true);
+      c.cue(false);
+      const { releasing } = c;
+      g.cuePool.delete(c);
+      return { releasing, running: c.animationId != null };
+    }, found.group, ids.scene);
+    check(
+      'Deleting a cue while it fades out takes it off Live at once',
+      deleted.releasing && !deleted.running,
+      deleted,
+    );
+
+    // Scenes: own fade times, from what the fixture shows, stay on, fade out (rest)
+    const scene = await page.evaluate(async (gid, modules) => {
+      const Live = (await window.__check.module(modules.live)).default;
+      const g = window.__check.show.groupPool.getFromId(gid);
+      const sc = g.cuePool.cues.find((c) => c.type === 0 && c.fixtureValues.length);
+      if (!sc) return null;
+      const fv = sc._fixtureValues.find((v) => v.channels.some((c) => c.active && !c.isFine));
+      const ch = fv.channels.find((c) => c.active && !c.isFine);
+      const accessor = fv.fixture.getQuickAccessor(ch);
+      const value = () => Math.round(accessor.value.DMX);
+      const target = Math.round(ch.value);
+      const bar = Live.barDuration;
+      const start = (mode) => {
+        sc.relative = mode;
+        sc.cue(true);
+        Live.remove(sc.animationId);
+        sc.animationId = Live.add(() => {});
+        sc.deltaStart = 0;
+      };
+      const Claims = (await window.__check.module(modules.claims)).default;
+      const frame = (fn) => {
+        fn();
+        Claims.settle();
+      };
+      const tick = (t) => frame(() => sc._update(t));
+      sc.fadeIn.duration = 2;
+      sc.fadeOut.duration = 1;
+      const out = { target, name: sc.name, id: sc.id };
+      fv.fixture.setQuickAccessor(ch, 10);
+      start(0);
+      tick(0);
+      out.absStart = value();
+      tick(2 * bar + 1);
+      out.ended = { value: value(), state: sc.state, running: sc.animationId != null };
+      sc.stopNow();
+      // Stopped during its fade in: fades out, then rests
+      start(0);
+      tick(bar);
+      out.absAtStop = value();
+      sc.cue(false);
+      out.stopState = sc.state;
+      tick(2 * bar + 1);
+      out.absEnd = { value: value(), running: sc.animationId != null };
+      fv.fixture.setQuickAccessor(ch, 10);
+      start(1);
+      tick(0);
+      out.relStart = value();
+      tick(bar);
+      out.relAtStop = value();
+      sc.cue(false);
+      tick(2 * bar + 1);
+      out.relEnd = value();
+      // An older scene: its Duration becomes its Fade In
+      const S = sc.constructor;
+      const data = JSON.parse(JSON.stringify(sc.showData));
+      delete data.fadeIn.duration;
+      delete data.fadeOut;
+      const older = new S({
+        ...data, duration: 4, fixtures: [], fixtureValues: [],
+      });
+      out.older = [older.fadeIn.duration, older.fadeOut.duration];
+      // In a chase item: fades by their own times, shrunk in a short item
+      sc.relative = 0;
+      sc.fadeIn.duration = 1;
+      sc.fadeOut.duration = 1;
+      const factorAt = (t, length) => {
+        frame(() => sc.playItem(t, length));
+        return Number(sc.fadeFactor.toFixed(3));
+      };
+      sc.itemActive = false;
+      out.item = {
+        twoBars: factorAt(bar / 2, 2 * bar),
+        eightBars: factorAt(bar / 2, 8 * bar),
+        heldInEight: factorAt(4 * bar, 8 * bar),
+        shortIn: sc.itemFades(bar).fadeIn / bar,
+        shortOut: sc.itemFades(bar).fadeOut / bar,
+      };
+      frame(() => sc.endItem());
+      out.itemEnd = value();
+      return out;
+    }, found.group, PAGE_MODULES);
+    if (!scene) {
+      check('the demo group has a scene with values', false, scene);
+      return;
+    }
+    check(
+      'Scene (Replace): fades in from what the fixture shows and stays on once faded in; stopped during its fade in, it rests where it was (nothing underneath)',
+      scene.absStart === 10 && scene.ended.value === scene.target && scene.ended.state === 1
+        && scene.ended.running && scene.stopState === 0
+        && scene.absEnd.value === scene.absAtStop && !scene.absEnd.running,
+      scene,
+    );
+    check(
+      'Scene (Layer): fades in from the value on the channel; stopped during its fade in, it rests where it was (nothing underneath)',
+      scene.relStart === 10 && scene.relEnd === scene.relAtStop,
+      scene,
+    );
+    check(
+      'An older scene takes its Duration as its Fade In',
+      scene.older[0] === 4 && scene.older[1] === 0,
+      scene.older,
+    );
+    check(
+      'Chase item: the fade follows the cue\'s time whatever the item length, holds, shrinks in a short item, rests at the end (nothing underneath)',
+      scene.item.twoBars === scene.item.eightBars && scene.item.twoBars > 0
+        && scene.item.twoBars < 1 && scene.item.heldInEight === 1
+        && scene.item.shortIn === 0.5 && scene.item.shortOut === 0.5
+        && scene.itemEnd === scene.target,
+      scene.item,
+    );
+
+    // Cue Settings: no Duration or Loop Style for a scene
+    await selectCueTile(page, scene);
+    await wait(SETTLE_MS);
+    const labels = await page.evaluate(() => [...document.querySelectorAll('.modifier_widget_cue_settings .label')]
+      .filter((e) => e.getClientRects().length).map((e) => e.textContent.trim()));
+    const sceneFades = await page.evaluate(() => ['.scene_fade_in', '.scene_fade_out']
+      .map((s) => [...document.querySelectorAll(s)].some((e) => e.getClientRects().length)));
+    check(
+      'A scene shows no Duration or Loop Style, and both fade widgets',
+      !labels.some((l) => /Duration|Loop Style/.test(l)) && sceneFades.every(Boolean),
+      { labels, sceneFades },
+    );
+
+    // The chase item preview draws the fades as played
+    const chase = await page.evaluate(() => {
+      const { show } = window.__check;
+      for (const grp of show.groupPool.groups) {
+        const ch = grp.chasePool.chases.find((c) => c.cues.some((p) => p.items.length));
+        if (ch) {
+          ch.cues.forEach((p) => {
+            p.cue.fadeIn.duration = 1;
+            p.cue.fadeOut.duration = 0.5;
+          });
+          // One Shot: every item draws both fades (a Loop chase's edges continuing across the loop
+          // draw none, checked below)
+          ch.trigger = 1;
+          window.curveChase = ch;
+          const expected = ch.cues.flatMap((p) => p.items.map((it) => {
+            const f = p.cue.itemFades(it.lengthMS, ch.continues(p, it), ch.runsOn(p, it));
+            return [f.fadeIn / it.lengthMS, f.fadeOut / it.lengthMS];
+          }));
+          const view = document.querySelector('#app').__vue_app__.config.globalProperties.$view;
+          view.openChase(grp.id, ch.id);
+          return { expected };
+        }
+      }
+      return null;
+    });
+    if (!chase) {
+      check('the demo has a chase with items', false, chase);
+      return;
+    }
+    await wait(800);
+    const drawn = await page.evaluate(() => [...document.querySelectorAll('.widget_pool_timeline_item_cue_body_curve path')]
+      .map((p) => p.getAttribute('d') || ''));
+    const ratios = drawn.map((pathData) => {
+      const m = /^M 0,[\d.]+ (?:C [^,]+, [^,]+, ([\d.]+) 0|L 0,0) L ([\d.]+),0/.exec(pathData);
+      const end = /([\d.]+)[ ,]([\d.]+) Z$/.exec(pathData);
+      if (!m || !end) return null;
+      const width = Number(end[1]);
+      return [Number(m[1] || 0) / width, (width - Number(m[2])) / width];
+    });
+    check(
+      'Each chase item draws its Fade In and Fade Out over their played widths',
+      ratios.length === chase.expected.length && ratios.every((r, i) => r
+        && Math.abs(r[0] - chase.expected[i][0]) < 0.02
+        && Math.abs(r[1] - chase.expected[i][1]) < 0.02),
+      { ratios, expected: chase.expected, drawn: drawn.slice(0, 2) },
+    );
+    // Looping, an item over the whole chase continues across the loop: drawn flat
+    const flat = await page.evaluate(async () => {
+      const ch = window.curveChase;
+      ch.trigger = 0;
+      await new Promise((r) => { setTimeout(r, 400); });
+      const whole = ch.cues
+        .some((lane) => lane.items.some((it) => ch.continues(lane, it) && ch.runsOn(lane, it)));
+      const paths = [...document.querySelectorAll('.widget_pool_timeline_item_cue_body_curve path')]
+        .map((el) => el.getAttribute('d') || '');
+      return {
+        whole,
+        paths: paths.map((data) => data.slice(0, 40)),
+        curved: paths.some((data) => / C /.test(data)),
+      };
+    });
+    check(
+      'In a Loop chase, an item over the whole chase draws flat (it continues across the loop)',
+      flat.whole && flat.paths.length > 0 && !flat.curved,
+      flat,
+    );
+  },
+
+  /** Cue families: one cue per family in a group, Replace and Layer, hand-back and rest,
+   * start order, flashes, shared fixtures, chase items; tiles, Add Cue, Cue Settings and editors.
+   * With the real clock, as in the app */
+  async families(page) {
+    await page.evaluate(async () => {
+      const url = performance.getEntriesByType('resource').map((e) => e.name)
+        .find((n) => n.includes('/plugins/eventbus.js'));
+      const bus = (await import(url)).default;
+      window.__appErrors = [];
+      bus.on('app_error', (e) => window.__appErrors.push(String((e && e.message) || e)));
+      const { show } = window.__check;
+      const g = show.groupPool.groups[0];
+      // Helpers for the checks below (demo group 0)
+      window.fam = {
+        g,
+        // A cue by name, and family when several cues share it (an older Look split per family)
+        cue: (name, family) => show.groupPool.groups.flatMap((x) => x.cuePool.cues)
+          .find((c) => c.name === name && (!family || c.family === family)),
+        fixture: (i) => g.fixturePool.fixtures[i],
+        value: (fx, type) => fx.channels.find((c) => c.type === type).value.DMX,
+        colour: (fx) => fx.channels.filter((c) => c.family === 1).map((c) => c.value.DMX).join('/'),
+        held: (c) => c.heldFamilies.map((b, i) => (b ? 'ICPB'[i] : '')).join(''),
+        // 'Name' or 'Name/family' keys
+        state: (keys) => keys.map((k) => {
+          const c = window.fam.cue(...k.split('/'));
+          return `${k}:${c.state ? 'on' : 'off'}/${window.fam.held(c)}`;
+        }).join(' '),
+        allOff: () => show.groupPool.groups.forEach((x) => x.cuePool.cues.forEach((c) => {
+          c.stopNow();
+          c.releaseItem();
+        })),
+      };
+    });
+    const ev = (fn, ...args) => page.evaluate(fn, ...args);
+
+    // Older show: each cue setting several families is split into one cue per family (the first
+    // keeps its id, the others get new ones), its chase lanes copied; no priority; the show stays
+    // saved; channels get their family from their attribute
+    const loaded = await ev(() => {
+      const { show } = window.__check;
+      const { g } = window.fam;
+      const fx = window.fam.fixture(0);
+      const familyOf = (type) => 'ICPB'[fx.channels.find((c) => c.type === type).family] || '-';
+      const keys = ['intensity', 'colour', 'position', 'beam'];
+      return {
+        cues: g.cuePool.cues.map((c) => `${c.id}:${c.name}:${c.family}`).join(' '),
+        own: g.cuePool.cues.every((c) => c.usedFamilies.filter(Boolean).length === 1
+          && c.usedFamilies[keys.indexOf(c.family)]),
+        priorities: g.cuePool.cues.every((c) => c.priority === undefined
+          && c.showData.priority === undefined),
+        lanes: g.chasePool.chases[0].cues.filter((l) => l.cue.name === 'Cue 4')
+          .map((l) => `${l.cue.family}:${l.items.map((it) => `${it.tick}/${it.length}`).join(',')}`),
+        saved: show.isSaved,
+        families: ['Dimmer', 'Shutter', 'Pan', 'Tilt', 'Zoom', 'Maintenance'].map(familyOf).join(''),
+        colours: fx.channels.filter((c) => /^ColorAdd_/.test(c.attribute || ''))
+          .every((c) => c.family === 1),
+      };
+    });
+    const cue4Items = loaded.lanes.map((l) => l.split(':')[1]);
+    check(
+      'An older show: each Look is split into one cue per family it sets (the first keeps its id), each setting its family only, its chase lanes copied with the same items; no priority, saved; channels get their family from their attribute',
+      loaded.cues === '0:Cue 0:intensity 9:Cue 0:colour 10:Cue 0:position 11:Cue 0:beam '
+        + '4:Cue 4:intensity 12:Cue 4:colour 13:Cue 4:position 14:Cue 4:beam 6:Cue 5:colour '
+        + '15:Cue 5:beam 2:Cue 6:colour 1:Cue 9:position 16:Cue 9:beam 8:Cue 8:colour'
+        && loaded.own && loaded.priorities
+        && same(loaded.lanes.map((l) => l.split(':')[0]), ['intensity', 'colour', 'position', 'beam'])
+        && cue4Items[0] !== '' && cue4Items.every((i) => i === cue4Items[0])
+        && loaded.saved && loaded.families === 'IIPPB-' && loaded.colours,
+      loaded,
+    );
+
+    // The columns: the four families, each cue in its column, an add in each head
+    await openGroup(page, 'Group 0');
+    await wait(SETTLE_MS);
+    const rowsNow = () => ev(() => [...document.querySelectorAll('.cuepool_widget .cue_column')]
+      .map((column) => ({
+        label: column.querySelector('.cue_column_label').textContent.trim(),
+        now: column.querySelector('.cue_column_now_text').textContent.trim(),
+        chips: [...column.querySelectorAll('.cue_chip')].map((c) => {
+          const flags = ['playing', 'covered', 'selected'].filter((f) => c.classList.contains(f));
+          return `${c.querySelector('.cue_chip_name').textContent.trim()}${flags.length ? `(${flags.join(',')})` : ''}`;
+        }),
+        values: [...column.querySelectorAll('.cue_chip')].map((c) => c.querySelector('.cue_chip_value')?.textContent.trim()),
+        add: !!column.querySelector('.cue_column_head .cue_column_add'),
+      })));
+    const rows0 = await rowsNow();
+    const chipNames = (row) => row.chips.map((c) => c.replace(/\(.*\)/, ''));
+    const header0 = await ev(() => ({
+      actions: [...document.querySelectorAll('.cuepool_widget .header .uikit_button')].map((e) => e.textContent.trim()),
+      families: document.querySelectorAll('.cuepool_widget .cue_chip_families').length,
+    }));
+    check(
+      'The cue pool shows one column per family (no Looks), each cue in its column by id, an add in each head, each row its value line; no on stage / blind toggle',
+      same(rows0.map((r) => r.label), ['Intensity', 'Colour', 'Position', 'Beam'])
+        && same(chipNames(rows0[0]), ['Cue 0', 'Cue 4'])
+        && same(chipNames(rows0[1]), ['Cue 6', 'Cue 5', 'Cue 8', 'Cue 0', 'Cue 4'])
+        && same(chipNames(rows0[2]), ['Cue 9', 'Cue 0', 'Cue 4'])
+        && same(chipNames(rows0[3]), ['Cue 0', 'Cue 4', 'Cue 5', 'Cue 9'])
+        && rows0[1].values[0] === 'Green' && rows0[1].values[2] === 'Colour · 1 bar'
+        && rows0.every((r) => r.add && r.values.every((v) => typeof v === 'string'))
+        && header0.actions.length === 0 && header0.families === 0,
+      { rows0, header0 },
+    );
+
+    // The demo walk, with the play buttons: Cue 0's Intensity, Colour and Position effects, Cue 6
+    // (a Layer colour scene) over Cue 0's colour, Cue 4's Replace colour effect over both, then
+    // everything stopped
+    const tile = async (name, family) => {
+      const box = await page.evaluate((n, f) => {
+        const el = [...document.querySelectorAll(`.cuepool_widget ${f ? `.cue_column_${f} ` : ''}.cue_chip`)]
+          .find((e) => e.querySelector('.cue_chip_name')?.textContent.trim() === n);
+        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const r = el.querySelector('.cue_chip_play').getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      }, name, family);
+      await page.mouse.click(box.x, box.y);
+      await page.mouse.move(2, 2);
+    };
+    await ev(() => {
+      window.fam.cue('Cue 6').fadeIn.duration = 0;
+    });
+    await tile('Cue 0', 'intensity');
+    await tile('Cue 0', 'colour');
+    await tile('Cue 0', 'position');
+    await wait(1200);
+    await tile('Cue 6', 'colour');
+    await wait(1200);
+    const walk1 = await ev(() => window.fam.state(['Cue 0/intensity', 'Cue 0/colour', 'Cue 0/position', 'Cue 6']));
+    const now1 = (await rowsNow()).map((r) => r.now);
+    await tile('Cue 4', 'colour');
+    await wait(1200);
+    const walk2 = await ev(() => window.fam.state(['Cue 0/colour', 'Cue 6', 'Cue 4/colour']));
+    const now2 = (await rowsNow()).map((r) => r.now);
+    await tile('Cue 4', 'colour');
+    await tile('Cue 0', 'intensity');
+    // The Position effect moves pan: read just before it stops
+    const pan = await ev(() => window.fam.value(window.fam.fixture(0), 'Pan'));
+    await tile('Cue 0', 'position');
+    await wait(800);
+    const walk3 = await ev(() => ({
+      state: window.fam.state(['Cue 0/intensity', 'Cue 0/position', 'Cue 4/colour']),
+      dimmers: window.fam.g.fixturePool.fixtures.map((f) => window.fam.value(f, 'Dimmer')),
+      pan: window.fam.value(window.fam.fixture(0), 'Pan'),
+    }));
+    await wait(600);
+    walk3.panLater = await ev(() => window.fam.value(window.fam.fixture(0), 'Pan'));
+    const now3 = (await rowsNow()).map((r) => r.now);
+    check(
+      'Demo walk: each family plays its own cue; a Layer colour scene covers the colour effect without turning it off; NOW names each family\'s cue',
+      walk1 === 'Cue 0/intensity:on/I Cue 0/colour:on/ Cue 0/position:on/P Cue 6:on/C'
+        && same(now1, ['Cue 0', 'Cue 6', 'Cue 0', 'rest']),
+      { walk1, now1 },
+    );
+    check(
+      'Demo walk: a Replace colour effect turns off both colour cues it covers; the other families keep theirs',
+      walk2 === 'Cue 0/colour:off/ Cue 6:off/ Cue 4/colour:on/C'
+        && same(now2, ['Cue 0', 'Cue 4', 'Cue 0', 'rest']),
+      { walk2, now2 },
+    );
+    check(
+      'Demo walk: stopping the last cues rests Intensity (dimmers 0) and keeps Colour and Position (pan); NOW reads rest and kept',
+      walk3.state === 'Cue 0/intensity:off/ Cue 0/position:off/ Cue 4/colour:off/'
+        && walk3.dimmers.every((v) => v === 0) && Math.abs(walk3.pan - pan) <= 40
+        && walk3.panLater === walk3.pan
+        && same(now3, ['rest', 'kept: Cue 4', 'kept: Cue 0', 'rest']),
+      { walk3, panBefore: pan, now3 },
+    );
+
+    // Main thread: four effects and a scene playing
+    await probe(page, 'resetLongTasks');
+    // Every part of four older cues (split per family): eleven cues
+    await ev(() => window.fam.g.cuePool.cues
+      .filter((c) => ['Cue 0', 'Cue 4', 'Cue 8', 'Cue 9'].includes(c.name))
+      .forEach((c) => { c.relative = 1; c.cue(true); }));
+    await wait(3000);
+    const block = await probe(page, 'maxBlock');
+    await ev(() => {
+      window.fam.g.cuePool.cues
+        .filter((c) => ['Cue 0', 'Cue 4', 'Cue 8', 'Cue 9'].includes(c.name))
+        .forEach((c) => { c.relative = c.name === 'Cue 9' ? 1 : 0; });
+      window.fam.allOff();
+    });
+    check('No main-thread block over 50 ms with eleven cues layered (four older cues, split per family)', block <= 50, { block });
+
+    // The rules, with the real clock
+    const rules = await ev(async () => {
+      const pause = (ms) => new Promise((res) => { setTimeout(res, ms); });
+      const f = window.fam;
+      const out = {};
+      const panNow = () => f.value(f.fixture(0), 'Pan');
+      // A scene stays on (Cue 9's Position part)
+      f.allOff();
+      const s9 = f.cue('Cue 9', 'position');
+      s9.fadeIn.duration = 0.25;
+      s9.cue(true);
+      await pause(2500);
+      out.stays = { state: f.state(['Cue 9/position']), pan: panNow() };
+      // Layer gives back, Replace turns off (Cue 0's Position effect)
+      const c0 = f.cue('Cue 0', 'position');
+      c0.relative = 1;
+      c0.fadeIn.duration = 0;
+      c0.fadeOut.duration = 0;
+      c0.cue(true);
+      await pause(900);
+      out.layered = f.state(['Cue 9/position', 'Cue 0/position']);
+      c0.cue(false);
+      await pause(500);
+      out.givenBack = { state: f.state(['Cue 9/position', 'Cue 0/position']), pan: panNow() };
+      c0.relative = 0;
+      c0.cue(true);
+      await pause(900);
+      out.replaced = f.state(['Cue 9/position', 'Cue 0/position']);
+      f.allOff();
+      // No priority: the cue started last takes the family (a priority an older show saved is
+      // ignored)
+      const prioData = { ...c0.showData, id: 61, priority: 150 };
+      const old = f.g.addCue(prioData);
+      old.cue(true);
+      await pause(500);
+      f.cue('Cue 4', 'position').cue(true);
+      await pause(900);
+      out.prioOn = f.state(['Cue 4/position']) + (old.state ? ' old:on' : ' old:off');
+      f.allOff();
+      f.g.deleteCue(old);
+      // A flash covers, then hands back (Cue 0's Colour effect)
+      const c0c = f.cue('Cue 0', 'colour');
+      c0c.cue(true);
+      await pause(500);
+      const flash = f.cue('Cue 6');
+      flash.triggerStyle = 1;
+      flash.fadeOut.duration = 0;
+      flash.cue(true);
+      await pause(700);
+      out.flashOn = f.state(['Cue 0/colour', 'Cue 6']);
+      flash.cue(false);
+      await pause(500);
+      out.flashOff = f.state(['Cue 0/colour', 'Cue 6']);
+      flash.triggerStyle = 0;
+      f.allOff();
+      // Two colour scenes in one group on different fixtures; the colour rule
+      const red = f.g.addCue({
+        id: 40, type: 0, name: 'Red', family: 'colour', color: '#E25D6A',
+      });
+      const blue = f.g.addCue({
+        id: 41, type: 0, name: 'Blue', family: 'colour', color: '#5A71D3',
+      });
+      [red, blue].forEach((c) => { c.fadeIn.duration = 0; c.fadeOut.duration = 0; });
+      red.fixtureValues.forEach((fv) => fv.setColor([255, 0, 0]));
+      blue.fixtureValues.slice(8).forEach((fv) => fv.setColor([0, 0, 255]));
+      red.cue(true);
+      await pause(500);
+      blue.cue(true);
+      await pause(900);
+      out.sameGroup = { state: f.state(['Red', 'Blue']), f9: f.colour(f.fixture(9)) };
+      f.allOff();
+      red.cue(true);
+      await pause(500);
+      c0c.cue(true);
+      await pause(900);
+      const redChannel = f.fixture(0).channels.find((c) => c.attribute === 'ColorAdd_R');
+      out.colourRule = { red: redChannel.value.DMX, state: f.state(['Red', 'Cue 0/colour']) };
+      f.allOff();
+      // Shared fixtures across groups: the newest wins per fixture
+      const g1 = window.__check.show.groupPool.groups[1];
+      f.g.fixturePool.fixtures.slice(0, 8).forEach((fx) => g1.addFixture(fx));
+      const left = g1.addCue({
+        id: 0, type: 0, name: 'Left', family: 'colour', color: '#5A71D3',
+      });
+      left.fadeIn.duration = 0;
+      left.fixtureValues.forEach((fv) => fv.setColor([0, 0, 255]));
+      red.cue(true);
+      await pause(500);
+      left.cue(true);
+      await pause(900);
+      out.shared = {
+        state: f.state(['Red', 'Left']), f0: f.colour(f.fixture(0)), f12: f.colour(f.fixture(12)),
+      };
+      left.cue(false);
+      await pause(500);
+      out.sharedOff = { f0: f.colour(f.fixture(0)), f12: f.colour(f.fixture(12)) };
+      f.allOff();
+      // Layer fade in from the scene and back into it, with no jump
+      s9.fadeIn.duration = 0;
+      s9.cue(true);
+      await pause(500);
+      c0.relative = 1;
+      c0.fadeIn.duration = 1;
+      c0.fadeOut.duration = 1;
+      // Pan on every frame, as written (after the merge), with the frame's time: a busy main thread
+      // spaces frames out and the effect moves between them, so a jump is measured per 20 ms
+      const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+      const samples = [];
+      const times = [];
+      const sampler = Live.onFrame((time) => {
+        const ch = f.fixture(0).channels.find((c) => c.type === 'Pan');
+        samples.push(ch.value.DMX + (ch.fineChannels[0] ? ch.fineChannels[0].value.DMX / 255 : 0));
+        times.push(time);
+      });
+      c0.cue(true);
+      await pause(3000);
+      c0.cue(false);
+      await pause(2600);
+      Live.offFrame(sampler);
+      let jump = 0;
+      for (let i = 1; i < samples.length; i++) {
+        const steps = Math.max(1, (times[i] - times[i - 1]) / 20);
+        jump = Math.max(jump, Math.abs(samples[i] - samples[i - 1]) / steps);
+      }
+      out.fades = {
+        first: Math.round(samples[0]),
+        last: Math.round(samples[samples.length - 1]),
+        jump: Math.round(jump * 10) / 10,
+      };
+      c0.relative = 0;
+      c0.fadeIn.duration = 0;
+      c0.fadeOut.duration = 0;
+      f.allOff();
+      // Chase items: a red then a blue Replace colour scene; stopping releases them
+      const chase = f.g.chasePool.chases[0];
+      chase.cues.forEach((p) => p.items.slice()
+        .forEach((it) => p.items.splice(p.items.indexOf(it), 1)));
+      chase.cues.find((p) => p.cue === red || p.cue.name === 'Red').addRaw({ tickStart: 0, tickDuration: 64 });
+      chase.cues.find((p) => p.cue === blue || p.cue.name === 'Blue').addRaw({ tickStart: 64, tickDuration: 64 });
+      blue.fixtureValues.forEach((fv) => fv.setColor([0, 0, 255]));
+      chase.duration = 2;
+      chase.cue(true);
+      const seen = new Set();
+      for (let k = 0; k < 40; k++) {
+        await pause(200);
+        seen.add(`${f.held(red)}|${f.held(blue)}`);
+      }
+      chase.cue(false);
+      await pause(300);
+      out.chase = { seen: [...seen], released: !red.itemClaim && !blue.itemClaim };
+      // Overlapping Replace items: the second turns the first off, which stays off (no swap)
+      chase.cues.forEach((p) => p.items.slice()
+        .forEach((it) => p.items.splice(p.items.indexOf(it), 1)));
+      chase.cues.find((p) => p.cue === red || p.cue.name === 'Red').addRaw({ tickStart: 0, tickDuration: 128 });
+      chase.cues.find((p) => p.cue === blue || p.cue.name === 'Blue').addRaw({ tickStart: 64, tickDuration: 128 });
+      chase.duration = 3;
+      chase.cue(true);
+      const steps = [];
+      for (let k = 0; k < 100; k++) {
+        await pause(50);
+        const step = `${f.held(red)}|${f.held(blue)}`;
+        if (step !== steps[steps.length - 1]) steps.push(step);
+      }
+      // NOW names the item's cue and its chase
+      const now = document.querySelector('.cuepool_widget .cue_column_colour .cue_column_now_text');
+      out.overlapNow = { text: now ? now.textContent.trim() : null, chase: chase.name };
+      chase.cue(false);
+      await pause(300);
+      out.overlap = steps;
+      return out;
+    });
+    check(
+      'A scene stays on after its fade-in, holding its family',
+      rules.stays.state === 'Cue 9/position:on/P' && rules.stays.pan === 131,
+      rules.stays,
+    );
+    check(
+      'Layer plays over a scene without turning it off, and gives it back when stopped',
+      rules.layered === 'Cue 9/position:on/ Cue 0/position:on/P'
+        && rules.givenBack.state === 'Cue 9/position:on/P Cue 0/position:off/'
+        && rules.givenBack.pan === 131,
+      { layered: rules.layered, givenBack: rules.givenBack },
+    );
+    check('Replace turns off the scene it covers entirely', rules.replaced === 'Cue 9/position:off/ Cue 0/position:on/P', rules.replaced);
+    check(
+      'No priority: a newer Replace cue takes the family from one an older show saved at priority 150, and turns it off',
+      rules.prioOn === 'Cue 4/position:on/P old:off',
+      { on: rules.prioOn },
+    );
+    check(
+      'A flash covers while held, then hands back without turning the effect off',
+      rules.flashOn === 'Cue 0/colour:on/ Cue 6:on/C' && rules.flashOff === 'Cue 0/colour:on/C Cue 6:off/',
+      { on: rules.flashOn, off: rules.flashOff },
+    );
+    check(
+      'One cue per family in a group: a blue scene on fixtures 9-16 turns the red one off',
+      rules.sameGroup.state === 'Red:off/ Blue:on/C' && /\/255\//.test(`/${rules.sameGroup.f9}/`),
+      rules.sameGroup,
+    );
+    check(
+      'Colour moves whole: an effect driving Green and Blue over a red scene puts Red at 0',
+      rules.colourRule.red === 0 && rules.colourRule.state === 'Red:off/ Cue 0/colour:on/C',
+      rules.colourRule,
+    );
+    check(
+      'Shared fixtures: the newer group wins its fixtures, the other keeps the rest, and gets them back',
+      rules.shared.state === 'Red:on/C Left:on/C' && rules.shared.f0 !== rules.shared.f12
+        && rules.sharedOff.f0 === rules.sharedOff.f12,
+      { shared: rules.shared, off: rules.sharedOff },
+    );
+    check(
+      'Layer fades in from the scene and back into it, with no jump (per 20 ms)',
+      rules.fades.first === 131 && rules.fades.last === 131 && rules.fades.jump < 25,
+      rules.fades,
+    );
+    check(
+      'Chase items: one colour item holds Colour at a time; stopping the chase releases them',
+      rules.chase.seen.every((v) => v !== 'C|C') && rules.chase.seen.includes('C|')
+        && rules.chase.seen.includes('|C') && rules.chase.released,
+      rules.chase,
+    );
+    check(
+      'Overlapping Replace chase items: the second turns the first off for good (no swapping back); NOW names the cue and its chase',
+      rules.overlap.filter((v) => v !== '|').join(' ') === 'C| |C'
+        && rules.overlapNow.text === `Blue · ${rules.overlapNow.chase}`,
+      { overlap: rules.overlap, now: rules.overlapNow },
+    );
+
+    // Add Cue from a column's add: a scene of the column's family, named after it, at its end
+    await ev(() => window.fam.allOff());
+    await openGroup(page, 'Group 0');
+    await wait(SETTLE_MS);
+    const addTo = async (label) => {
+      const box = await ev((l) => {
+        const column = [...document.querySelectorAll('.cuepool_widget .cue_column')]
+          .find((r) => r.querySelector('.cue_column_label').textContent.trim() === l);
+        const add = column.querySelector('.cue_column_add');
+        add.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        const r = add.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      }, label);
+      await page.mouse.click(box.x, box.y);
+      await wait(600);
+    };
+    const rowOf = async (label) => (await rowsNow()).find((r) => r.label === label);
+    const colourCount = await ev(() => window.fam.g.cuePool.cues.filter((c) => c.family === 'colour').length);
+    await addTo('Colour');
+    const sceneName = await ev(() => document.querySelector('.cue_popup input')?.value);
+    const popupLabels = await ev(() => [...document.querySelectorAll('.cue_popup .label')]
+      .map((e) => e.textContent.trim().replace(/:$/, '')));
+    await click(page, '.popup .popup_validation .popup_ok');
+    await wait(600);
+    const madeScene = await ev((n) => {
+      const c = window.fam.cue(n);
+      return {
+        cue: c && `${c.family}/type${c.type}/mode${c.relative}`,
+        state: c && c.state,
+        rows: [...document.querySelectorAll('.group_modifier .channels_widget')]
+          .filter((w) => w.offsetParent)
+          .flatMap((w) => [...w.querySelectorAll('.channel_select_text')].map((e) => e.textContent.trim())),
+        colourPicker: [...document.querySelectorAll('.group_modifier .color_picker_widget')].some((e) => e.offsetParent),
+        panTilt: [...document.querySelectorAll('.group_modifier .pantilt_widget')].some((e) => e.offsetParent),
+        familyField: [...document.querySelectorAll('.cue_settings_family .uikit_select_textbox')]
+          .filter((e) => e.offsetParent).map((e) => e.textContent.trim()),
+      };
+    }, sceneName);
+    const colourRow1 = await rowOf('Colour');
+    check(
+      'Add Cue from the Colour column\'s add: a Replace scene named after the column ends it, selected and not playing; its editor shows colour channels, those of no family and the colour picker only',
+      sceneName === `Colour ${colourCount + 1}` && madeScene.cue === 'colour/type0/mode0'
+        && madeScene.state === 0
+        && colourRow1.chips[colourRow1.chips.length - 1] === `${sceneName}(selected)`
+        // The demo heads' six colour rows (four beam colours, two at "No function"), then their
+        // Maintenance channel (no family)
+        && madeScene.rows.length === 7 && madeScene.rows.includes('Beam red')
+        && madeScene.colourPicker && !madeScene.panTilt
+        && same(madeScene.familyField, ['Colour']) && !popupLabels.includes('Color'),
+      {
+        sceneName, madeScene, colourRow1, popupLabels,
+      },
+    );
+
+    // Cue Settings: Name, Family | Trigger Style, Mode, with hints; no Priority
+    const settings = await ev(() => {
+      const w = [...document.querySelectorAll('.modifier_widget_cue_settings')].find((e) => e.offsetParent);
+      const labels = [...w.querySelectorAll('.label')].map((e) => e.textContent.trim());
+      const columns = [...w.querySelector('.modifier_widget_cue_settings_body').children]
+        .map((c) => c.querySelectorAll('.label').length);
+      const hints = ['.cue_settings_family', '.cue_settings_mode']
+        .map((s) => (w.querySelector(s)?.getAttribute('title') || '').length > 0);
+      return {
+        labels, columns, hints, width: Math.round(w.getBoundingClientRect().width),
+      };
+    });
+    const saved = await ev((n) => {
+      const data = window.fam.cue(n).showData;
+      return { family: data.family, priority: data.priority };
+    }, sceneName);
+    check(
+      'Cue Settings: no Color or Priority; Name, Family | Trigger Style, Mode, with hints; the family is saved',
+      settings.labels.join('|').replace(/:/g, '') === 'Name|Family|Trigger Style|Mode'
+        && same(settings.columns, [2, 2]) && settings.hints.every(Boolean)
+        && saved.family === 'colour' && saved.priority === undefined,
+      { settings, saved },
+    );
+
+    // An effect from the Colour column's add: Type is a choice (Right picks Effect), Mode is
+    // Replace, its Add Modulated Channel lists colour channels and those of no family
+    await addTo('Colour');
+    await ev(() => document.querySelector('.cue_popup_type .uikit_choice_row').focus());
+    await page.keyboard.press('ArrowRight');
+    await wait(SETTLE_MS);
+    const keyed = await ev(() => [...document.querySelectorAll('.cue_popup_type .uikit_choice_option.selected')]
+      .map((e) => e.textContent.trim()));
+    const effectName = await ev(() => document.querySelector('.cue_popup input')?.value);
+    await click(page, '.popup .popup_validation .popup_ok');
+    await wait(600);
+    const madeEffect = await ev((n) => {
+      const c = window.fam.cue(n);
+      const mode = [...document.querySelectorAll('.cue_settings_mode .uikit_select_textbox')]
+        .filter((e) => e.offsetParent).map((e) => e.textContent.trim());
+      return { cue: c && `${c.family}/type${c.type}/mode${c.relative}`, mode };
+    }, effectName);
+    await click(page, '.modifier_widget_effect_channels .uikit_button', 'add');
+    const colourOffered = await ev(() => {
+      const popup = [...document.querySelectorAll('.popup_fx_channels')].find((e) => e.offsetParent);
+      return popup ? [...popup.querySelectorAll('.uikit_list_item')]
+        .map((e) => e.querySelector('h4')?.textContent.trim() || e.textContent.trim()) : null;
+    });
+    await page.keyboard.press('Escape');
+    await wait(SETTLE_MS);
+    check(
+      'An effect from the Colour column\'s add: Right picks Effect, named after the column, in Replace mode; Add Modulated Channel lists colour channels and those of no family',
+      same(keyed, ['Effect']) && effectName === `Colour ${colourCount + 2}`
+        && madeEffect.cue === 'colour/type1/mode0'
+        && same(madeEffect.mode, ['Replace']) && Array.isArray(colourOffered) && colourOffered.length > 0
+        && colourOffered.includes('Red') && colourOffered.some((t) => /Maintenance/i.test(t))
+        && !colourOffered.some((t) => /^(Pan|Tilt|Dimmer|Shutter|Zoom)$/.test(t)),
+      {
+        keyed, effectName, madeEffect, colourOffered,
+      },
+    );
+
+    // Dragging the second row of the Colour column by its grip above the first puts it first (the
+    // list's drag: rows slide apart), saved in the show
+    const colourBefore = chipNames(await rowOf('Colour'));
+    const grip = await ev(() => {
+      const column = [...document.querySelectorAll('.cuepool_widget .cue_column')]
+        .find((r) => r.querySelector('.cue_column_label').textContent.trim() === 'Colour');
+      const rows = [...column.querySelectorAll('.uikit_list_item')];
+      rows[0].scrollIntoView({ block: 'nearest' });
+      const handle = rows[1].querySelector('.uikit_list_item_handle').getBoundingClientRect();
+      const first = rows[0].getBoundingClientRect();
+      return {
+        x: handle.x + handle.width / 2, y: handle.y + handle.height / 2, top: first.y + 4,
+      };
+    });
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.mouse.move(grip.x, grip.y - 10, { steps: 3 });
+    await page.mouse.move(grip.x, grip.top, { steps: 8 });
+    await page.mouse.up();
+    await page.mouse.move(2, 2);
+    await wait(SETTLE_MS);
+    const reordered = (await rowOf('Colour')).chips.map((c) => c.replace(/\(.*\)/, ''));
+    const savedOrder = await ev(() => window.__check.show.showData.groups[0].cues
+      .filter((c) => c.family === 'colour').sort((a, b) => a.id - b.id).map((c) => c.name));
+    const expectedOrder = [colourBefore[1], colourBefore[0], ...colourBefore.slice(2)];
+    check(
+      'Dragging a row by its grip above the first of its column puts it first, and the order is saved',
+      same(reordered, expectedOrder) && same(savedOrder, reordered),
+      { reordered, savedOrder, colourBefore },
+    );
+    // Keys, as in lists: the column has focus after the drag, Down selects the next row
+    const viewCue = () => ev(() => document.querySelector('#app').__vue_app__.config.globalProperties.$view.cue?.name);
+    const beforeKey = await viewCue();
+    await page.keyboard.press('ArrowDown');
+    await wait(SETTLE_MS);
+    const afterKey = await viewCue();
+    check(
+      'Rows are list rows: after the drag the moved row is selected, Down selects the next one',
+      beforeKey === expectedOrder[0] && afterKey === expectedOrder[1],
+      { beforeKey, afterKey },
+    );
+
+    // NOW only shows: a click on it changes nothing, and a held family shows no reset
+    await tile('Cue 6', 'colour');
+    await wait(800);
+    const beforeClick = (await rowOf('Colour')).now;
+    await click(page, '.cuepool_widget .cue_column_colour .cue_column_now_text');
+    await wait(600);
+    const afterClick = await ev(() => ({
+      state: window.fam.cue('Cue 6').state,
+      reset: !!document.querySelector('.cuepool_widget .cue_column_colour .cue_column_reset'),
+    }));
+    afterClick.now = (await rowOf('Colour')).now;
+    await tile('Cue 6', 'colour');
+    await wait(600);
+    check(
+      'NOW only shows: clicking the Colour column\'s NOW naming Cue 6 leaves it playing; no reset while it holds Colour',
+      beforeClick === 'Cue 6' && afterClick.state === 1 && afterClick.now === 'Cue 6' && !afterClick.reset,
+      { beforeClick, afterClick },
+    );
+
+    // A chip shows an edit at once: the scene's colour set as the colour picker does
+    const refreshed = await ev(async (n) => {
+      const chipOf = (name) => [...document.querySelectorAll('.cuepool_widget .cue_chip')]
+        .find((e) => e.querySelector('.cue_chip_name')?.textContent.trim() === name);
+      window.fam.cue(n).fixtureValues.forEach((fv) => fv.setColor([0, 0, 255]));
+      await new Promise((res) => { requestAnimationFrame(() => requestAnimationFrame(res)); });
+      const chip = chipOf(n);
+      return {
+        picture: chip.querySelector('.picture_fill')?.style.background || '',
+        value: chip.querySelector('.cue_chip_value')?.textContent.trim(),
+      };
+    }, sceneName);
+    check(
+      'A chip shows an edit at once: a scene set blue (as the colour picker does) pictures blue and reads "Blue"',
+      refreshed.picture.includes('rgb(0, 0, 255)') && refreshed.value === 'Blue',
+      refreshed,
+    );
+
+    // Programming is blind: a click on a row only opens its cue (the list's selection); the stage
+    // and NOW stay
+    await ev(() => window.fam.allOff());
+    await wait(400);
+    const rowLook = (n) => ev((name) => {
+      const chips = [...document.querySelectorAll('.cuepool_widget .cue_column_colour .cue_chip')];
+      const chip = chips.find((e) => e.querySelector('.cue_chip_name')?.textContent.trim() === name);
+      const row = chip.closest('.uikit_list_item');
+      return {
+        selected: row.classList.contains('selected'),
+        kept: chip.classList.contains('kept'),
+        fill: row.querySelector('.cue_chip_fill')?.style.width || null,
+        play: chip.querySelector('.cue_chip_play').title,
+        plays: chips.map((e) => getComputedStyle(e.querySelector('.cue_chip_play')).opacity),
+        stopProgress: Math.round(window.fam.cue(name).stopProgress * 100),
+      };
+    }, n);
+    const stageColour = () => ev(() => window.fam.colour(window.fam.fixture(0)));
+    const blindBefore = { colour: await stageColour(), now: (await rowOf('Colour')).now };
+    await selectCueTile(page, sceneName);
+    await page.mouse.move(2, 2);
+    await wait(500);
+    const blind = {
+      state: await ev((n) => window.fam.cue(n).state, sceneName),
+      selected: await viewCue(),
+      colour: await stageColour(),
+      now: (await rowOf('Colour')).now,
+      row: await rowLook(sceneName),
+    };
+    check(
+      'Programming is blind: clicking a row opens its cue (the list\'s selection) without playing it; the stage and NOW stay; with the pointer away, no play button shows',
+      blind.state === 0 && blind.selected === sceneName && blind.colour === blindBefore.colour
+        && blind.now === blindBefore.now && blind.row.selected && blind.row.fill === null
+        && blind.row.plays.every((o) => o === '0'),
+      { blindBefore, blind },
+    );
+
+    // The play button plays it with its Fade In: the row fills with its progress
+    await ev((n) => {
+      const c = window.fam.cue(n);
+      c.fadeIn.duration = 2;
+      c.fadeOut.duration = 0;
+    }, sceneName);
+    await tile(sceneName, 'colour');
+    await wait(900);
+    const early = await rowLook(sceneName);
+    const playingNow = (await rowOf('Colour')).now;
+    const playOpacity = await ev((name) => {
+      const chip = [...document.querySelectorAll('.cuepool_widget .cue_column_colour .cue_chip')]
+        .find((e) => e.querySelector('.cue_chip_name')?.textContent.trim() === name);
+      return getComputedStyle(chip.querySelector('.cue_chip_play')).opacity;
+    }, sceneName);
+    check(
+      'A playing row fills with its progress over its Fade In, its stop button shown over its picture with the pointer away; NOW names it',
+      parseInt(early.fill, 10) > 0 && parseInt(early.fill, 10) < 100 && early.play === 'Stop'
+        && playOpacity === '1' && playingNow === sceneName,
+      { early, playOpacity, playingNow },
+    );
+
+    // Kept: stopped before the end of its Fade In, nobody else holding Colour, the fixtures keep
+    // the mix reached and its row keeps its fill where it stopped; a click on NOW changes nothing;
+    // another colour cue takes Colour and the fill goes
+    await wait(900);
+    await tile(sceneName, 'colour');
+    await wait(800);
+    const kept = { now: (await rowOf('Colour')).now, row: await rowLook(sceneName) };
+    await wait(1200);
+    kept.later = await rowLook(sceneName);
+    await click(page, '.cuepool_widget .cue_column_colour .cue_column_now_text');
+    await wait(400);
+    kept.afterClick = (await rowOf('Colour')).now;
+    kept.reset = await ev(() => document.querySelectorAll('.cuepool_widget .cue_column_reset').length);
+    await tile('Cue 6', 'colour');
+    await wait(800);
+    const taken = { now: (await rowOf('Colour')).now, row: await rowLook(sceneName) };
+    await tile('Cue 6', 'colour');
+    await wait(400);
+    const keptFill = parseInt(kept.row.fill, 10);
+    check(
+      'Kept: stopped during its Fade In, NOW reads "kept:" the scene and its row keeps its fill where it stopped, with its play button; a click on NOW changes nothing; no reset; another colour cue takes Colour and the fill goes',
+      kept.now === `kept: ${sceneName}` && kept.row.kept && kept.row.play === 'Play'
+        && keptFill > 5 && keptFill < 95 && keptFill === kept.row.stopProgress
+        && kept.later.fill === kept.row.fill && kept.afterClick === kept.now && kept.reset === 0
+        && taken.now === 'Cue 6' && taken.row.fill === null && !taken.row.kept,
+      { kept, taken },
+    );
+
+    // Hovering a row shows its play button over its dimmed picture; the 3D highlight stays
+    const highlightNow = () => ev(() => {
+      const view = document.querySelector('#app').__vue_app__.config.globalProperties.$view;
+      return view.highlight.ids.join(',');
+    });
+    const highlightBefore = await highlightNow();
+    const hoverBox = await ev(() => {
+      const el = [...document.querySelectorAll('.cuepool_widget .cue_chip')]
+        .find((e) => e.querySelector('.cue_chip_name')?.textContent.trim() === 'Cue 9');
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      return { x: r.x + (r.width * 2) / 3, y: r.y + r.height / 2 };
+    });
+    await page.mouse.move(hoverBox.x, hoverBox.y);
+    await wait(400);
+    const hovered = await ev(() => {
+      const el = [...document.querySelectorAll('.cuepool_widget .cue_chip')]
+        .find((e) => e.querySelector('.cue_chip_name')?.textContent.trim() === 'Cue 9');
+      return {
+        play: getComputedStyle(el.querySelector('.cue_chip_play')).opacity,
+        picture: getComputedStyle(el.querySelector('.uikit_cue_picture')).opacity,
+        preview: document.querySelector('#app').__vue_app__.config.globalProperties.$view.previewIds,
+      };
+    });
+    hovered.highlight = await highlightNow();
+    await page.mouse.move(2, 2);
+    await wait(SETTLE_MS);
+    check(
+      'Hovering a row shows its play button over its dimmed picture; the 3D highlight doesn\'t change',
+      hovered.play === '1' && Number(hovered.picture) < 1 && hovered.preview === null
+        && hovered.highlight === highlightBefore,
+      { hovered, highlightBefore },
+    );
+
+    // Pictures: an effect's wave is drawn over one cycle whatever its frequency, its waves layered
+    // (one line each); a Position effect's path fills its picture
+    const pictures = await ev(async () => {
+      const frame = () => new Promise((res) => {
+        requestAnimationFrame(() => requestAnimationFrame(res));
+      });
+      const chipOf = (id) => document.querySelector(`.cuepool_widget .cue_chip[data-cue="${id}"]`);
+      const lines = (id) => [...chipOf(id).querySelectorAll('.uikit_cue_picture path')]
+        .map((e) => e.getAttribute('d'));
+      const fx = window.fam.cue('Cue 0', 'intensity');
+      const wave = fx.channels[0];
+      const before = wave.frequency;
+      wave.frequency = 1;
+      await frame();
+      const slow = lines(fx.id)[0];
+      wave.frequency = 8;
+      await frame();
+      const fast = lines(fx.id)[0];
+      wave.frequency = before;
+      await frame();
+      const pos = window.fam.cue('Cue 4', 'position');
+      const nums = (lines(pos.id)[0] || '').match(/-?[\d.]+/g).map(Number);
+      const xs = nums.filter((v, i) => i % 2 === 0);
+      const ys = nums.filter((v, i) => i % 2 === 1);
+      const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+      return {
+        same: slow === fast,
+        layered: lines(fx.id).length === fx.channels.length,
+        waves: fx.channels.length,
+        span: Math.round(span),
+      };
+    });
+    check(
+      'Pictures: a wave reads the same at 1 and 8 cycles per pass, one line per wave; a Position effect\'s path fills its picture',
+      pictures.same && pictures.layered && pictures.span >= 75 && pictures.span <= 82,
+      pictures,
+    );
+    await ev(() => window.fam.allOff());
+
+    // The chase timeline by family: lanes under family heads, each head draws who holds it, an
+    // item turned off by a Replace item is dimmed from there (Red then an overlapping Blue)
+    await ev(() => {
+      const { g } = window.fam;
+      const chase = g.chasePool.chases[0];
+      document.querySelector('#app').__vue_app__.config.globalProperties.$view.openChase(g.id, chase.id);
+    });
+    await wait(800);
+    const timeline = await ev(() => {
+      const shown = (sel) => [...document.querySelectorAll(sel)].filter((e) => e.offsetParent);
+      const items = shown('.widget_pool_timeline_item_cue');
+      const titleOf = (name) => items.find((e) => e.querySelector('.widget_pool_timeline_item_cue_text')?.textContent.trim() === name);
+      return {
+        heads: shown('.widget_pool_timeline_family').map((e) => e.querySelector('h4').textContent.trim()),
+        colour: shown('.widget_pool_timeline_family_row')
+          .map((row) => [...row.querySelectorAll('.widget_pool_timeline_holder')].map((h) => h.textContent.trim()).join('>'))
+          .find((t) => t.includes('Red')),
+        red: titleOf('Red')?.title.split('\n'),
+        redOff: !!titleOf('Red')?.querySelector('.widget_pool_timeline_item_off'),
+        pictures: items.filter((e) => e.querySelector('.uikit_cue_picture')).length === items.length,
+        lanes: shown('.widget_pool_timeline_item').length,
+        intensity: window.fam.g.chasePool.chases[0].cues.filter((l) => l.cue.family === 'intensity').length,
+      };
+    });
+    // A click on a family's head folds its lanes; another shows them again (the timeline scrolled
+    // to its top: scrolled to the edge, the first head would sit under Fold Cues)
+    const headOf = (name) => ev((n) => {
+      document.querySelectorAll('.widget_pool_timeline_grid_wrapper').forEach((w) => { w.scrollTop = 0; });
+      const head = [...document.querySelectorAll('.widget_pool_timeline_family')]
+        .find((e) => e.querySelector('h4').textContent.trim() === n);
+      const r = head.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, name);
+    const intensityHead = await headOf('Intensity');
+    await page.mouse.click(intensityHead.x, intensityHead.y);
+    await wait(SETTLE_MS);
+    const lanesFolded = await ev(() => [...document.querySelectorAll('.widget_pool_timeline_item')]
+      .filter((e) => e.offsetParent).length);
+    await page.mouse.click(intensityHead.x, intensityHead.y);
+    await wait(SETTLE_MS);
+    const lanesBack = await ev(() => [...document.querySelectorAll('.widget_pool_timeline_item')]
+      .filter((e) => e.offsetParent).length);
+    check(
+      'Chase timeline: lanes under family heads; the Colour head draws Red then Blue; Red is turned off by Blue at 2.0, dimmed from there; items show their cue\'s picture',
+      same(timeline.heads, ['Intensity', 'Colour', 'Position', 'Beam']) && timeline.colour === 'Red>Blue'
+        && Array.isArray(timeline.red) && timeline.red.includes('Turned off by Blue at 2.0') && timeline.redOff
+        && timeline.pictures,
+      timeline,
+    );
+    check(
+      'Chase timeline: a click on the Intensity head folds its lanes; another shows them again',
+      timeline.intensity > 0 && lanesFolded === timeline.lanes - timeline.intensity
+        && lanesBack === timeline.lanes,
+      {
+        lanes: timeline.lanes, intensity: timeline.intensity, lanesFolded, lanesBack,
+      },
+    );
+    await openGroup(page, 'Group 0');
+    await wait(SETTLE_MS);
+
+    // A Position effect's Add Modulated Channel lists Pan, Tilt and the channels of no family
+    const position = await ev(() => {
+      const c = window.fam.g.addCue({
+        id: 60, type: 1, name: 'Position 60', family: 'position', color: '#5A71D3',
+      });
+      const view = document.querySelector('#app').__vue_app__.config.globalProperties.$view;
+      view.selectCue(c.id);
+      return c.family;
+    });
+    await wait(600);
+    await click(page, '.modifier_widget_effect_channels .uikit_button', 'add');
+    const offered = await ev(() => {
+      const popup = [...document.querySelectorAll('.popup_fx_channels')].find((e) => e.offsetParent);
+      return popup ? [...popup.querySelectorAll('.uikit_list_item')].map((e) => e.querySelector('h4')?.textContent.trim() || e.textContent.trim()) : null;
+    });
+    await page.keyboard.press('Escape');
+    check(
+      'A Position effect\'s Add Modulated Channel lists Pan, Tilt and the channels of no family only',
+      position === 'position' && Array.isArray(offered) && offered.includes('Pan')
+        && offered.includes('Tilt') && offered.some((t) => /Maintenance/i.test(t))
+        && !offered.some((t) => /^(Dimmer|Shutter|Zoom|Red|Green|Blue|White)$/.test(t)),
+      offered,
+    );
+
+    // The master column has Blackout (DBO) and no Isolate (masters); no HELD tile anywhere
+    const master = await ev(() => ({
+      buttons: [...document.querySelectorAll('.group_pool .uikit_cue_container.master .uikit_button')]
+        .map((e) => e.textContent.trim().toLowerCase()),
+      held: document.querySelectorAll('.master_release').length,
+    }));
+    check(
+      'The master column has Blackout (DBO) and no Isolate, and no tile shows HELD',
+      same(master.buttons, ['blackout']) && master.held === 0,
+      master,
+    );
+    const errors = await ev(() => [...window.__check.errors, ...window.__appErrors]);
+    check('No app error', errors.length === 0, errors);
+  },
+
   /** Each group and universe comes back to its last selection */
   async memory(page) {
     const d = await demo(page);
     const [g0, g1] = d.groups;
     await openGroup(page, g0.name);
     const cue = g0.cues[Math.min(2, g0.cues.length - 1)];
-    await selectCueTile(page, cue.name);
+    await selectCueTile(page, cue);
     const [fa, , fb] = g0.fixtures;
     await clickRow(page, '.modifier_widget_fixture_pool', fa);
     await clickRow(page, '.modifier_widget_fixture_pool', fb, ['Meta']);
@@ -2375,7 +3891,7 @@ const SCENARIOS = {
     const g = d.groups.find((gr) => gr.cues.some((c) => c.type === 0)) || d.groups[0];
     await openGroup(page, g.name);
     const scene = g.cues.find((c) => c.type === 0);
-    await selectCueTile(page, scene.name);
+    await selectCueTile(page, scene);
     const target = g.fixtures[Math.min(1, g.fixtures.length - 1)];
     await clickRow(page, '.scene_fixtures', target);
     const sceneList = await probe(page, 'sceneList');
@@ -2411,12 +3927,13 @@ const SCENARIOS = {
     const g = d.groups[0];
     await openGroup(page, g.name);
     const cue = g.cues[Math.min(2, g.cues.length - 1)];
-    await selectCueTile(page, cue.name);
+    await selectCueTile(page, cue);
     await press(page, 'Delete');
     await submitTopPopup(page);
-    const remaining = await page.evaluate((gid) => window.__check.show.groupPool.getFromId(gid).cuePool.cues.map((c) => c.name || `Cue${c.id}`), g.id);
+    // By id: names repeat once older cues are split per family
+    const remaining = await page.evaluate((gid) => window.__check.show.groupPool.getFromId(gid).cuePool.cues.map((c) => ({ id: c.id, name: c.name || `Cue${c.id}` })), g.id);
     const shown = await probe(page, 'selectedCue');
-    check('deleting the cue in view: it is gone and a remaining cue is shown', !remaining.includes(cue.name) && remaining.includes(shown), { remaining, shown });
+    check('deleting the cue in view: it is gone and a remaining cue is shown', !remaining.some((c) => c.id === cue.id) && remaining.some((c) => c.name === shown), { remaining, shown, deleted: cue });
     const victim = d.groups[d.groups.length - 1];
     await openGroup(page, victim.name);
     await press(page, 'Delete');
@@ -2497,9 +4014,9 @@ const SCENARIOS = {
       await open();
       const marker = `check-${label}-${Date.now()}`;
       await page.evaluate((m) => { window.__check.show.name = m; }, marker);
-      await press(page, 's', ['Control']);
+      await press(page, 's', [MOD_KEY]);
       const saved = await page.evaluate(() => localStorage.getItem('ASLS_STUDIO_SHOWFILE') || '');
-      check(`Ctrl+S saves from the ${label} panel`, saved.includes(marker));
+      check(`Ctrl+S (⌘S on a Mac) saves from the ${label} panel`, saved.includes(marker));
     }
   },
 
@@ -2533,6 +4050,3147 @@ const SCENARIOS = {
       { before, after: afterSwitch },
     );
   },
+
+  /** Group knobs, Isolate, Blackout, the grand master and DBO: what is sent, and what they show */
+  async masters(page) {
+    // A dimmerless RGB PAR and a 16-bit dimmer join group 0's Auras; the MAC 600 makes group 1.
+    // Scenes with fixed values, no fades: frames are exact
+    const setup = await page.evaluate(async () => {
+      const { show } = window.__check;
+      const library = '/src/models/fixtures/fixture.library.js';
+      const { default: FL } = await window.__check.module(library);
+      const u2 = show.universePool.universes[2];
+      const add = async (model, mode, chStart) => {
+        const profile = await FL.getProfile('ofl', 'generic', model);
+        const fixture = show.fixturePool.addRaw({
+          profile,
+          manufacturer: 'generic',
+          model,
+          name: model,
+          category: 'Color Changer',
+          mode,
+          universe: u2.id,
+          chStart,
+          position: { x: 0, y: 0, z: 0 },
+          rotation: { x: 0, y: 0, z: 0 },
+        });
+        u2.patchFixture(fixture);
+        return fixture;
+      };
+      const par = await add('rgb-fader', '8 bit', 0);
+      const deep = await add('drgb-fader', '16 bit Dimmer', 10);
+      const [g0, g1] = show.groupPool.groups;
+      g0.addFixture(par);
+      g0.addFixture(deep);
+      const first = g0.fixturePool.fixtures[0];
+      const head = show.fixturePool.fixtures
+        .find((f) => f.universe !== first.universe && f !== par && f !== deep);
+      g1.addFixture(head);
+      const aura = g0.fixturePool.fixtures[0];
+      const index = (f, re, fine = false) => f.channels
+        .findIndex((c) => re.test(c.attribute || c.type) && !!c.isFine === fine);
+      const shutter = index(aura, /^Shutter/);
+      const open = aura.channels[shutter].capabilities.find((c) => /open/i.test(c.label));
+      const scene = (g, name, family, writes) => {
+        const cue = g.addCue({ type: 0, name, family });
+        cue.fadeIn.duration = 0;
+        cue.fadeOut.duration = 0;
+        writes.forEach(([f, i, v]) => {
+          const value = cue.fixtureValues.find((fv) => fv.fixture === f || fv.fixture?.id === f.id);
+          value.writeEntry(i, v);
+        });
+        return cue;
+      };
+      const d = (f) => index(f, /^(Dimmer|Intensity)/);
+      // A fine channel is found through its coarse channel (it has no attribute of its own)
+      const df = (f) => f.channels.indexOf(f.channels[d(f)].fineChannels[0]);
+      const t = {
+        aura,
+        aura1: g0.fixturePool.fixtures[1],
+        par,
+        deep,
+        head,
+        shutter,
+        openValue: open ? open.range[0] : 0,
+      };
+      t.cues = [
+        scene(g0, 'Full', 'intensity', [
+          [aura, d(aura), 200], [aura, shutter, t.openValue],
+          [deep, d(deep), 200], [deep, df(deep), 128],
+        ]),
+        scene(g0, 'Red', 'colour', [[par, index(par, /ColorAdd_R/), 255]]),
+        scene(g1, 'Head', 'intensity', [[head, d(head), 255]]),
+      ];
+      t.cues.forEach((c) => c.cue(true));
+      const universeOf = (f) => show.universePool.universes.find((u) => u.id === f.universe);
+      const addr = (f, i) => [universeOf(f), f.chStart + i];
+      t.read = () => {
+        const at = ([u, a]) => u.frame[a];
+        return {
+          aura: at(addr(aura, d(aura))),
+          aura1: at(addr(t.aura1, d(t.aura1))),
+          shutter: at(addr(aura, shutter)),
+          deep: at(addr(deep, d(deep))),
+          deepFine: at(addr(deep, df(deep))),
+          red: at(addr(par, index(par, /ColorAdd_R/))),
+          head: at(addr(head, d(head))),
+        };
+      };
+      window.__masters = t;
+      return {
+        open: t.openValue, deepFine: df(deep) >= 0, head: head.name, shutter: shutter >= 0,
+      };
+    });
+    await wait(800);
+    await page.evaluate(() => window.__check.show.persistLocally());
+    const frames = () => page.evaluate(() => window.__masters.read());
+    const set = (code) => page.evaluate(code);
+    const column = (n) => (n === 'master' ? '.group_pool .group_pool_master'
+      : `.group_pool .group_pool_groups > .uikit_cue_container:nth-child(${n + 1})`);
+    const look = (n) => page.evaluate((sel) => {
+      const c = document.querySelector(sel);
+      const dots = [...c.querySelectorAll('.uikit_vuemeter_dot')];
+      return {
+        sent: dots.filter((x) => x.classList.contains('sent')).length,
+        asked: dots.filter((x) => x.classList.contains('asked')).length,
+        output: dots[0]?.getAttribute('title'),
+        held: c.querySelector('.uikit_knob_wrapper')?.getAttribute('title') || '',
+        grey: /secondary-light\)/
+          .test(c.querySelector('.uikit_knob svg path:last-child')?.getAttribute('stroke') || ''),
+        isolate: c.querySelectorAll('.uikit_button').length,
+      };
+    }, column(n));
+    const toggle = (n, label) => click(page, `${column(n)} .uikit_button`, label);
+    const full = await frames();
+    check(
+      'scenes play as set: Dimmers 200 (a 16-bit one 200/128), shutter open, a dimmerless PAR\'s red 255, group 1\'s head 255',
+      setup.deepFine && setup.shutter && full.aura === 200 && full.deep === 200
+        && full.deepFine === 128 && full.red === 255 && full.head === 255
+        && full.shutter === setup.open,
+      { setup, full },
+    );
+
+    // A group's knob scales its playback's levels only
+    await set(() => { window.__check.show.groupPool.groups[0].master = 128; });
+    await wait(SETTLE_MS);
+    const half = await frames();
+    check(
+      'group 0\'s knob at 128: its Dimmers at half (16-bit as one value), the PAR\'s red at half, the shutter and group 1 untouched',
+      half.aura === 100 && half.deep === 100 && half.deepFine === 164 && half.red === 128
+        && half.shutter === setup.open && half.head === 255,
+      half,
+    );
+
+    // The programmer ignores group knobs, follows the grand master
+    await set(async () => {
+      const { default: P } = await window.__check.module('/src/models/DMX/programmer.js');
+      window.__P = P;
+      const { aura } = window.__masters;
+      window.__check.show.groupPool.groups[0].master = 0;
+      const dimmer = aura.channels.findIndex((c) => c.attribute === 'Dimmer' && !c.isFine);
+      P.run([aura], (f) => f.setChannel(dimmer, 180));
+      // 16 bits: 200.5 in the programmer (200 and 128)
+      const { deep } = window.__masters;
+      const deepDimmer = deep.channels.findIndex((c) => c.attribute === 'Dimmer' && !c.isFine);
+      P.run([deep], (f) => f.setChannel(deepDimmer, 200 + 128 / 255));
+    });
+    await wait(SETTLE_MS);
+    const prog = (await frames()).aura;
+    await set(() => { window.__check.show.master.level = 128; });
+    await wait(SETTLE_MS);
+    const grandFrames = await frames();
+    const progGrand = grandFrames.aura;
+    // (200 + 128/255) x 128/255 = 100.64: 100 and 164
+    const deep16 = [grandFrames.deep, grandFrames.deepFine];
+    await set(() => {
+      window.__P.clear();
+      window.__check.show.master.level = 255;
+      window.__check.show.groupPool.groups[0].master = 255;
+    });
+    check(
+      'a programmer value ignores its group\'s knob at 0 (180 sent) and follows the grand master at 128 (90; a 16-bit 200/128 as one value: 100/164)',
+      prog === 180 && progGrand === 90 && deep16[0] === 100 && deep16[1] === 164,
+      { prog, progGrand, deep16 },
+    );
+
+    // Blackout: the group's levels at 0 at once, its knob grey and saying why
+    await toggle(0, 'blackout');
+    const cut = await frames();
+    const cutLook = await look(0);
+    await toggle(0, 'blackout');
+    const back = await frames();
+    check(
+      'group 0\'s Blackout cuts its levels at once (group 1 plays), greys its knob with the reason; off, they come back',
+      cut.aura === 0 && cut.deep === 0 && cut.red === 0 && cut.head === 255
+        && cut.shutter === setup.open && cutLook.grey && cutLook.held === 'Held back by its Blackout'
+        && back.aura === 200 && back.red === 255,
+      { cut, cutLook, back },
+    );
+
+    // Isolate: only isolated groups' playback is sent
+    await toggle(1, 'isolate');
+    const solo = await frames();
+    const soloLook = await look(0);
+    await toggle(0, 'isolate');
+    const both = await frames();
+    await toggle(0, 'isolate');
+    await toggle(1, 'isolate');
+    check(
+      'isolating group 1 sends group 0 dark (its knob grey, its dots faint); isolating both plays both',
+      solo.aura === 0 && solo.red === 0 && solo.head === 255 && soloLook.grey
+        && soloLook.held === 'Held back: another group is isolated'
+        && soloLook.sent === 0 && soloLook.asked === 5
+        && both.aura === 200 && both.head === 255,
+      { solo, soloLook, both },
+    );
+
+    // The grand master after the group knobs; DBO cuts everything but parked channels
+    await set(() => {
+      window.__check.show.master.level = 128;
+      window.__check.show.groupPool.groups[0].master = 128;
+    });
+    await wait(SETTLE_MS);
+    const grand = await frames();
+    await set(() => {
+      window.__check.show.master.level = 255;
+      window.__check.show.groupPool.groups[0].master = 255;
+      const { aura1 } = window.__masters;
+      aura1.park(aura1.channels.find((c) => c.attribute === 'Dimmer' && !c.isFine), 76);
+    });
+    await toggle('master', 'blackout');
+    const dbo = await frames();
+    const dboLook = await look('master');
+    const dboGroup = await look(1);
+    await toggle('master', 'blackout');
+    await set(() => {
+      const { aura1 } = window.__masters;
+      aura1.unpark(aura1.channels.find((c) => c.attribute === 'Dimmer' && !c.isFine));
+    });
+    check(
+      'grand master and group knob at 128: 200 sent at 50; DBO sends every level at 0 but a parked one (76), every knob saying why',
+      grand.aura === 50 && dbo.aura === 0 && dbo.head === 0 && dbo.red === 0 && dbo.aura1 === 76
+        && dboLook.held === 'Held back by DBO' && dboGroup.held === 'Held back by DBO',
+      {
+        grand, dbo, dboLook, dboGroup,
+      },
+    );
+    check('the master column has no Isolate', dboLook.isolate === 1, dboLook);
+
+    // The dots: bright up to what is sent, faint up to what the cues ask; double-click to full
+    await set(() => { window.__check.show.groupPool.groups[0].master = 40; });
+    await wait(SETTLE_MS);
+    const dim = await look(0);
+    const knob = await page.evaluate((sel) => {
+      const r = document.querySelector(`${sel} .uikit_knob`).getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, column(0));
+    await page.mouse.click(knob.x, knob.y, { clickCount: 1 });
+    await page.mouse.click(knob.x, knob.y, { clickCount: 2 });
+    await page.mouse.move(2, 2);
+    await wait(SETTLE_MS);
+    const reset = await page.evaluate(() => window.__check.show.groupPool.groups[0].master);
+    const lit = await look(0);
+    const idle = await look(2);
+    check(
+      'group 0 at 40: one bright dot, four faint, "Output 16%"; a double-click puts it back to full (five bright); an idle group shows none',
+      dim.sent === 1 && dim.asked === 4 && dim.output === 'Output 16%' && reset === 255
+        && lit.sent === 5 && lit.asked === 0 && idle.sent === 0 && idle.asked === 0,
+      {
+        dim, reset, lit, idle,
+      },
+    );
+
+    const saved = await page.evaluate(() => {
+      window.__check.show.refreshSaveState();
+      return window.__check.show.isSaved && !('master' in window.__check.show.groupPool.groups[0].showData);
+    });
+    check('none of the masters is saved or marks the show unsaved', saved);
+    await page.evaluate(() => window.__masters.cues.forEach((c) => c.cue(false)));
+
+    // Opening a show after DBO and a lowered grand master: it plays at full, DBO off
+    const reopened = await page.evaluate(async () => {
+      const { show } = window.__check;
+      show.master.blackout = true;
+      show.master.level = 40;
+      await show.loadFromUrl('/demo/showfiles/demo.showfile.json');
+      return { level: show.master.level, blackout: show.master.blackout };
+    });
+    check(
+      'a show opened after DBO and a grand master at 40 plays with the grand master at full, DBO off',
+      reopened.level === 255 && reopened.blackout === false,
+      reopened,
+    );
+  },
+
+  /** The programmer above cues, Clear, Park, and what each channel shows of its source */
+  async programmer(page) {
+    const d = await demo(page);
+    const u = d.universes[0];
+    const [fa, fb] = u.fixtures;
+    await openUniverse(page, u.id);
+    await clickRow(page, '.modifier_widget_fixture_pool', fa);
+    await clickRow(page, '.modifier_widget_fixture_pool', fb, ['Meta']);
+    // Each selected fixture's Dimmer: what is sent and what lies under it
+    const dimmers = () => page.evaluate((ids) => ids.map((id) => {
+      const { show } = window.__check;
+      const f = show.fixturePool.getFromId(id);
+      const index = f.channels.findIndex((c) => c.attribute === 'Dimmer' && !c.isFine);
+      const ch = f.channels[index];
+      const universe = show.universePool.universes.find((x) => x.id === f.universe);
+      return {
+        index,
+        value: ch.value.DMX,
+        programmed: ch.programmed,
+        parked: ch.parked,
+        frame: universe.frame[f.chStart + index],
+      };
+    }), [fa, fb]);
+    // The shown Dimmer column: its box colour, its tooltips, whether its fader is locked
+    const dimmerName = await page.evaluate((id) => window.__check.show.fixturePool.getFromId(id)
+      .channels.find((c) => c.attribute === 'Dimmer' && !c.isFine).name, fa);
+    const column = () => page.evaluate((name) => {
+      const w = [...document.querySelectorAll('.channels_widget')].find((e) => e.offsetParent);
+      const cols = [...w.querySelectorAll('.channels_channel')];
+      const read = (c) => ({
+        held: c.querySelector('.channel_select_box').classList.contains('held'),
+        color: c.querySelector('.channel_select_box').style.getPropertyValue('--held-color'),
+        menu: c.querySelector('.channel_select').getAttribute('title'),
+        fader: c.querySelector('.uikit_fader')?.closest('[title]')?.getAttribute('title') ?? null,
+        locked: !!c.querySelector('.uikit_fader_slider.locked'),
+      });
+      const i = cols.findIndex((c) => c.querySelector('.channel_select').getAttribute('title')
+        .startsWith(`${name}:`));
+      return { i, dimmer: read(cols[i]), other: read(cols[cols.length - 1]) };
+    }, dimmerName);
+    const header = () => page.evaluate(() => Object.fromEntries([...document
+      .querySelectorAll('.channels_widget .widget_header_actions .uikit_button')]
+      .filter((b) => b.offsetParent)
+      .map((b) => [b.textContent.trim().toLowerCase(), !b.classList.contains('disabled')])));
+    const rows = () => page.evaluate((ids) => ids.map((id) => ({
+      pool: document.querySelector(`.modifier_widget_fixture_pool .uikit_list_item[data-key="id:${id}"]`)?.textContent.replace(/\s+/g, ' ').trim(),
+      bay: document.querySelector(`.patch_bay .uikit_list_item[data-key="id:${id}"]`)?.textContent.replace(/\s+/g, ' ').trim(),
+    })), [fa, fb]);
+    const saved = () => page.evaluate(() => {
+      window.__check.show.refreshSaveState();
+      return window.__check.show.isSaved;
+    });
+    const openMenu = async () => {
+      const { i } = await column();
+      await click(page, `.channels_widget .channels_channel:nth-child(${i + 1}) .uikit_select_trigger`);
+      return page.evaluate(() => {
+        const list = [...document.querySelectorAll('.uikit_select_option_list.with_trigger')]
+          .find((e) => e.style.display !== 'none');
+        return list ? [...list.querySelectorAll('.uikit_list_item')]
+          .map((o) => o.textContent.replace(/\s+/g, ' ').trim()) : [];
+      });
+    };
+    const pickMenu = (re) => click(page, '.uikit_select_option_list.with_trigger .uikit_list_item', re);
+    const typeDimmer = async (value) => {
+      const { i } = await column();
+      const input = `.channels_widget .channels_channel:nth-child(${i + 1}) .channel_value input`;
+      await page.evaluate((sel) => document.querySelector(sel).scrollIntoView({ inline: 'center' }), input);
+      const box = await (await page.$(input)).boundingBox();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { clickCount: 3 });
+      await page.keyboard.type(String(value));
+      await page.keyboard.press('Enter');
+      await wait(SETTLE_MS * 2);
+    };
+    await unfoldUniverse(page, u.id);
+    const start = await dimmers();
+    const savedAtStart = await saved();
+
+    // At rest: default look, "Rest", nothing to clear or unpark
+    const atRest = await column();
+    const idle = await header();
+    check(
+      'at rest a channel keeps the default look and reads "Rest"; Clear programmer and Unpark are disabled',
+      !atRest.dimmer.held && /Rest$/.test(atRest.dimmer.menu) && atRest.dimmer.fader === 'Rest'
+        && idle['clear programmer'] === false && idle.unpark === false,
+      { atRest, idle },
+    );
+
+    // A typed value reaches both selected fixtures, in the programmer only
+    await typeDimmer(200);
+    const typed = await dimmers();
+    const prog = await column();
+    const marks = await rows();
+    check(
+      'a value typed with two fixtures selected goes to both, in the programmer: sent, the value underneath unchanged, the show still saved',
+      typed.every((x, k) => x.programmed === 200 && x.frame === 200 && x.value === start[k].value)
+        && await saved() === savedAtStart,
+      typed,
+    );
+    check(
+      'a programmed channel\'s box and fader turn violet and read "Programmer"; a channel at rest stays default',
+      prog.dimmer.held && /violet/.test(prog.dimmer.color) && prog.dimmer.fader === 'Programmer'
+        && !prog.other.held,
+      prog,
+    );
+    check(
+      'fixture pool rows read "· prog", patch bay rows show the address only; Clear programmer is enabled',
+      marks.every((r) => /· prog$/.test(r.pool) && r.bay && !/·/.test(r.bay))
+        && (await header())['clear programmer'] === true,
+      marks,
+    );
+
+    // A cue plays underneath: the programmer wins
+    const group = d.groups.find((g) => g.fixtures.includes(fa) && g.fixtures.includes(fb));
+    const cueId = await page.evaluate((gid) => {
+      const g = window.__check.show.groupPool.getFromId(gid);
+      const cue = g.cuePool.cues.find((c) => c.family === 'intensity' && c.type === 0)
+        || g.cuePool.cues.find((c) => c.family === 'intensity');
+      window.__programmerCue = cue;
+      cue.cue(true);
+      return cue.id;
+    }, group.id);
+    await wait(2500);
+    const under = await dimmers();
+    check(
+      'an Intensity cue playing underneath doesn\'t move a programmed Dimmer',
+      cueId !== undefined && under.every((x) => x.frame === 200 && x.programmed === 200),
+      under,
+    );
+
+    // Clear programmer in the header: playback's value at once, its source named, blue
+    await click(page, '.channels_widget .widget_header_actions .uikit_button', /clear programmer/i);
+    await wait(SETTLE_MS);
+    const cleared = await dimmers();
+    const cueCol = await column();
+    check(
+      'Clear programmer gives both fixtures the cue\'s value at once; the channel turns blue and names the cue',
+      cleared.every((x) => x.programmed === null && x.frame === x.value)
+        && /blue/.test(cueCol.dimmer.color) && /^Intensity cue: /.test(cueCol.dimmer.fader)
+        && (await header())['clear programmer'] === false,
+      { cleared, cueCol },
+    );
+
+    // Park through the menu: first item, on both fixtures, red and locked, above the cue, saved
+    const menu = await openMenu();
+    await pickMenu(/^Park at/);
+    const parked = await dimmers();
+    const parkedCol = await column();
+    check(
+      'a channel\'s menu starts with Park at <value>; picking it parks both fixtures at the same value, red and locked',
+      /^Park at \d+/.test(menu[0]) && !menu.some((o) => /^Clear/.test(o))
+        && parked.every((x) => x.parked === parked[0].parked && x.frame === x.parked)
+        && parkedCol.dimmer.fader === `Parked at ${parked[0].parked}`
+        && /red/.test(parkedCol.dimmer.color) && parkedCol.dimmer.locked,
+      { menu, parked, parkedCol },
+    );
+    await press(page, 'KeyC', [MOD_KEY, 'Shift']);
+    await page.evaluate(() => window.__programmerCue.cue(false));
+    await wait(1500);
+    const kept = await dimmers();
+    check(
+      'a parked channel survives Ctrl+Shift+C and the cue stopping; Park marks the show unsaved; rows read "· parked"',
+      kept.every((x, k) => x.parked === parked[k].parked && x.frame === parked[k].parked)
+        && await saved() === false
+        && (await rows()).every((r) => /· parked$/.test(r.pool)),
+      kept,
+    );
+    const data = await page.evaluate((id) => window.__check.show.fixturePool
+      .getFromId(id).showData.parked, fa);
+    check('the parked channel is in the show\'s data', !!data && data[kept[0].index] === kept[0].parked, data);
+
+    // Unpark in the header; then a hand value cleared from the menu is not the rest
+    await click(page, '.channels_widget .widget_header_actions .uikit_button', /unpark/i);
+    await typeDimmer(128);
+    const clearMenu = await openMenu();
+    await pickMenu(/^Clear/);
+    await page.evaluate(() => window.__programmerCue.cue(true));
+    await wait(2000);
+    await page.evaluate(() => window.__programmerCue.cue(false));
+    await page.waitForFunction((id) => {
+      const f = window.__check.show.fixturePool.getFromId(id);
+      const ch = f.channels.find((c) => c.attribute === 'Dimmer' && !c.isFine);
+      return !ch.slot?.top;
+    }, { timeout: 15000, polling: 100 }, fa).catch(() => {});
+    await wait(500);
+    const rested = await dimmers();
+    check(
+      'Unpark frees both; the menu offers Clear while programmed; a hand value cleared is not where the Dimmer rests',
+      clearMenu.some((o) => /^Clear/.test(o)) && /^Park at/.test(clearMenu[0])
+        && rested.every((x, k) => x.parked === null && x.programmed === null
+          && x.value === start[k].value && x.frame === start[k].value),
+      { clearMenu, rested, start },
+    );
+  },
+
+  /** Record: what is on stage into a group's scenes, from the toolbar; nothing on stage moves */
+  async record(page) {
+    const d = await demo(page);
+    const u = d.universes[0];
+    const g = d.groups[0];
+    const [fa, fb, fc, fd, fe] = g.fixtures.filter((id) => u.fixtures.includes(id));
+    await openUniverse(page, u.id);
+    await clickRow(page, '.modifier_widget_fixture_pool', fa);
+    const toolbar = () => page.evaluate(() => {
+      const block = (cls) => {
+        const el = document.querySelector(`.navigation_header .${cls}`);
+        return el && { text: el.textContent.replace(/\s+/g, ' ').trim(), on: !el.classList.contains('toolbar_block_disabled') };
+      };
+      const prefs = [...document.querySelectorAll('.navigation_header .menu')]
+        .find((m) => m.querySelector('.header_menu h3')?.textContent.trim() === 'Preferences');
+      return {
+        record: block('record_container'),
+        clear: block('clear_container'),
+        prefs: prefs ? prefs.querySelector('.menu_list').textContent.replace(/\s+/g, ' ').trim() : null,
+        header: [...document.querySelectorAll('.channels_widget .widget_header_actions .uikit_button')]
+          .filter((b) => b.offsetParent).map((b) => b.textContent.trim().toLowerCase()),
+      };
+    });
+    const popupOpen = () => page.evaluate(() => !!document.querySelector('.record_popup')?.offsetParent);
+    const popup = () => page.evaluate(() => {
+      const root = document.querySelector('.record_popup');
+      return root && {
+        group: root.querySelector('.record_popup_group')?.textContent.replace(/\s+/g, ' ').trim(),
+        fixtures: [...root.querySelectorAll('.record_popup_fixtures .uikit_choice_option')].map((o) => ({
+          label: o.textContent.trim(), on: o.classList.contains('selected'), off: o.classList.contains('disabled'),
+        })),
+        ticked: [...root.querySelectorAll('.uikit_checkbox')]
+          .filter((c) => c.querySelector('.uikit_checkbox_tickbox').classList.contains('active'))
+          .map((c) => c.textContent.trim()),
+        into: root.querySelector('.record_popup_into')?.textContent.replace(/\s+/g, ' ').trim(),
+      };
+    });
+    // Hand-sets fixtures through the programmer (as the universe view's controls do)
+    const handSet = (ids, color, panTilt) => page.evaluate(async (list, rgb, pt, modules) => {
+      const { default: P } = await window.__check.module(modules.programmer);
+      const fixtures = list.map((id) => window.__check.show.fixturePool.getFromId(id));
+      P.run(fixtures, (f) => {
+        if (rgb) f.setColor(rgb);
+        if (pt) f.setPanTilt(pt);
+      });
+    }, ids, color, panTilt, PAGE_MODULES);
+    const held = () => page.evaluate(async (modules) => {
+      const { default: P } = await window.__check.module(modules.programmer);
+      return P.state.held.length;
+    }, PAGE_MODULES);
+    const cues = () => page.evaluate((id) => window.__check.show.groupPool.groups
+      .find((x) => x.id === id).cuePool.cues.map((c) => ({
+        name: c.name,
+        family: c.family,
+        state: c.state,
+        fixtures: c.type === 0 ? c.showData.fixtureValues
+          .filter((fv) => fv.channelValues.some((e) => e.active)).map((fv) => fv.fixture.id) : null,
+      })), g.id);
+
+    // The toolbar holds RECORD and CLEAR; Preferences and the channels header no longer do
+    const idle = await toolbar();
+    check(
+      'the toolbar shows RECORD (on) and CLEAR (greyed); Preferences has neither; the channels header has no Record',
+      idle.record?.on && idle.record.text === 'RECORD' && idle.clear && !idle.clear.on && idle.clear.text === 'CLEAR'
+        && !/Record|Clear programmer/.test(idle.prefs || '') && /Visualizer/.test(idle.prefs || '')
+        && same(idle.header, ['clear programmer', 'unpark']),
+      idle,
+    );
+    await press(page, 'KeyR', [MOD_KEY, 'Shift']);
+    await wait(400);
+    const empty = await popup();
+    check(
+      'Ctrl+Shift+R with nothing hand-set opens Record: the selected fixture\'s group, Selected (1), every family ticked',
+      !!empty && /Group 0 · \d+ fixtures/.test(empty.group)
+        && empty.fixtures[0]?.label === 'Selected (1)' && empty.fixtures[0].on
+        && empty.ticked.length > 1 && /New cue/.test(empty.into),
+      empty,
+    );
+    await press(page, 'Escape');
+    await wait(200);
+
+    // Blue on three fixtures, over a playing colour scene; the three selected
+    await page.evaluate((id) => {
+      const group = window.__check.show.groupPool.groups.find((x) => x.id === id);
+      group.cuePool.cues.find((c) => c.family === 'colour' && c.type === 0).cue(true);
+    }, g.id);
+    await wait(1500);
+    await handSet([fa, fb, fc], [0, 0, 255]);
+    await clickRow(page, '.modifier_widget_fixture_pool', fb, [MOD_KEY]);
+    await clickRow(page, '.modifier_widget_fixture_pool', fc, [MOD_KEY]);
+    await wait(300);
+    const busy = await toolbar();
+    check('CLEAR reads "CLEAR 3" and is on once three fixtures are hand-set', busy.clear?.on && busy.clear.text === 'CLEAR 3', busy.clear);
+
+    // RECORD from the group view: that group, the three selected, Colour only
+    await openGroup(page, g.name);
+    await click(page, '.navigation_header .record_container');
+    await wait(400);
+    const shown = await popup();
+    check(
+      'RECORD in the group view opens Record: the group, Selected (3), Colour ticked, New cue',
+      !!shown && /Group 0/.test(shown.group) && shown.fixtures[0]?.label === 'Selected (3)' && shown.fixtures[0].on
+        && same(shown.ticked, ['Colour']) && /New cue/.test(shown.into),
+      shown,
+    );
+
+    // Enter records; every frame sent across it stays the same
+    const before = await cues();
+    await page.evaluate((id) => {
+      const universe = window.__check.show.universePool.universes.find((x) => x.id === id);
+      const { sink } = window.__check.show.universePool;
+      const raw = sink.__v_raw || sink;
+      const { forward } = Object.getPrototypeOf(raw);
+      window.__frames = [];
+      raw.forward = function sent(uid, frame) {
+        if (uid === universe.id) window.__frames.push(Array.from(frame));
+        return forward.call(this, uid, frame);
+      };
+    }, u.id);
+    await wait(300);
+    const mark = await page.evaluate(() => window.__frames.length);
+    await press(page, 'Enter');
+    await wait(500);
+    const frames = await page.evaluate((at) => {
+      const raw = window.__check.show.universePool.sink.__v_raw
+        || window.__check.show.universePool.sink;
+      delete raw.forward;
+      const last = window.__frames[at - 1];
+      const after = window.__frames.slice(at);
+      const moved = after.filter((f) => f.some((v, i) => v !== last[i])).length;
+      return { after: after.length, moved };
+    }, mark);
+    const after = await cues();
+    const added = after[after.length - 1];
+    check(
+      'Enter records a new Colour scene of those three fixtures, not playing; the programmer keeps them',
+      after.length === before.length + 1 && added.family === 'colour'
+        && /^Colour \d+$/.test(added.name) && added.state === 0
+        && same(added.fixtures, [fa, fb, fc]) && await held() === 3 && !await popupOpen(),
+      { added, held: await held() },
+    );
+    check('no frame sent changes across Record', frames.after > 5 && frames.moved === 0, frames);
+    await press(page, 'z', [MOD_KEY]);
+    await wait(200);
+    const undone = (await cues()).length;
+    await press(page, 'z', [MOD_KEY, 'Shift']);
+    await wait(200);
+    check(
+      'one Undo removes the recorded scene, Redo brings it back',
+      undone === before.length && (await cues()).length === after.length,
+      { undone },
+    );
+
+    // The engine: Merge, Replace, two families, an effect frozen, the masters left out
+    const engine = await page.evaluate(async (args, modules) => {
+      const { default: Record } = await window.__check.module(modules.record);
+      const { default: P } = await window.__check.module(modules.programmer);
+      const { show } = window.__check;
+      const group = show.groupPool.groups.find((x) => x.id === args.group);
+      const fixture = (id) => show.fixturePool.getFromId(id);
+      const scene = group.cuePool.cues[group.cuePool.cues.length - 1];
+      const lit = (c) => c.showData.fixtureValues
+        .filter((fv) => fv.channelValues.some((e) => e.active)).map((fv) => fv.fixture.id);
+      const written = (c, id) => c.getFixtureValueFromId(id).channelValues
+        .filter((e) => e.active).map((e) => e.DMX ?? e.value);
+      P.run([fixture(args.fd)], (f) => f.setColor([255, 0, 0]));
+      Record.record({
+        group, fixtures: [fixture(args.fd)], families: ['colour'], into: scene, mode: 'merge',
+      });
+      const merged = lit(scene);
+      P.run([fixture(args.fe)], (f) => f.setColor([0, 255, 0]));
+      Record.record({
+        group, fixtures: [fixture(args.fe)], families: ['colour'], into: scene, mode: 'replace',
+      });
+      const replaced = lit(scene);
+      P.clear();
+      const pt = {
+        pan: 100, tilt: 50, panFine: 0, tiltFine: 0,
+      };
+      P.run([fixture(args.fd)], (f) => { f.setColor([1, 2, 3]); f.setPanTilt(pt); });
+      const families = Record.families([fixture(args.fd)]);
+      const two = Record.record({
+        group, fixtures: [fixture(args.fd)], families: ['colour', 'position'], name: (k) => k,
+      }).map((c) => c.family);
+      const kept = P.state.held.length;
+      P.clear();
+      // A position effect running, nothing hand-set: its values now
+      show.state = 1;
+      const effect = group.cuePool.cues.find((c) => c.type === 1 && c.family === 'position');
+      let frozen = null;
+      if (effect) {
+        effect.cue(true);
+        await new Promise((r) => { setTimeout(r, 1500); });
+        const f = fixture(args.fa);
+        const [rec] = Record.record({
+          group, fixtures: [f], families: ['position'], name: () => 'frozen',
+        });
+        const now = f.channels.map((c, i) => [i, c.value.DMX]);
+        const values = rec.getFixtureValueFromId(f.id);
+        frozen = {
+          same: now.every(([i, v]) => {
+            const e = values.entryOf(i);
+            return !e || !e.active || (e.DMX ?? e.value) === v;
+          }),
+          count: written(rec, f.id).length,
+          playing: effect.state === 1,
+          scene: rec.state,
+        };
+        effect.stopNow();
+      }
+      // A dimmer hand-set at 200 with the grand master at 50%: 200 is recorded
+      const f = fixture(args.fb);
+      const dimmer = f.channels.findIndex((c) => /dimmer|intensity/i.test(c.type || c.name));
+      P.run([f], (x) => P.program(x, x.channels[dimmer], 200));
+      show.master.level = 128;
+      const [lvl] = Record.record({
+        group, fixtures: [f], families: ['intensity'], name: () => 'level',
+      });
+      const level = lvl.getFixtureValueFromId(f.id).entryOf(dimmer);
+      show.master.level = 255;
+      P.clear();
+      return {
+        merged, replaced, two, kept, families, frozen, level: level && (level.DMX ?? level.value),
+      };
+    }, {
+      group: g.id, fa, fb, fd, fe,
+    }, PAGE_MODULES);
+    check('Merge adds a fixture and keeps the scene\'s others', same(engine.merged, [fa, fb, fc, fd]), engine);
+    check('Replace keeps only the recorded fixture', same(engine.replaced, [fe]), engine);
+    check('a fixture hand-set in Colour and Position offers both as hand-set', same(engine.families.handSet, ['colour', 'position']), engine.families);
+    check('two families record a Colour and a Position scene; hand-set values stay', same(engine.two, ['colour', 'position']) && engine.kept === 1, engine);
+    check(
+      'a running Position effect is recorded at its current values; it keeps playing and the scene does not',
+      !!engine.frozen && engine.frozen.same && engine.frozen.count > 0
+        && engine.frozen.playing && engine.frozen.scene === 0,
+      engine.frozen,
+    );
+    check('a dimmer at 200 is recorded at 200 with the grand master at 50%', engine.level === 200, engine.level);
+  },
+
+  /** Presets: lists in the colour picker and Pan/Tilt, saved from the stage, linked from scenes */
+  async palettes(page) {
+    const d = await demo(page);
+    const u = d.universes[0];
+    const g = d.groups[0];
+    const ids = g.fixtures.filter((id) => u.fixtures.includes(id)).slice(0, 3);
+    const [fa, fb] = ids;
+    // Hand-sets fixtures through the programmer (as the universe view's controls do)
+    const handSet = (list, rgb) => page.evaluate(async (l, c, modules) => {
+      const { default: P } = await window.__check.module(modules.programmer);
+      P.run(l.map((id) => window.__check.show.fixturePool.getFromId(id)), (f) => f.setColor(c));
+    }, list, rgb, PAGE_MODULES);
+    const clearProgrammer = () => page.evaluate(async (modules) => {
+      const { default: P } = await window.__check.module(modules.programmer);
+      P.clear();
+    }, PAGE_MODULES);
+    // What the stage shows for fixtures, or a scene's values of them, as [r, g, b]
+    const colours = (list, cueId = null) => page.evaluate(async (l, cid, gid, modules) => {
+      const { readColor } = await window.__check.module(modules.cells);
+      const { show } = window.__check;
+      const scene = cid === null ? null : show.groupPool.groups.find((x) => x.id === gid)
+        .cuePool.cues.find((c) => c.id === cid);
+      return l.map((id) => {
+        const f = show.fixturePool.getFromId(id);
+        if (!scene) return readColor(f.channels, null, (i) => Math.floor(f.channels[i].output));
+        const fv = scene.getFixtureValueFromId(id);
+        return readColor(f.channels, null, (i) => fv.entryOf(i)?.value ?? 0);
+      });
+    }, list, cueId, g.id, PAGE_MODULES);
+    // The preset each fixture of a scene follows for Colour (null: none)
+    const links = (list, cueId) => page.evaluate((l, cid, gid) => {
+      const scene = window.__check.show.groupPool.groups.find((x) => x.id === gid)
+        .cuePool.cues.find((c) => c.id === cid);
+      return l.map((id) => scene.getFixtureValueFromId(id).palettes.colour ?? null);
+    }, list, cueId, g.id);
+    const all = () => page.evaluate(() => window.__check.show.palettePool.palettes
+      .map((p) => ({
+        id: p.id, name: p.name, family: p.family, saved: Object.keys(p.values).length,
+      })));
+    // The colour picker's preset list (its right end) of the panel in view, scrolled into view
+    const reveal = () => page.evaluate(() => {
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      w.querySelector('.presets').scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    }).then(() => wait(300));
+    const exact = (name) => new RegExp(`^${name}$`);
+    const pick = async (name) => {
+      await reveal();
+      return click(page, '.color_picker_widget .presets_row_name', exact(name));
+    };
+    // The visible colour list's rows: name and what the row says on its right
+    const rows = () => page.evaluate(() => {
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      return [...w.querySelectorAll('.presets_list .uikit_list_item')].map((r) => ({
+        name: r.querySelector('.presets_row_name')?.textContent.trim(),
+        more: r.querySelector('.presets_row_more')?.textContent.trim() || '',
+      }));
+    });
+    // Whether the colour picker's ADD (its header's action) is on
+    const addOn = () => page.evaluate(() => {
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      const b = [...w.querySelectorAll('.widget_header_right .uikit_button')]
+        .find((e) => e.textContent.trim() === 'add');
+      return !!b && !b.classList.contains('disabled');
+    });
+    // ADD's popup: a name typed, and where it goes (a new preset, else an existing one)
+    const save = async (name, into = null) => {
+      await reveal();
+      await click(page, '.color_picker_widget .widget_header_right .uikit_button', 'add');
+      await wait(300);
+      if (into) {
+        await click(page, '.preset_popup_into .uikit_select_textbox_wrapper');
+        await wait(200);
+        await click(page, '.uikit_select_option', exact(into));
+        await wait(200);
+      }
+      const field = await page.evaluateHandle(() => [...document.querySelectorAll('.preset_popup_name input')]
+        .find((e) => e.offsetParent));
+      const value = await field.evaluate((e) => e.value);
+      await field.asElement().click({ clickCount: 3 });
+      await page.keyboard.type(name);
+      // Enter stays in a field (as in every popup): the popup's button submits
+      await click(page, '.popup .popup_validation .uikit_button, .popup .popup_validation button', /^save$/i);
+      await wait(300);
+      return value;
+    };
+    // Selects fixtures in the panel in view, as clicks in its fixture list would
+    const select = (list) => page.evaluate((l) => document.querySelector('#app').__vue_app__
+      .config.globalProperties.$view.selectFixtures(l), list);
+
+    // The test show comes with its own colour presets and the three aimed positions, and opens
+    // saved
+    const demoPresets = await all();
+    const colourPresets = demoPresets.filter((p) => p.family === 'colour');
+    const positionPresets = demoPresets.filter((p) => p.family === 'position').map((p) => p.name);
+    check(
+      'the test show opens with 39 colour presets of its own plus Home, Down and Audience, and stays saved',
+      colourPresets.length === 39 && same(positionPresets, ['Home', 'Down', 'Audience'])
+        && await page.evaluate(() => {
+          window.__check.show.refreshSaveState();
+          return window.__check.show.isSaved;
+        }),
+      { count: demoPresets.length, positionPresets },
+    );
+    const base = demoPresets.length;
+    // The colour picker lists the colour presets only
+    const colourBase = colourPresets.length;
+
+    // ADD in the universe view: the selected fixtures' colour on stage
+    await openUniverse(page, u.id);
+    await select(ids);
+    await handSet(ids, [0, 0, 255]);
+    await reveal();
+    check('ADD is on while the selected fixtures have a colour', await addOn());
+    const prefilled = await save('Deep blue');
+    const added = (await all()).slice(base);
+    const deepId = added[0]?.id;
+    check(
+      'ADD saves the 3 fixtures as a preset (named in its popup, offered "Colour 40"), last in the list',
+      prefilled === `Colour ${colourBase + 1}` && added.length === 1 && added[0].name === 'Deep blue'
+        && added[0].saved === 3 && (await rows()).pop()?.name === 'Deep blue',
+      { prefilled, added },
+    );
+
+    // A click puts it on the selected fixtures, in the programmer
+    await clearProgrammer();
+    await wait(200);
+    const cleared = await colours(ids);
+    await pick('Deep blue');
+    await wait(200);
+    const live = await colours(ids);
+    check(
+      'a click on Deep blue turns the selected fixtures blue on stage',
+      cleared.some((c) => !same(c, [0, 0, 255])) && live.every((c) => same(c, [0, 0, 255])),
+      { cleared, live },
+    );
+
+    // The scene editor: a click links the scene's fixtures to it; its row counts the scene
+    const scene = await page.evaluate((gid, list) => {
+      const group = window.__check.show.groupPool.groups.find((x) => x.id === gid);
+      const cue = group.cuePool.cues.find((c) => c.type === 0 && c.family === 'colour'
+        && list.every((id) => c.getFixtureValueFromId(id)));
+      return { id: cue.id, all: cue.fixtureValues.map((fv) => fv.fixture.id) };
+    }, g.id, ids);
+    await openGroup(page, g.name);
+    await selectCueTile(page, scene);
+    await select(scene.all);
+    await wait(200);
+    await pick('Deep blue');
+    await wait(300);
+    const linked = await links(scene.all, scene.id);
+    const line = () => page.evaluate((id) => document.querySelector(`.cuepool_widget .cue_chip[data-cue="${id}"] .cue_chip_value`)?.textContent.trim(), scene.id);
+    const deepRow = (await rows()).find((r) => r.name === 'Deep blue');
+    check(
+      'in the scene editor a click links every fixture to Deep blue: the cue line reads its name, its row "1 scene"',
+      linked.every((id) => id === deepId)
+        && (await colours(scene.all, scene.id)).every((c) => same(c, [0, 0, 255]))
+        && await line() === 'Deep blue' && deepRow?.more === '1 scene',
+      { linked, line: await line(), deepRow },
+    );
+
+    // ADD into Deep blue from the stage: the scene follows, while it plays too, as one undo step
+    await page.evaluate((gid, cid) => window.__check.show.groupPool.groups.find((x) => x.id === gid)
+      .cuePool.cues.find((c) => c.id === cid).cue(true), g.id, scene.id);
+    await wait(1200);
+    await openUniverse(page, u.id);
+    await select(ids);
+    await handSet(ids, [0, 255, 0]);
+    await save('Deep blue', 'Deep blue');
+    await clearProgrammer();
+    await wait(600);
+    const followed = {
+      scene: await colours(scene.all, scene.id),
+      stage: await colours(ids),
+      count: (await all()).length,
+    };
+    check(
+      'ADD into Deep blue saves the stage\'s green, no preset added: the linked scene, playing, turns green',
+      followed.scene.every((c) => same(c, [0, 255, 0]))
+        && followed.stage.every((c) => same(c, [0, 255, 0])) && followed.count === base + 1,
+      followed,
+    );
+    await press(page, 'z', [MOD_KEY]);
+    const undone = await colours(scene.all, scene.id);
+    await press(page, 'z', [MOD_KEY, 'Shift']);
+    const redone = await colours(scene.all, scene.id);
+    check(
+      'one Undo gives the scene its blue back, Redo the green',
+      undone.every((c) => same(c, [0, 0, 255])) && redone.every((c) => same(c, [0, 255, 0])),
+      { undone, redone },
+    );
+
+    // A double-click on its name renames it: the cue line follows
+    await openGroup(page, g.name);
+    await reveal();
+    await page.evaluate(() => {
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      const name = [...w.querySelectorAll('.presets_row_name')].find((e) => e.textContent.trim() === 'Deep blue');
+      name.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    await wait(300);
+    await page.keyboard.down(MOD_KEY);
+    await page.keyboard.press('a');
+    await page.keyboard.up(MOD_KEY);
+    await page.keyboard.type('Moss');
+    await page.keyboard.press('Enter');
+    await wait(300);
+    const renamed = (await all()).find((p) => p.id === deepId)?.name;
+    check('a double-click on its name renames it, and the cue line follows', renamed === 'Moss' && await line() === 'Moss', { renamed, line: await line() });
+
+    // A hand edit in the scene unlinks that fixture only
+    await select([fa]);
+    await wait(200);
+    // The picker's first field (Hue in its default mode)
+    const field = await page.evaluateHandle(() => [...document.querySelectorAll('.group_modifier .color_picker_widget .channel_value input')]
+      .find((e) => e.offsetParent));
+    await field.asElement().click({ clickCount: 3 });
+    await page.keyboard.type('200');
+    await press(page, 'Enter');
+    const unlinked = await links([fa, fb], scene.id);
+    const typed = await colours([fa], scene.id);
+    await page.evaluate(async (pid, modules) => {
+      const { default: Pal } = await window.__check.module(modules.palettes);
+      const { show } = window.__check;
+      const palette = show.palettePool.getFromId(pid);
+      const fixture = show.fixturePool.getFromId(Object.keys(palette.values)[0]);
+      Pal.update(palette, Pal.capture([fixture], 'colour', () => 255), show.groupPool.groups);
+    }, deepId, PAGE_MODULES);
+    const after = await colours([fa, fb], scene.id);
+    check(
+      'a colour typed in the scene unlinks that fixture: the next update leaves it, the others follow',
+      same(unlinked, [null, deepId]) && !same(typed[0], [0, 255, 0]) && same(after[0], typed[0])
+        && same(after[1], [255, 255, 255]),
+      { unlinked, typed, after },
+    );
+
+    // Record keeps the link of fixtures still at the preset's values
+    const recorded = await page.evaluate(async (gid, list, pid, modules) => {
+      const { default: Pal } = await window.__check.module(modules.palettes);
+      const { default: P } = await window.__check.module(modules.programmer);
+      const { default: Record } = await window.__check.module(modules.record);
+      const { show } = window.__check;
+      const group = show.groupPool.groups.find((x) => x.id === gid);
+      const fixtures = list.map((id) => show.fixturePool.getFromId(id));
+      Pal.applyLive(show.palettePool.getFromId(pid), fixtures);
+      P.run([fixtures[2]], (f) => f.setColor([9, 9, 9]));
+      const [cue] = Record.record({
+        group, fixtures, families: ['colour'], name: () => 'rec', palettes: show.palettePool,
+      });
+      return list.map((id) => cue.getFixtureValueFromId(id).palettes.colour ?? null);
+    }, g.id, ids, deepId, PAGE_MODULES);
+    check('Record links the fixtures still at the preset, not the one changed after', same(recorded, [deepId, deepId, null]), recorded);
+
+    // Another model takes it: a generic RGB par patched now, its colour mixed from the preset
+    await openUniverse(page, u.id);
+    const par = await page.evaluate(async (uid, modules) => {
+      const { default: FL } = await window.__check.module(modules.library);
+      const { show } = window.__check;
+      const universe = show.universePool.universes.find((x) => x.id === uid);
+      const profile = await FL.getProfile('ofl', 'generic', 'rgb-fader');
+      const f = show.fixturePool.addRaw({
+        profile,
+        manufacturer: 'generic',
+        model: 'rgb-fader',
+        name: 'Par',
+        mode: 0,
+        universe: uid,
+        chStart: universe.findChStartAutoPatch(profile.modes[0].channels.length, 1),
+      });
+      universe.patchFixture(f);
+      return f.id;
+    }, u.id, PAGE_MODULES);
+    await select([par]);
+    await wait(300);
+    await reveal();
+    const panTiltShown = await page.evaluate(() => [...document.querySelectorAll('.pantilt_widget')]
+      .some((e) => e.offsetParent && e.getBoundingClientRect().width > 0));
+    check('a par with no pan or tilt: the colour picker\'s ADD is on, Pan/Tilt doesn\'t show', await addOn() && !panTiltShown, { panTiltShown });
+    await pick('Moss');
+    check('a model the preset wasn\'t saved from takes its colour', same(await colours([par]), [[255, 255, 255]]), await colours([par]));
+    await handSet([par], [0, 255, 0]);
+    await save('Moss', 'Moss');
+    const models = await page.evaluate((list, pid) => {
+      const { show } = window.__check;
+      const palette = show.palettePool.getFromId(pid);
+      return {
+        models: Object.values(palette.values).map((v) => v.type.split('/')[2]).sort(),
+        aura: palette.valuesFor(show.fixturePool.getFromId(list[0])),
+        swatch: palette.look && Array.from(palette.look.rgb),
+      };
+    }, ids, deepId);
+    check(
+      'saving into it from the par alone keeps the MAC Aura\'s values, and the swatch turns green',
+      same(models.models, ['mac-aura', 'rgb-fader']) && Object.values(models.aura).some((v) => v === 255)
+        && same(models.swatch, [0, 255, 0]),
+      models,
+    );
+    await clearProgrammer();
+
+    // A Position scene: no colour picker, so no colour preset to pick
+    const posScene = await page.evaluate((gid) => {
+      const group = window.__check.show.groupPool.groups.find((x) => x.id === gid);
+      const cue = group.cuePool.cues.find((c) => c.type === 0 && c.family === 'position');
+      return { id: cue.id };
+    }, g.id);
+    await openGroup(page, g.name);
+    await selectCueTile(page, posScene);
+    await wait(300);
+    const shown = await page.evaluate(() => ({
+      colour: [...document.querySelectorAll('.group_modifier .color_picker_widget')].some((e) => e.offsetParent),
+      position: [...document.querySelectorAll('.group_modifier .pantilt_widget')].some((e) => e.offsetParent),
+    }));
+    check('a Position scene shows Pan/Tilt and its presets, not the colour picker', !shown.colour && shown.position, shown);
+
+    // Saved with the show, back after a reload, the show still saved
+    // Ctrl+S, as the operator saves (no recovery copy is left to offer), out of the field
+    await page.evaluate(() => document.activeElement?.blur());
+    await press(page, 's', [MOD_KEY]);
+    await wait(800);
+    await page.reload({ waitUntil: 'networkidle2' });
+    await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+      && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+    await wait(1500);
+    await page.evaluate(installProbes);
+    const back = await page.evaluate((gid, cid, pid) => {
+      const { show } = window.__check;
+      show.refreshSaveState();
+      const cue = show.groupPool.groups.find((x) => x.id === gid)
+        .cuePool.cues.find((c) => c.id === cid);
+      return {
+        count: show.palettePool.palettes.length,
+        moss: show.palettePool.palettes.find((p) => p.id === pid)?.name,
+        linked: cue.fixtureValues.filter((fv) => fv.palettes.colour === pid).length,
+        saved: show.isSaved,
+      };
+    }, g.id, scene.id, deepId);
+    check(
+      'after a reload the presets and the links are back, and the show is saved',
+      back.count === base + 1 && back.moss === 'Moss' && back.linked === scene.all.length - 1
+        && back.saved,
+      back,
+    );
+
+    // The second preset dragged by its grip above the first: they swap, saved in that order
+    await openUniverse(page, u.id);
+    await select(ids);
+    await reveal();
+    const firstTwo = (await all()).slice(0, 2).map((p) => p.name);
+    const grip = await page.evaluate(() => {
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      w.querySelector('.presets_list .uikit_list_body').scrollTop = 0;
+      const items = [...w.querySelectorAll('.presets_list .uikit_list_item')];
+      const handle = items[1].querySelector('.uikit_list_item_handle').getBoundingClientRect();
+      const first = items[0].getBoundingClientRect();
+      return {
+        x: handle.x + handle.width / 2, y: handle.y + handle.height / 2, top: first.y + 4,
+      };
+    });
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.mouse.move(grip.x, grip.y - 10, { steps: 3 });
+    await page.mouse.move(grip.x, grip.top, { steps: 8 });
+    await page.mouse.up();
+    await page.mouse.move(2, 2);
+    await wait(SETTLE_MS);
+    const order = await page.evaluate(() => window.__check.show.showData.palettes
+      .map((p) => p.name));
+    check(
+      `dragging ${firstTwo[1]} above ${firstTwo[0]} swaps them, saved in that order`,
+      same(order.slice(0, 2), [firstTwo[1], firstTwo[0]]),
+      order.slice(0, 3),
+    );
+
+    // The search box keeps the matching rows
+    await click(page, '.color_picker_widget .presets_list .uikit_list_searchbox input');
+    await page.keyboard.type('crim');
+    await wait(300);
+    const found = (await rows()).map((r) => r.name);
+    await page.click('.universe_modifier .color_picker_widget .presets_list .uikit_list_searchbox input', { clickCount: 3 });
+    await page.keyboard.press('Backspace');
+    await page.evaluate(() => document.activeElement?.blur());
+    await wait(300);
+    const cleared2 = (await rows()).length;
+    check(
+      'typing "crim" in the search box leaves Crimson only; clearing it brings every row back',
+      same(found, ['Crimson']) && cleared2 === colourBase + 1,
+      { found, cleared2 },
+    );
+
+    // Two presets at once: a click, a Ctrl-click, Delete, one confirmation; one Undo gives both
+    await pick('Tomato Red');
+    await click(page, '.color_picker_widget .presets_row_name', exact('Fire Brick'), { modifiers: [MOD_KEY] });
+    await press(page, 'Delete');
+    await wait(300);
+    await submitTopPopup(page);
+    await wait(300);
+    const afterBatch = (await all()).map((p) => p.name);
+    await press(page, 'z', [MOD_KEY]);
+    await wait(300);
+    const afterUndo = (await all()).map((p) => p.name);
+    check(
+      'a click and a Ctrl-click, then Delete, delete both after one confirmation; one Undo brings both back',
+      !afterBatch.includes('Tomato Red') && !afterBatch.includes('Fire Brick')
+        && afterBatch.length === base - 1 && afterUndo.includes('Tomato Red')
+        && afterUndo.includes('Fire Brick') && afterUndo.length === base + 1,
+      { before: base + 1, afterBatch: afterBatch.length, afterUndo: afterUndo.length },
+    );
+    await clearProgrammer();
+
+    // The bin deletes it: linked scenes keep their values, unlinked; Undo gives both back
+    await openGroup(page, g.name);
+    await selectCueTile(page, scene);
+    await reveal();
+    const kept = await colours([fb], scene.id);
+    // Its bin, clicked as the operator does
+    const bin = await page.evaluate(() => {
+      const w = [...document.querySelectorAll('.color_picker_widget')].find((e) => e.offsetParent);
+      const row = [...w.querySelectorAll('.presets_list .uikit_list_item')]
+        .find((r) => r.querySelector('.presets_row_name')?.textContent.trim() === 'Moss');
+      if (!row) return null;
+      row.scrollIntoView({ block: 'nearest' });
+      const r = row.querySelector('.uikit_list_item_delete').getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    const trashed = !!bin;
+    if (bin) await page.mouse.click(bin.x, bin.y);
+    await wait(300);
+    await submitTopPopup(page);
+    await wait(300);
+    const gone = {
+      moss: (await all()).some((p) => p.id === deepId),
+      links: await links([fb], scene.id),
+      colour: await colours([fb], scene.id),
+    };
+    await press(page, 'z', [MOD_KEY]);
+    const restored = {
+      moss: (await all()).some((p) => p.id === deepId), links: await links([fb], scene.id),
+    };
+    check(
+      'the bin deletes the preset: the scene keeps its colour, unlinked; Undo restores both',
+      trashed && !gone.moss && same(gone.links, [null]) && same(gone.colour, kept)
+        && restored.moss && same(restored.links, [deepId]),
+      { gone, restored },
+    );
+  },
+
+  /**
+   * Spread from each widget (Pan/Tilt, colour picker, a channel's menu), on stage and into a
+   * scene; Pan/Tilt in degrees with Fine; aimed presets
+   */
+  async spread(page) {
+    const d = await demo(page);
+    const u = d.universes[0];
+    const g = d.groups[0];
+    const heads = g.fixtures.filter((id) => u.fixtures.includes(id)).slice(0, 5);
+    const AIM = '/src/models/DMX/aim.js';
+    const HISTORY = '/src/models/DMX/history.js';
+    const select = (list) => page.evaluate((l) => document.querySelector('#app').__vue_app__
+      .config.globalProperties.$view.selectFixtures(l), list);
+    const visible = (sel) => `[...document.querySelectorAll('${sel}')].find((e) => e.offsetParent)`;
+    const setNum = async (selector, value) => {
+      const field = await page.evaluateHandle((sel) => [...document.querySelectorAll(sel)]
+        .find((e) => e.offsetParent), selector);
+      await field.asElement().click({ clickCount: 3 });
+      await page.keyboard.type(String(value));
+      await page.keyboard.press('Enter');
+      await wait(200);
+    };
+    const choose = (selector, label) => page.evaluate((sel, l) => [...document
+      .querySelectorAll(`${sel} .uikit_choice_option`)]
+      .find((o) => o.offsetParent && o.textContent.trim() === l).click(), selector, label);
+    // SPREAD in a widget's header (Pan/Tilt or the colour picker)
+    const spreadButton = (widget) => page.evaluate((w) => {
+      const root = [...document.querySelectorAll(w)].find((e) => e.offsetParent);
+      const button = [...root.querySelectorAll('.widget_header_right .uikit_button')]
+        .find((b) => b.textContent.trim() === 'spread');
+      return { found: !!button, disabled: !!button?.classList.contains('disabled') };
+    }, widget);
+    const openSpread = async (widget) => {
+      await click(page, `${widget} .widget_header_right .uikit_button`, 'spread');
+      await wait(400);
+    };
+    // A channel's menu (by its index in the first selected fixture), then Spread…
+    const channelMenu = async (index) => {
+      await page.evaluate((i) => {
+        const w = [...document.querySelectorAll('.channels_widget.fixture_channels')]
+          .find((e) => e.offsetParent);
+        w.querySelectorAll('.channel_select_box')[i].click();
+      }, index);
+      await wait(400);
+      return page.evaluate(() => [...document
+        .querySelectorAll('.uikit_select_option_list .uikit_list_item')]
+        .filter((r) => r.offsetParent).map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+    };
+    const dimmers = (list) => page.evaluate((l) => l.map((id) => {
+      const f = window.__check.show.fixturePool.getFromId(id);
+      const a = f.getQuickAccessor({ type: 'Dimmer' });
+      return f.channels[a.id - 1].output;
+    }), list);
+    // Where each fixture's beam is drawn landing on the floor (the visualizer's own beam)
+    const drawnOnFloor = (list) => page.evaluate((l) => l.map((id) => {
+      const { show } = window.__check;
+      const f = show.fixturePool.getFromId(id);
+      const instance = show.visualizerHandle.fixtureRenderer.instances.get(id);
+      const m = instance.model._beams[0].entry.object.matrixWorld.elements;
+      const dir = [-m[8], -m[9], -m[10]];
+      const t = -f.position.z / dir[2];
+      const r = (v) => Math.round(v * 10) / 10;
+      return [r(f.position.x + dir[0] * t), r(f.position.y + dir[1] * t)];
+    }), list);
+    const programmed = (list) => page.evaluate((l) => l.map((id) => window.__check.show.fixturePool
+      .getFromId(id).channels.map((c) => c.programmed).join(',')).join('|'), list);
+    const pantilt = (id) => page.evaluate((i) => {
+      const v = window.__check.show.fixturePool.getFromId(i).getPanTilt();
+      return [v.pan, v.panFine];
+    }, id);
+
+    // Pan/Tilt in degrees, then Fine under Set fine channels
+    await openUniverse(page, u.id);
+    await select([heads[0]]);
+    await wait(300);
+    await setNum('.universe_modifier .pantilt_pan input', -90);
+    const typed = await pantilt(heads[0]);
+    check('Pan/Tilt in degrees: -90° on a 540° pan sends 85 / 0', same(typed, [85, 0]), typed);
+    const fineOff = await page.evaluate(`${visible('.universe_modifier .pantilt_pan_fine input')}.disabled`);
+    await click(page, '.universe_modifier .pantilt_fine_mode .uikit_checkbox_tickbox');
+    await setNum('.universe_modifier .pantilt_pan_fine input', 200);
+    const fine = await pantilt(heads[0]);
+    const degreesOff = await page.evaluate(`${visible('.universe_modifier .pantilt_pan input')}.disabled`);
+    await click(page, '.universe_modifier .pantilt_fine_mode .uikit_checkbox_tickbox');
+    check(
+      'Fine is greyed until Set fine channels; then Fine 200 keeps the coarse 85 and the degrees are greyed',
+      fineOff && degreesOff && same(fine, [85, 200]),
+      { fineOff, degreesOff, fine },
+    );
+
+    // Down, an aimed preset of the demo show, points a hung head at the floor
+    const presets = await page.evaluate(() => window.__check.show.palettePool.palettes
+      .filter((p) => p.family === 'position').map((p) => p.name));
+    await click(page, '.universe_modifier .pantilt_widget .presets_row_name', 'Down');
+    await wait(1200);
+    const down = await page.evaluate(async (id, file) => {
+      const aim = await window.__check.module(file);
+      const f = window.__check.show.fixturePool.getFromId(id);
+      const ranges = aim.rangesOf(f);
+      return aim.beamDirection(f.rotation, aim.fixtureDegrees(f, ranges), ranges).z;
+    }, heads[0], AIM);
+    const pictures = await page.evaluate(`${visible('.universe_modifier .pantilt_widget')}
+      .querySelectorAll('.presets_picture .picture_dot').length`);
+    check(
+      'the demo has Home, Down and Audience, each row drawing its aim; Down points a hung head at the floor',
+      same(presets, ['Home', 'Down', 'Audience']) && pictures === 3 && down < -0.999,
+      { presets, pictures, down },
+    );
+
+    // Spread is greyed under two fixtures, and absent from a channel's menu
+    const pantiltOne = await spreadButton('.universe_modifier .pantilt_widget');
+    const colourOne = await spreadButton('.universe_modifier .color_picker_widget');
+    const dimmer = await page.evaluate((id) => window.__check.show.fixturePool.getFromId(id)
+      .channels.findIndex((c) => c.type === 'Dimmer'), heads[0]);
+    const menuOne = await channelMenu(dimmer);
+    await press(page, 'Escape');
+    check(
+      'with one fixture, SPREAD is greyed in Pan/Tilt and the colour picker, and no menu offers Spread…',
+      pantiltOne.disabled && colourOne.disabled && !menuOne.some((t) => t.startsWith('Spread')),
+      { pantiltOne, colourOne, menuOne },
+    );
+
+    // A channel's spread: the Dimmer, Line then From centre, then Cancel puts everything back
+    await page.evaluate(async (file) => {
+      const { default: P } = await window.__check.module(file);
+      P.clear();
+    }, PAGE_MODULES.programmer);
+    await select(heads);
+    await wait(300);
+    const before = await programmed(heads);
+    await channelMenu(dimmer);
+    await click(page, '.uikit_select_option_list .uikit_list_item', /^Spread/);
+    await wait(400);
+    await choose('.spread_channel .spread_popup_shape', 'Line');
+    await setNum('.spread_channel .spread_popup_from input', 0);
+    await setNum('.spread_channel .spread_popup_to input', 200);
+    const line = await dimmers(heads);
+    await choose('.spread_channel .spread_popup_shape', 'From centre');
+    await wait(200);
+    const centre = await dimmers(heads);
+    check(
+      'Dimmer spread 0 to 200 over five: 0, 50, 100, 150, 200 (Line) and 200, 100, 0, 100, 200 (From centre)',
+      same(line, [0, 50, 100, 150, 200]) && same(centre, [200, 100, 0, 100, 200]),
+      { line, centre },
+    );
+    await press(page, 'Escape');
+    await wait(400);
+    check('Cancel puts back what the fixtures had', await programmed(heads) === before);
+
+    // Position: a line from (-3, -1) to (3, -1), then 150 % wide, drawn where it should land
+    const pantiltFive = await spreadButton('.universe_modifier .pantilt_widget');
+    check('with five fixtures, Pan/Tilt\'s SPREAD is available', pantiltFive.found && !pantiltFive.disabled, pantiltFive);
+    await openSpread('.universe_modifier .pantilt_widget');
+    await choose('.spread_position .spread_popup_path_shape', 'Line');
+    await setNum('.spread_popup_point_0 .spread_popup_point_x input', -3);
+    await setNum('.spread_popup_point_0 .spread_popup_point_y input', -1);
+    await setNum('.spread_popup_point_1 .spread_popup_point_x input', 3);
+    await setNum('.spread_popup_point_1 .spread_popup_point_y input', -1);
+    await wait(1200);
+    const straight = await drawnOnFloor(heads);
+    await setNum('.spread_popup_width input', 150);
+    await wait(1200);
+    const wide = await drawnOnFloor(heads);
+    check(
+      'Position along a line: the beams are drawn landing from (-3, -1) to (3, -1), then from -4.5 to 4.5 at 150 %',
+      same(straight, [[-3, -1], [-1.5, -1], [0, -1], [1.5, -1], [3, -1]])
+        && [[-4.5, -1], [-2.25, -1], [0, -1], [2.25, -1], [4.5, -1]]
+          .every(([x, y], i) => Math.abs(wide[i][0] - x) <= 0.1 && Math.abs(wide[i][1] - y) <= 0.1),
+      { straight, wide },
+    );
+    // A click on the map adds a point; Point puts every beam on A and greys what it doesn't use
+    const box = await page.evaluate(() => {
+      const r = document.querySelector('.spread_map_svg').getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height * 0.6 };
+    });
+    await page.mouse.click(box.x, box.y);
+    await wait(300);
+    const points = await page.evaluate(() => document.querySelectorAll('.spread_popup_point').length);
+    // C dragged by its grip to the top of the list: the path starts there
+    const coords = (i) => page.evaluate((k) => ['x', 'y'].map((axis) => Number(document
+      .querySelector(`.spread_popup_point_${k} .spread_popup_point_${axis} input`).value)), i);
+    const pointC = await coords(2);
+    const grip = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.spread_popup_points .uikit_list_item')];
+      const handle = rows[2].querySelector('.uikit_list_item_handle').getBoundingClientRect();
+      const top = rows[0].getBoundingClientRect().y + 4;
+      return { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2, top };
+    });
+    await page.mouse.move(grip.x, grip.y);
+    await page.mouse.down();
+    await page.mouse.move(grip.x, grip.y - 10, { steps: 3 });
+    await page.mouse.move(grip.x, grip.top, { steps: 8 });
+    await page.mouse.up();
+    await page.mouse.move(2, 2);
+    await wait(SETTLE_MS);
+    const first = await coords(0);
+    check(
+      'dragging C to the top of the points list starts the path at C',
+      same(first, pointC),
+      { pointC, first },
+    );
+    await choose('.spread_position .spread_popup_path_shape', 'Point');
+    await wait(1200);
+    const focused = await drawnOnFloor(heads);
+    const a = await page.evaluate(() => ['x', 'y'].map((k) => Number(document
+      .querySelector(`.spread_popup_point_0 .spread_popup_point_${k} input`).value)));
+    const unused = await page.evaluate(() => [...document.querySelectorAll('.spread_popup_point')]
+      .map((r) => r.classList.contains('unused')));
+    check(
+      'a click on the map adds a point C; Point lands every beam on A and greys B and C',
+      points === 3 && same(unused, [false, true, true])
+        && focused.every((p) => Math.abs(p[0] - a[0]) < 0.11 && Math.abs(p[1] - a[1]) < 0.11),
+      {
+        points, unused, focused, a,
+      },
+    );
+    // Apply keeps the positions, hand-set
+    await click(page, '.popup .popup_validation .uikit_button', /^apply$/i);
+    await wait(300);
+    const kept = await page.evaluate(async (l, file) => {
+      const { default: P } = await window.__check.module(file);
+      return l.every((id) => P.holds(window.__check.show.fixturePool.getFromId(id)));
+    }, heads, PAGE_MODULES.programmer);
+    check('Apply keeps the spread positions as hand-set values', kept);
+
+    // An inverted fixture still lands where it is aimed
+    await page.evaluate((id) => {
+      window.__check.show.fixturePool.getFromId(id).invertPan = true;
+    }, heads[1]);
+    await openSpread('.universe_modifier .pantilt_widget');
+    await choose('.spread_position .spread_popup_path_shape', 'Line');
+    await setNum('.spread_popup_point_0 .spread_popup_point_x input', -2);
+    await setNum('.spread_popup_point_0 .spread_popup_point_y input', 1);
+    await setNum('.spread_popup_point_1 .spread_popup_point_x input', 2);
+    await setNum('.spread_popup_point_1 .spread_popup_point_y input', 1);
+    await wait(1200);
+    const inverted = await drawnOnFloor([heads[0], heads[1], heads[2]]);
+    await press(page, 'Escape');
+    await wait(300);
+    await page.evaluate((id) => {
+      window.__check.show.fixturePool.getFromId(id).invertPan = false;
+    }, heads[1]);
+    // A path from (-2, 1) to (2, 1) over five heads: the second lands at (-1, 1)
+    check(
+      'a head set to Invert pan is still drawn landing on its spot',
+      same(inverted[1], [-1, 1]),
+      inverted,
+    );
+
+    // Colour: red to blue over three RGB pars, a click on the bar adds a stop
+    const pars = await page.evaluate(async (uid, file) => {
+      const { default: FL } = await window.__check.module(file);
+      const { show } = window.__check;
+      const universe = show.universePool.universes.find((x) => x.id === uid);
+      const profile = await FL.getProfile('ofl', 'generic', 'rgb-fader');
+      return [0, 1, 2].map((i) => {
+        const f = show.fixturePool.addRaw({
+          profile,
+          manufacturer: 'generic',
+          model: 'rgb-fader',
+          name: `Par ${i + 1}`,
+          mode: 0,
+          universe: uid,
+          chStart: universe.findChStartAutoPatch(profile.modes[0].channels.length, 1),
+        });
+        f.position = { x: i, y: 2, z: 4 };
+        f.rotation = { x: 180, y: 0, z: 0 };
+        universe.patchFixture(f);
+        return f.id;
+      });
+    }, u.id, PAGE_MODULES.library);
+    await select(pars);
+    await wait(300);
+    const setStop = async (index, hex) => {
+      await page.evaluate((i) => {
+        const stop = document.querySelectorAll('.spread_gradient_stop')[i];
+        stop.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+        window.dispatchEvent(new PointerEvent('pointerup'));
+      }, index);
+      await wait(150);
+      await setNum('.spread_popup_stop .uikit_color_input input:not([type="color"])', hex);
+    };
+    await openSpread('.universe_modifier .color_picker_widget');
+    await choose('.spread_colour .spread_popup_shape', 'Line');
+    await setStop(0, '#ff0000');
+    await setStop(1, '#0000ff');
+    await wait(300);
+    const colours = (list) => page.evaluate((l) => l.map((id) => window.__check.show.fixturePool
+      .getFromId(id).getColor().map(Math.round)), list);
+    const gradient = await colours(pars);
+    const bar = await page.evaluate(() => {
+      const r = document.querySelector('.spread_gradient_bar').getBoundingClientRect();
+      return { x: r.x + r.width * 0.3, y: r.y + r.height / 2 };
+    });
+    await page.mouse.click(bar.x, bar.y);
+    await wait(300);
+    const stops = await page.evaluate(() => document.querySelectorAll('.spread_gradient_stop').length);
+    const unchanged = await colours(pars);
+    check(
+      'the colour picker\'s SPREAD: red to blue over three gives red, (128, 0, 128), blue; a click on the bar adds a stop and changes nothing',
+      same(gradient, [[255, 0, 0], [128, 0, 128], [0, 0, 255]])
+        && stops === 3 && same(unchanged, gradient),
+      { gradient, stops, unchanged },
+    );
+    await press(page, 'Escape');
+    await wait(300);
+
+    // The scene editor: spread goes into the scene; Cancel leaves it, Apply is one undo step
+    const scene = await page.evaluate((gid) => {
+      const group = window.__check.show.groupPool.groups.find((x) => x.id === gid);
+      const found = group.cuePool.cues.find((c) => c.type === 0 && c.family === 'colour'
+        && c.fixtureValues.length >= 3);
+      if (!found) return null;
+      return { id: found.id, fixtures: found.fixtureValues.slice(0, 3).map((v) => v.fixture.id) };
+    }, g.id);
+    if (!scene) {
+      check('the demo has a Colour scene to spread into', false);
+      return;
+    }
+    const sceneColours = () => page.evaluate((gid, sid) => {
+      const group = window.__check.show.groupPool.groups.find((x) => x.id === gid);
+      const cue = group.cuePool.cues.find((c) => c.id === sid);
+      return JSON.stringify(cue.fixtureValues.slice(0, 3).map((v) => v.getColor().map(Math.round)));
+    }, g.id, scene.id);
+    await openGroup(page, g.name);
+    await selectCueTile(page, scene);
+    await wait(300);
+    await select(scene.fixtures);
+    await wait(300);
+    const sceneBefore = await sceneColours();
+    await openSpread('.group_modifier .color_picker_widget');
+    await choose('.spread_colour .spread_popup_shape', 'Line');
+    await setStop(0, '#ff0000');
+    await setStop(1, '#0000ff');
+    const sceneLive = await sceneColours();
+    await press(page, 'Escape');
+    await wait(300);
+    const sceneCancelled = await sceneColours();
+    await openSpread('.group_modifier .color_picker_widget');
+    await choose('.spread_colour .spread_popup_shape', 'Line');
+    await setStop(0, '#ff0000');
+    await setStop(1, '#0000ff');
+    await click(page, '.popup .popup_validation .uikit_button', /^apply$/i);
+    await wait(300);
+    const sceneApplied = await sceneColours();
+    const label = await page.evaluate(async (file) => {
+      const { default: H } = await window.__check.module(file);
+      return H.state ? H.state.undo : null;
+    }, HISTORY);
+    await press(page, 'z', [MOD_KEY]);
+    const sceneUndone = await sceneColours();
+    check(
+      'in the scene editor, Spread writes into the scene: Cancel leaves it as it was, Apply holds red to blue, one Undo puts it back',
+      sceneLive === JSON.stringify([[255, 0, 0], [128, 0, 128], [0, 0, 255]])
+        && sceneCancelled === sceneBefore && sceneApplied === sceneLive
+        && sceneUndone === sceneBefore,
+      {
+        sceneBefore, sceneLive, sceneCancelled, sceneApplied, label, sceneUndone,
+      },
+    );
+  },
+
+  /** The Outputs workspace: gateways, routes, packets, saving (no gateway needed) */
+  async outputs(page) {
+    const d = await demo(page);
+    const u0 = d.universes[0].id;
+    const routeData = (index = 0) => page.evaluate((i) => {
+      const r = window.__check.show.outputPool.routes[i];
+      return r && JSON.parse(JSON.stringify(r.showData));
+    }, index);
+
+    await probe(page, 'resetLongTasks');
+    check('the toolbar output indicator is idle with nothing sent', await page.evaluate(() => document.querySelector('.output_state_icon')?.classList.contains('idle')));
+    await click(page, '.output_container');
+    check('the output indicator opens the Outputs workspace', await page.evaluate(() => !!document.querySelector('.outputs_flow')));
+    const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
+    check(`opening Outputs blocks the main thread under ${MAX_BLOCK_MS} ms`, !blocks.length, blocks.join('; '));
+
+    // Left to right: Add a gateway, mark the first universe, Add above Destinations
+    check('Add above Destinations is unavailable without a gateway', await page.evaluate(() => document
+      .querySelector('.outputs_flow_route .outputs_flow_head .uikit_button')?.classList.contains('disabled')));
+    await click(page, '.outputs_flow_gateway .outputs_flow_head .uikit_button');
+    await click(page, '.outputs_flow_universe .uikit_list_body > .uikit_list_item:first-of-type');
+    check('the lists keep their marked rows: the universe and the new gateway', await page.evaluate(() => (
+      document.querySelectorAll('.outputs_flow_universe .uikit_list_item.selected').length === 1
+      && document.querySelectorAll('.outputs_flow_gateway .uikit_list_item.selected').length === 1
+    )));
+    await click(page, '.outputs_flow_route .outputs_flow_head .uikit_button');
+    const first = await routeData(0);
+    const gateways = await page.evaluate(() => JSON.parse(
+      JSON.stringify(window.__check.show.showData.outputs),
+    ));
+    check(
+      'Add: Art-Net over UDP to 127.0.0.1:6454, universe 0.0.0, forwarding, through the new local gateway',
+      first && first.protocol === 2 && first.iface === 1 && first.address.ip === '127.0.0.1'
+        && first.address.port === 6454 && first.universeNumber === 0 && first.enabled
+        && gateways.length === 1 && gateways[0].remote === '127.0.0.1' && gateways[0].port === 4515
+        && gateways[0].autoConnect === false,
+      { first, gateways },
+    );
+    check('the new route is selected, its inspector shows Net, Subnet and Universe', await page.evaluate(() => {
+      const text = document.querySelector('.outputs_side')?.textContent || '';
+      return document.querySelector('.outputs_flow_route .uikit_list_item.selected')
+        && ['Net', 'Subnet', 'Universe'].every((l) => text.includes(l));
+    }));
+    await page.evaluate(() => window.__check.show.refreshSaveState());
+    check('adding a route marks the show unsaved', await page.evaluate(() => !window.__check.show.isSaved));
+
+    // Port-address and protocol switch
+    await page.evaluate(() => { window.__check.show.outputPool.routes[0].universeNumber = 18; });
+    await wait(SETTLE_MS);
+    check('Art-Net universe 18 shows as 0.1.2', await page.evaluate(() => [...document.querySelectorAll('.outputs_flow_route h4')].some((e) => e.textContent.includes('Art-Net 0.1.2'))));
+    await page.evaluate(() => { window.__check.show.outputPool.routes[0].protocol = 3; });
+    await wait(SETTLE_MS);
+    const sacn = await routeData(0);
+    check(
+      'switching to sACN: port 5568, universe 19, Priority 100 shown',
+      sacn.address.port === 5568 && sacn.universeNumber === 19 && sacn.params.priority === 100
+        && await page.evaluate(() => document.querySelector('.outputs_side').textContent.includes('Priority')),
+      sacn,
+    );
+    await page.evaluate(() => {
+      const r = window.__check.show.outputPool.routes[0];
+      r.protocol = 2;
+      r.address = { ip: '10.0.0.20' };
+      r.universeNumber = 18;
+    });
+
+    // The packet the gateway receives
+    const packet = await page.evaluate(async () => {
+      const url = performance.getEntriesByType('resource').map((e) => e.name).find((n) => n.includes('wsc-sdk'));
+      const { WscPacket } = await import(url);
+      const r = window.__check.show.outputPool.routes[0];
+      const frame = new Uint8Array(512); frame[0] = 200;
+      const back = WscPacket.deserialize(r.packetFor(frame).serialize());
+      const data = WscPacket.decode(back);
+      return {
+        valid: WscPacket.validate(back).valid,
+        tr: back.flags.tr,
+        gw: back.flags.gw,
+        universe: data.universe,
+        start: data.startChannel,
+        count: data.values.length,
+        ch1: data.values[0],
+        transport: back.transport.toString(),
+      };
+    });
+    check(
+      'a route sends a valid STREAM_CHANNELS: TR and GW, port-address 18, from channel 1, 512 values, UDP to its destination',
+      packet.valid && packet.tr && packet.gw && packet.universe === 18 && packet.start === 1
+        && packet.count === 512 && packet.ch1 === 200 && packet.transport === 'ARTNET → 10.0.0.20:6454',
+      packet,
+    );
+
+    // Conflicts and the On switch
+    await page.evaluate((u) => {
+      window.__check.show.outputPool.addRoute({ universe: u, address: { ip: '10.0.0.20', port: 6454 }, universeNumber: 18 });
+    }, u0);
+    await wait(SETTLE_MS);
+    const conflicts = () => page.evaluate(() => [...document.querySelectorAll('.outputs_flow_route .uikit_list_item_more')]
+      .filter((e) => e.textContent.trim() === 'conflict').length);
+    check('two routes sending the same universe number to one destination are both marked', (await conflicts()) === 2);
+    await page.evaluate(() => { window.__check.show.outputPool.routes[1].enabled = false; });
+    await wait(SETTLE_MS);
+    check(
+      'a route turned off clears the conflict and dashes its wires',
+      !(await conflicts())
+        && await page.evaluate(() => document.querySelectorAll('.outputs_flow_wire.off').length === 2),
+    );
+    const wiresOk = await page.evaluate(() => {
+      const flow = document.querySelector('.outputs_flow_inner').getBoundingClientRect();
+      const rows = [...document.querySelectorAll('.outputs_flow_route .uikit_list_item')];
+      return rows.map((r) => Math.round(r.getBoundingClientRect().top - flow.top));
+    });
+    check('destination rows sit on the wires\' 30 px pitch under the 30 px headers', same(wiresOk, [30, 60]), wiresOk);
+
+    // Save, reload: the same gateway and routes, saved; connecting is never saved
+    const before = await page.evaluate(() => JSON.stringify({
+      outputs: window.__check.show.showData.outputs, routes: window.__check.show.showData.routes,
+    }));
+    await press(page, 'Escape');
+    await popupsAfterClosing(page, 0);
+    await press(page, 's', [MOD_KEY]);
+    await page.reload({ waitUntil: 'networkidle2' });
+    await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready, { timeout: BOOT_MS });
+    await wait(1500);
+    await page.evaluate(installProbes);
+    const after = await page.evaluate(() => JSON.stringify({
+      outputs: window.__check.show.showData.outputs, routes: window.__check.show.showData.routes,
+    }));
+    check('gateways and routes come back after a reload, unchanged', before === after, { before, after });
+    check('the reloaded show is saved', await page.evaluate(() => window.__check.show.isSaved));
+
+    // An older showfile: outputs with a universe key, no routes (opened as Studio starts)
+    await page.evaluate(() => {
+      const data = JSON.parse(window.__check.show.genShowFile());
+      data.outputs = [{
+        id: 3, name: 'Old', color: null, remote: '10.0.0.5', port: 4515, universe: 0,
+      }];
+      delete data.routes;
+      localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+    });
+    await page.reload({ waitUntil: 'networkidle2' });
+    await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+      && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+    await wait(1500);
+    await page.evaluate(installProbes);
+    const older = await page.evaluate(() => {
+      const { show } = window.__check;
+      show.refreshSaveState();
+      return JSON.parse(JSON.stringify({
+        saved: show.isSaved, outputs: show.showData.outputs, routes: show.outputPool.routes.length,
+      }));
+    });
+    check(
+      'an older showfile opens: its output is a gateway (Connect on load off), no routes, not unsaved',
+      older.saved && older.routes === 0 && older.outputs.length === 1 && older.outputs[0].name === 'Old'
+        && older.outputs[0].autoConnect === false,
+      older,
+    );
+
+    // Deleting a gateway deletes its routes
+    const deleted = await page.evaluate((u) => {
+      const pool = window.__check.show.outputPool;
+      pool.addRoute({ universe: u });
+      pool.addRoute({ universe: u });
+      pool.delete(pool.outputs[0]);
+      return { gateways: pool.outputs.length, routes: pool.routes.length };
+    }, u0);
+    check('deleting a gateway deletes its routes', deleted.gateways === 0 && deleted.routes === 0, deleted);
+
+    // The universe's Output widget: its routes, each with its On check
+    await page.evaluate((u) => {
+      const pool = window.__check.show.outputPool;
+      pool.addRaw({});
+      pool.addRoute({ universe: u });
+    }, u0);
+    await openUniverse(page, u0);
+    const widget = await page.evaluate(() => document.querySelectorAll('.universe_output .uikit_list_body .uikit_list_item').length);
+    check('the universe\'s Output widget lists its routes', widget === 1, widget);
+    await click(page, '.universe_output .uikit_list_body .uikit_list_item_check');
+    check('its check turns the route\'s forwarding off', await page.evaluate(() => window.__check.show.outputPool.routes[0].enabled === false));
+
+    // Sending, with stub clients on two gateways: A gets universes 0 and 1, B universe 0 too
+    await page.evaluate(() => {
+      const { show } = window.__check;
+      const pool = show.outputPool;
+      const raw = (o) => o.__v_raw || o;
+      while (pool.outputs.length) pool.delete(pool.outputs[0]);
+      const [a, b] = ['Stub A', 'Stub B'].map((name) => {
+        const gateway = raw(pool.addRaw({ name }));
+        const client = {
+          state: 2,
+          throws: false,
+          dataChannels: new Map([['WSC!DC:STREAM_CHANNELS', { bufferedAmount: 0 }]]),
+          send(message) {
+            if (message.typeName() === 'STATE_QUERY') {
+              setTimeout(() => { gateway._query.inFlight = false; }, 2);
+            } else if (client.throws) throw new Error('RTCDataChannel send queue is full');
+          },
+          stopKeepaliveSession() {},
+          close() {},
+        };
+        gateway.client = client;
+        gateway._onOpen(client);
+        return gateway;
+      });
+      const [u, v] = show.universePool.universes;
+      const s = {
+        a, b, counts: [0, 0, 0], value: null,
+      };
+      [[u, a, 0], [v, a, 1], [u, b, 2]].forEach(([universe, gateway, universeNumber], i) => {
+        const route = raw(pool.addRoute({
+          universe: universe.id, output: gateway.id, universeNumber,
+        }));
+        const { forward } = route;
+        route.forward = (client, frame) => {
+          forward.call(route, client, frame);
+          s.counts[i] += 1;
+          if (i === 0) s.value = frame[u.fixturePool.fixtures[0].chStart];
+        };
+      });
+      const channel = raw(u.fixturePool.fixtures[0].channels[0]);
+      // Counts the frames sent in `ms`, the first channel of universe 0 moving or not; `then`
+      // runs once counting has started (so a frame it lets go is counted)
+      s.count = (ms, moving, then) => new Promise((done) => {
+        s.counts = [0, 0, 0];
+        if (then) then();
+        const timer = moving && setInterval(() => {
+          channel.programmed = ((channel.programmed || 0) + 7) % 250;
+        }, 5);
+        setTimeout(() => {
+          clearInterval(timer);
+          done({ counts: [...s.counts], last: channel.programmed });
+        }, ms);
+      });
+      s.queue = (bytes) => { a.client.dataChannels.get('WSC!DC:STREAM_CHANNELS').bufferedAmount = bytes; };
+      window.__stub = s;
+    });
+    const sendFor = (ms, moving, drain) => page.evaluate(
+      (t, m, release) => window.__stub.count(t, m, release ? () => window.__stub.queue(0) : null),
+      ms,
+      moving,
+      drain,
+    );
+    await wait(600);
+    const still = await sendFor(4000, false);
+    check('a universe that doesn\'t change is sent about once a second', still.counts.every((n) => n >= 3 && n <= 5), still);
+    const moving = await sendFor(1000, true);
+    check(
+      'a changing universe is sent as it changes, on both its gateways; the other one stays at once a second',
+      moving.counts[0] >= 20 && moving.counts[2] >= 20 && moving.counts[1] <= 2,
+      moving,
+    );
+    await wait(200);
+    await page.evaluate(() => { window.__stub.a.traffic.session += 1; });
+    const reconnected = await sendFor(100, false);
+    check('a gateway that reconnects is sent everything at once', reconnected.counts[0] >= 1 && reconnected.counts[1] >= 1, reconnected);
+    await page.evaluate(() => window.__stub.queue(100000));
+    const full = await sendFor(800, true);
+    check('a gateway whose queue is full is skipped, the other still receives', !full.counts[0] && !full.counts[1] && full.counts[2] >= 15, full);
+    const drained = await sendFor(150, false, true);
+    const newest = await page.evaluate(() => window.__stub.value);
+    check('once it takes frames again it gets the newest one', drained.counts[0] >= 1 && newest === full.last, { drained, newest, full });
+    await page.evaluate(() => { window.__stub.b.client.throws = true; });
+    const refused = await sendFor(2300, true);
+    check('a gateway refusing frames doesn\'t stop the other', refused.counts[0] >= 10 && !refused.counts[2], refused);
+    await page.click('.output_container');
+    await wait(600);
+    await page.evaluate(() => {
+      window.__stub.timer = setInterval(() => {
+        const [universe] = window.__check.show.universePool.universes;
+        const channel = universe.fixturePool.fixtures[0].channels[0];
+        (channel.__v_raw || channel).programmed = Date.now() % 250;
+      }, 5);
+      [...document.querySelectorAll('.outputs_flow_gateway .uikit_list_item')]
+        .find((r) => r.textContent.includes('Stub B')).click();
+    });
+    await wait(2300);
+    const busy = await page.evaluate(() => ({
+      state: window.__check.show.outputPool.state,
+      dot: document.querySelector('.output_state_icon').className,
+      title: document.querySelector('.output_container').getAttribute('title'),
+      warning: document.querySelector('.outputs_side_warning')?.textContent.trim(),
+      side: document.querySelector('.outputs_side').textContent,
+      log: window.__stub.b.session.log.filter((l) => l.text.startsWith('Can\'t keep up')).length,
+      saved: JSON.stringify(window.__check.show.showData.outputs).includes('traffic'),
+    }));
+    check(
+      'skipping shows: OUTPUT busy with the gateway\'s name, its Traffic, one log line; never saved',
+      busy.state === 'busy' && busy.dot.includes('busy') && busy.title.includes('Stub B')
+        && /^[1-9]\d* \/s$/.test(busy.warning || '') && busy.side.includes('Traffic') && busy.log === 1 && !busy.saved,
+      busy,
+    );
+    await page.evaluate(() => { window.__stub.b.client.throws = false; });
+    await wait(2600);
+    const back = await page.evaluate(() => {
+      clearInterval(window.__stub.timer);
+      return {
+        state: window.__check.show.outputPool.state,
+        log: window.__stub.b.session.log.at(-1).text,
+        warning: !!document.querySelector('.outputs_side_warning'),
+      };
+    });
+    check('it keeps up again: OUTPUT sending, a log line, no warning', back.state === 'sending' && back.log === 'Keeping up again' && !back.warning, back);
+  },
+};
+
+/**
+ * Reloads Studio, as a restart, and waits for the show (no splash left)
+ * @param {import('puppeteer-core').Page} page page
+ */
+async function restart(page) {
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+}
+
+/**
+ * The show's copies on this device (models/DMX/show.store.js): whether a recovery copy is kept,
+ * and the kinds of a show's versions, newest first
+ * @param {import('puppeteer-core').Page} page page
+ * @param {String} name show name
+ * @returns {Promise<{recovery: Boolean, versions: Array<String>}>} copies
+ */
+const kept = (page, name) => page.evaluate((n) => new Promise((resolve) => {
+  const req = indexedDB.open('asls-shows');
+  req.onsuccess = () => {
+    const db = req.result;
+    const t = db.transaction(['recovery', 'versions']);
+    const recovery = t.objectStore('recovery').get('current');
+    const versions = t.objectStore('versions').index('name').getAll(n);
+    t.oncomplete = () => {
+      db.close();
+      resolve({
+        recovery: !!recovery.result,
+        versions: versions.result.sort((a, b) => b.at - a.at || b.id - a.id).map((v) => v.kind),
+      });
+    };
+  };
+}), name);
+
+/** Presses a button of the visible popup's footer by its label */
+const popupButton = (page, label) => click(page, '.popup .popup_validation .uikit_button, .popup .popup_validation button', new RegExp(`^${label}$`, 'i'));
+
+/**
+ * Edits the show without saving it, then waits for the recovery copy (written 2 s after)
+ * @param {import('puppeteer-core').Page} page page
+ * @param {String} name the first group's new name
+ */
+async function editUnsaved(page, name) {
+  await page.evaluate((n) => {
+    const { show } = window.__check;
+    show.groupPool.groups[0].name = n;
+    show.refreshSaveState();
+  }, name);
+  await wait(2600);
+}
+
+/** The first group's name and whether the show is saved */
+const showState = (page) => page.evaluate(() => {
+  const { show } = window.__check;
+  show.refreshSaveState();
+  return { group: show.groupPool.groups[0].name, saved: show.isSaved };
+});
+
+/**
+ * Unsaved changes survive a restart (Recover Show), saves are kept as versions (File → Versions…)
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.recovery = async (page) => {
+  const popups = () => probe(page, 'popups');
+  const name = await page.evaluate(() => window.__check.show.name);
+  const original = (await showState(page)).group;
+  check('a clean start offers no recovery', same(await popups(), []), await popups());
+
+  // Ctrl+S keeps a version
+  await page.mouse.click(800, 500);
+  await press(page, 's', [MOD_KEY]);
+  await wait(500);
+  check('Ctrl+S (⌘S on a Mac) keeps a "saved" version', same((await kept(page, name)).versions, ['saved']), await kept(page, name));
+
+  // An edit, not saved: kept as the recovery copy, offered at the next start, again until chosen
+  await editUnsaved(page, 'Recovered');
+  check('an unsaved edit is kept as the recovery copy within seconds', (await kept(page, name)).recovery);
+  await restart(page);
+  check('a restart after it offers Recover Show', same(await popups(), ['Recover Show']), await popups());
+  await restart(page);
+  check('restarting before choosing offers it again', same(await popups(), ['Recover Show']), await popups());
+
+  // Recover: the edit back, still unsaved; offered again until saved
+  await popupButton(page, 'recover');
+  // The recovered show loads behind the splash (a popup with no title) first
+  await page.waitForFunction(() => window.__check.show.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await popupsAfterClosing(page, 0);
+  const recovered = await showState(page);
+  check('Recover brings the edit back, marked unsaved', recovered.group === 'Recovered' && !recovered.saved, recovered);
+  check('Recover raises no error', same(await popups(), []), await popups());
+  await restart(page);
+  check('the recovered changes are offered again until saved', same(await popups(), ['Recover Show']), await popups());
+
+  // Discard: the last save opens, the changes kept as a version
+  await popupButton(page, 'discard');
+  await popupsAfterClosing(page, 0);
+  const discarded = await showState(page);
+  const afterDiscard = await kept(page, name);
+  check(
+    'Discard opens the last save and keeps the changes as a version',
+    discarded.group === original && discarded.saved && !afterDiscard.recovery
+      && same(afterDiscard.versions, ['discarded', 'saved']),
+    { discarded, afterDiscard },
+  );
+  await restart(page);
+  check('after Discard nothing is offered', same(await popups(), []), await popups());
+
+  // Closing the popup with Escape discards too
+  await editUnsaved(page, 'Escaped');
+  await restart(page);
+  await press(page, 'Escape');
+  await popupsAfterClosing(page, 0);
+  const escaped = await kept(page, name);
+  check('Escape on Recover Show discards (kept as a version)', !escaped.recovery && escaped.versions[0] === 'discarded', escaped);
+
+  // File → Versions…: one row per version; Restore opens it, the current show kept first
+  await click(page, '.menus .header_menu', 'File');
+  await click(page, '.menu_list .uikit_list_item', /^Versions…/);
+  check('File → Versions… opens Versions', same(await popups(), ['Versions']), await popups());
+  const rows = await page.evaluate(() => [...document.querySelectorAll('.versions_list .uikit_list_item')].filter((e) => e.offsetParent).length);
+  check('it lists each version', rows === escaped.versions.length, { rows, versions: escaped.versions });
+  await page.evaluate(() => document.querySelector('.versions_list .uikit_list_item')?.click());
+  await wait(SETTLE_MS);
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle2', timeout: BOOT_MS }).catch(() => {}),
+    popupButton(page, 'restore'),
+  ]);
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+  const restored = await showState(page);
+  const afterRestore = await kept(page, name);
+  check(
+    'Restore opens the version as the saved show, the show it replaced kept as "before restore"',
+    restored.group === 'Escaped' && restored.saved && afterRestore.versions[0] === 'restore',
+    { restored, afterRestore },
+  );
+
+  // Ten versions per show at most
+  await page.mouse.click(800, 500);
+  for (let i = 0; i < 11; i += 1) {
+    await press(page, 's', [MOD_KEY]);
+    await wait(150);
+  }
+  await wait(500);
+  const capped = await kept(page, name);
+  check('ten versions are kept per show, newest first', capped.versions.length === 10 && capped.versions[0] === 'saved', capped);
+};
+
+/**
+ * Loads one of Studio's own modules in the page (the dev server serves each source file), for
+ * checks that need its state: the undo history, the platform
+ * @param {import('puppeteer-core').Page} page page
+ * @param {String} file path under src/, e.g. 'models/DMX/history.js'
+ * @param {String} global window property it is put on
+ */
+const loadModule = (page, file, global) => page.evaluate(async (f, g) => {
+  const url = performance.getEntriesByType('resource').map((e) => e.name)
+    .find((n) => n.split('?')[0].endsWith(`/src/${f}`));
+  window[g] = await import(url);
+}, file, global);
+
+/**
+ * Undo and Redo: every kind of edit put back exactly (compared on the saved show), in place
+ * (a playing chase keeps playing), one step per drag, typing keeps its own undo, the platform's
+ * keys, the Edit menu, the history emptied when a show opens, the * back at the last save
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.undo = async (page) => {
+  await loadModule(page, 'models/DMX/history.js', '__history');
+  await loadModule(page, 'views/utils/platform.js', '__platform');
+  const mac = await page.evaluate(() => window.__platform.platform.mac);
+  const MOD = mac ? 'Meta' : 'Control';
+  const editMenu = () => page.evaluate(() => {
+    const menu = [...document.querySelectorAll('.menus .menu')].find((m) => m.querySelector('h3')?.textContent.trim() === 'Edit');
+    return [...menu.querySelectorAll('.menu_list .uikit_list_item')].map((row) => ({
+      text: row.textContent.replace(/\s+/g, ' ').trim(),
+      grey: row.classList.contains('disabled') || !!row.querySelector('.disabled, [disabled]'),
+    }));
+  });
+  const fresh = await editMenu();
+  check('a show just opened: Undo and Redo are greyed out', fresh.length === 2 && fresh.every((r) => r.grey), fresh);
+
+  // Every kind of edit: undo gives the saved show back exactly, redo the edited one
+  const KINDS = [
+    ['rename a group', 'show.groupPool.groups[0].name = "Front";'],
+    ['move a fixture', 'const f = show.fixturePool.fixtures[0]; f.setPose({ x: 2, y: 3, z: 4 }, { x: 90, y: 0, z: 10 });'],
+    ['a fader drag in a scene', 'const fv = show.groupPool.groups.flatMap((g) => g.cuePool.cues).find((c) => c.fixtureValues && c.fixtureValues.length).fixtureValues[0]; for (let v = 0; v < 255; v += 15) fv.writeEntry(0, v);'],
+    ['a fade curve', 'const f = show.groupPool.groups[0].cuePool.cues[0].fadeIn; for (let i = 0; i < 10; i++) f.setPoint(1, { x: 0.3 + i / 50, y: 0.8 }); f.type = 2;'],
+    ['an effect wave', 'const w = show.groupPool.groups.flatMap((g) => g.cuePool.cues).find((c) => c.channels && c.channels.length).channels[0]; w.frequency = 3; w.phase = 45; w.mirror = !w.mirror;'],
+    ['Park', 'const f = show.fixturePool.fixtures[0]; f.park(f.channels[0], 200);'],
+    ['a chase item move', 'const lane = show.groupPool.groups.flatMap((g) => g.chasePool.chases).flatMap((c) => c.cues).find((l) => l.items.length); lane.items[0].tick += 4;'],
+    ['patch a fixture', 'const src = show.fixturePool.fixtures[0]; const u = show.universePool.universes[0]; const f = show.fixturePool.addRaw({ profile: src.profile, manufacturer: src.manufacturer, model: src.model, name: "New", category: src.category, mode: src.modeName, universe: u.id, chStart: u.findChStartAutoPatch(src.chCount, 1) }); u.patchFixture(f);'],
+    ['delete a patched fixture (groups and scenes)', 'const f = show.fixturePool.fixtures.find((x) => show.groupPool.groups.some((g) => g.fixturePool.checkIfExists(x.id))); show.deleteFixture(f);'],
+    ['delete a cue a chase plays', 'const g = show.groupPool.groups.find((x) => x.chasePool.chases.some((c) => c.cues.some((l) => l.items.length))); g.deleteCue(g.chasePool.chases.flatMap((c) => c.cues).find((l) => l.items.length).cue);'],
+    ['delete a group', 'show.groupPool.delete(show.groupPool.groups[0]);'],
+    ['repatch', 'const u = show.universePool.universes.find((x) => x.fixturePool.fixtures.length > 1); const f = u.fixturePool.fixtures[0]; show.universePool.repatch([{ fixture: f, universe: u.id, chStart: u.findChStartAutoPatch(f.chCount, 1) }]);'],
+    ['add a route', 'const p = show.outputPool; const g = p.addRaw({ name: "G" }); p.addRoute({ universe: show.universePool.universes[0].id, output: g.id });'],
+  ];
+  for (const [label, body] of KINDS) {
+    const r = await page.evaluate((b) => {
+      const { show } = window.__check;
+      const H = window.__history.default;
+      H.commit();
+      const before = show.genShowFile();
+      // The edit comes as text (functions can't cross into the page)
+      // eslint-disable-next-line no-new-func
+      new Function('show', b)(show);
+      const recorded = H.commit();
+      const after = show.genShowFile();
+      H.undo();
+      const undone = show.genShowFile() === before;
+      H.redo();
+      const redone = show.genShowFile() === after;
+      H.undo();
+      return {
+        recorded, changed: before !== after, undone, redone, back: show.genShowFile() === before,
+      };
+    }, body);
+    check(`undo and redo: ${label}`, r.recorded && r.changed && r.undone && r.redone && r.back, r);
+  }
+
+  // A drag is one step, named after what it changed, undone by the platform's key
+  await page.mouse.click(800, 500);
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    window.__history.default.commit();
+    const f = show.fixturePool.fixtures[1];
+    window.__undoFixture = { id: f.id, from: f.position.x };
+    for (let i = 1; i <= 30; i++) f.posX = window.__undoFixture.from + i / 10;
+    window.__history.default.commit();
+  });
+  const named = await editMenu();
+  check('the Edit menu names the step: "Undo Move Fixture"', /^Undo Move Fixture/.test(named[0]?.text) && !named[0].grey, named);
+  await press(page, 'z', [MOD]);
+  const afterDrag = await page.evaluate(() => {
+    const f = window.__check.show.fixturePool.getFromId(window.__undoFixture.id);
+    return { x: f.position.x, from: window.__undoFixture.from };
+  });
+  check(`a 30-move drag is one step: one ${mac ? '⌘Z' : 'Ctrl+Z'} puts it back`, afterDrag.x === afterDrag.from, afterDrag);
+  await press(page, 'z', [MOD, 'Shift']);
+  const dragged = () => page.evaluate(() => window.__check.show.fixturePool
+    .getFromId(window.__undoFixture.id).position.x);
+  const redoneDrag = await dragged();
+  check(`${mac ? '⇧⌘Z' : 'Ctrl+Shift+Z'} redoes it`, Math.abs(redoneDrag - (afterDrag.from + 3)) < 1e-9, redoneDrag);
+
+  // The other platform's key does nothing
+  const OTHER = mac ? 'Control' : 'Meta';
+  await press(page, 'z', [OTHER]);
+  const untouched = await dragged();
+  check(`${mac ? 'Ctrl+Z' : 'Meta+Z'} does nothing on this platform`, untouched === redoneDrag, untouched);
+
+  // Undo in place: a chase keeps playing, without blocking the app
+  const live = await page.evaluate(() => {
+    const { show } = window.__check;
+    const H = window.__history.default;
+    const chase = show.groupPool.groups.flatMap((g) => g.chasePool.chases)
+      .find((c) => c.cues.some((l) => l.items.length));
+    show.state = 1;
+    chase.cue(true);
+    H.commit();
+    // An edit elsewhere while it plays
+    show.fixturePool.fixtures[2].posX = 5;
+    H.commit();
+    window.__liveChase = chase;
+    return null;
+  });
+  await wait(600);
+  const undoMs = await page.evaluate(() => {
+    const H = window.__history.default;
+    const t = performance.now();
+    H.undo();
+    return performance.now() - t;
+  });
+  await wait(600);
+  const playing = await page.evaluate(() => window.__liveChase.animationId != null);
+  check('undo while a chase plays: it keeps playing', playing && live === null, playing);
+  check('the undo took under 50 ms', undoMs < MAX_BLOCK_MS, `${undoMs.toFixed(1)} ms`);
+  await page.evaluate(() => { window.__liveChase.cue(false); window.__check.show.state = 0; });
+
+  // Typing keeps its own undo: the show is untouched
+  await openGroup(page, await page.evaluate(() => window.__check.show.groupPool.groups[0].name));
+  const field = await page.evaluateHandle(() => [...document.querySelectorAll('.group_modifier input')].find((i) => i.offsetParent && i.type !== 'number'));
+  const showAndUndo = () => page.evaluate(() => ({
+    data: window.__check.show.genShowFile(), undo: window.__history.default.state.undo,
+  }));
+  const typing = await showAndUndo();
+  await field.click();
+  await page.keyboard.type('xyz');
+  await press(page, 'z', [MOD]);
+  const afterTyping = await showAndUndo();
+  check('in a text field the undo key leaves the show alone', afterTyping.data === typing.data && afterTyping.undo === typing.undo, afterTyping.undo);
+  await press(page, 'Escape');
+  await page.mouse.click(800, 500);
+
+  // Back to the last save: the * goes; opening a show empties the history
+  const saved = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const H = window.__history.default;
+    H.commit();
+    show.persistLocally();
+    show.groupPool.groups[0].name = 'Unsaved';
+    H.commit();
+    show.refreshSaveState();
+    const dirty = !show.isSaved;
+    H.undo();
+    return { dirty, savedAfterUndo: show.isSaved };
+  });
+  check('undoing back to the last save clears the *', saved.dirty && saved.savedAfterUndo, saved);
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  const reopened = await editMenu();
+  check('a show opened again: the history is empty', reopened.every((r) => r.grey), reopened);
+};
+
+/**
+ * Master rows hand over on their chases' start (the real demo show: short looping chases on
+ * Quantize 1/1, Ring, Floor, Washes and Blinders on rows 1 to 3): row 1 keeps playing until row 2
+ * begins on the bar; a group with nothing on row 2 (the Blinders, once their row 2 is deleted)
+ * stops then too; clicking the playing row stops it at once; a One Shot row ends alone
+ */
+SCENARIOS.rows = async (page) => {
+  await page.evaluate(async () => {
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => {
+    const show = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show;
+    return show?.ready && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent);
+  }, { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+  // The Blinders have nothing on row 2; row 1 plays
+  await page.evaluate(async (modules) => {
+    const { show } = window.__check;
+    window.Live = (await window.__check.module(modules.live)).default;
+    const blinders = show.groupPool.groups.find((g) => g.name === 'Blinders');
+    blinders.deleteChase(blinders.chasePool.chases.find((c) => c.id === 2));
+    show.state = 1;
+    show.master.cueRow(1);
+    const sections = show.groupPool.groups
+      .filter((g) => g.chasePool.chases.some((c) => c.id === 1));
+    window.rowsState = () => sections.map((g) => ({
+      group: g.name,
+      running: g.chasePool.chases.filter((c) => c.animationId != null).map((c) => c.id),
+      begun: g.chasePool.chases.filter((c) => c.deltaStart != null).map((c) => c.id),
+    }));
+  }, PAGE_MODULES);
+  await wait(4000);
+  // Half a bar before a bar, click row 2
+  const timing = await page.evaluate(async () => {
+    const { Live } = window;
+    const bar = Live.barDuration;
+    const until = () => (bar * 1.5 - (Live.time % bar)) % bar;
+    await new Promise((r) => { setTimeout(r, until()); });
+    window.__check.show.master.cueRow(2);
+    return { bar, clickedAt: Live.time % bar };
+  });
+  await wait(timing.bar * 0.25);
+  const beforeBar = await page.evaluate(() => window.rowsState());
+  await wait(timing.bar * 0.5);
+  const afterBar = await page.evaluate(() => window.rowsState());
+  const byName = (state, name) => state.find((s) => s.group === name);
+  check(
+    'clicked half a bar before the bar: every group keeps playing row 1 until the bar, row 2 has '
+      + 'not begun',
+    beforeBar.every((s) => same(s.running.filter((id) => id === 1), [1]) && !s.begun.includes(2)),
+    { timing, beforeBar },
+  );
+  check(
+    'after the bar: Ring and Floor play row 2 alone; the Blinders, with nothing on row 2, stopped',
+    same(byName(afterBar, 'Ring').running, [2]) && same(byName(afterBar, 'Floor').running, [2])
+      && same(byName(afterBar, 'Ring').begun, [2]) && same(byName(afterBar, 'Blinders').running, []),
+    afterBar,
+  );
+  const stopped = await page.evaluate(() => {
+    const row = window.__check.show.master.cueRow(2);
+    return { row, state: window.rowsState() };
+  });
+  check(
+    'clicking the playing row stops its chases at once',
+    stopped.row === -1 && stopped.state.every((s) => !s.running.length),
+    stopped,
+  );
+  // A One Shot row of one bar, no Quantize: it ends alone and the row goes dark
+  const ended = await page.evaluate(async () => {
+    const { show } = window.__check;
+    show.groupPool.groups.filter((g) => g.chasePool.chases.some((c) => c.id === 3)).forEach((g) => {
+      const chase = g.chasePool.chases.find((c) => c.id === 3);
+      Object.assign(chase, { trigger: 1, duration: 1, quantize: 0 });
+    });
+    show.master.cueRow(3);
+    const playing = show.master.playingRow;
+    await new Promise((r) => { setTimeout(r, window.Live.barDuration * 1.6); });
+    return { playing, after: show.master.playingRow, state: window.rowsState() };
+  });
+  check(
+    'a One Shot row ends on its own: the row is no longer playing',
+    ended.playing === 3 && ended.after === -1 && ended.state.every((s) => !s.running.length),
+    ended,
+  );
+};
+
+/**
+ * Beam brightness calibration: six fixtures side by side at full white, pointing up in haze
+ * (Sharpy, MAC Aura zoomed narrow and wide, Generic PAR RGBW, GLP JDC1, Elation CUEPIX WW4
+ * blinder), then the Sharpy hung over the floor with a gobo, then each lit alone and looked at
+ * from inside or beside its beam at Medium. Narrow and powerful beams are brightest per pixel,
+ * wide ones fainter, a bright spot keeps its gobo, a wide beam seen from inside shows no dark
+ * disc, and a lens glares from inside its beam only. Pixel values are read right after a render
+ * (software WebGL): ratios, not absolute values
+ */
+SCENARIOS.brightness = async (page) => {
+  const FIXTURES = ['Sharpy', 'Aura narrow', 'Aura wide', 'PAR', 'JDC1', 'Blinder'];
+  await page.evaluate(async (modules, names) => {
+    const { show } = window.__check;
+    const FixtureLibrary = (await window.__check.module(modules.library)).default;
+    const { bundled } = await FixtureLibrary.listGDTF();
+    const par = bundled.find((b) => b.name === 'Generic PAR RGBW');
+    const kinds = [
+      ['clay-paky', 'sharpy', 'Standard', 'ofl'],
+      ['martin', 'mac-aura', 'Standard', 'ofl'],
+      ['martin', 'mac-aura', 'Standard', 'ofl'],
+      [par.manufacturer, par.fixtureTypeId, '6ch', 'gdtf'],
+      ['glp', 'jdc1', 'Compressed Pro 14-channel', 'ofl'],
+      ['elation', 'cuepix-blinder-ww4', '7-channel', 'ofl'],
+    ];
+    const fixtures = [];
+    let address = 0;
+    for (let i = 0; i < kinds.length; i += 1) {
+      const [manufacturer, model, mode, source] = kinds[i];
+      const profile = await FixtureLibrary.getProfile(source, manufacturer, model);
+      const m = profile.modes.find((x) => x.name.includes(mode)) || profile.modes[0];
+      fixtures.push({
+        id: i,
+        model,
+        manufacturer,
+        source,
+        category: profile.category,
+        name: names[i],
+        universe: 0,
+        chStart: address,
+        mode: m.name,
+        position: { x: -8 + i * 4, y: 0, z: 0.2 },
+        rotation: { x: 0, y: 0, z: 0 },
+      });
+      address += m.channels.length;
+    }
+    await show.loadFromData({
+      name: 'Brightness',
+      bpm: 120,
+      fixtures,
+      universes: [{
+        id: 0, name: 'U0', color: '#5A8CD3', fixtures: fixtures.map((f) => ({ id: f.id })),
+      }],
+      groups: [],
+      visualizer: { hazeDensity: 45, exposure: 80, globalBrightness: 25 },
+      selectedOutputs: [],
+      palettes: [],
+    });
+    localStorage.setItem('asls.visualizer.quality', JSON.stringify({ quality: 'medium' }));
+  }, PAGE_MODULES, FIXTURES);
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => {
+    const show = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show;
+    return show?.ready && show.visualizerHandle?.fixtureRenderer?.instances?.size > 0
+      && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent);
+  }, { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+
+  // Everything at full white, the Aura zoomed narrow then wide; rows read from the beam state
+  const rows = await page.evaluate(async (modules) => {
+    const { show } = window.__check;
+    const Programmer = (await window.__check.module(modules.programmer)).default;
+    const openOf = (c) => {
+      const k = (c.capabilities || []).find((x) => /^open/i.test(x.label || ''));
+      return k ? Math.round((k.range[0] + k.range[1]) / 2) : null;
+    };
+    show.state = 1;
+    Programmer.run(show.fixturePool.fixtures, (f) => {
+      f.channels.forEach((c, i) => {
+        if (/^Dimmer/.test(c.type)) f.setChannel(i, 255);
+        if (c.type === 'Shutter' && f.model !== 'jdc1') {
+          const v = openOf(c);
+          if (v !== null) f.setChannel(i, v);
+        }
+        if (c.type === 'Zoom') f.setChannel(i, f.name === 'Aura narrow' ? 255 : 0);
+        if (c.type === 'Color Wheel') f.setChannel(i, 2);
+        if (/^Warm White/.test(c.type)) f.setChannel(i, 255);
+      });
+      f.setColor([255, 255, 255]);
+    });
+    await new Promise((r) => { setTimeout(r, 1500); });
+    const state = show.visualizerHandle.beamState;
+    const out = {};
+    // The blinder's four cells, near x = 12: their light output adds up
+    let blinder = 0;
+    for (let r = 0; r < state._count; r += 1) {
+      const base = r * 13 * 4;
+      if (Math.abs(state._data[base + 44] - 12) < 1.5) blinder += state._data[base + 49];
+      const x = Math.round(state._data[base + 44]);
+      const tanHalf = state._data[base + 39];
+      out[x] = {
+        power: Math.round(state._data[base + 49] * 100) / 100,
+        // light per solid angle as the shaders apply it (beam_shading.js beamPower)
+        haze: (state._data[base + 49] * Math.min(Math.max(
+          (Math.tan((12.5 * Math.PI) / 180) / tanHalf) ** 2,
+          0.005,
+        ), 200)),
+      };
+    }
+    return { rows: [-8, -4, 0, 4, 8].map((x) => out[x]), blinder };
+  }, PAGE_MODULES);
+  const [sharpy, auraNarrow, auraWide, par, jdc] = rows.rows;
+  check(
+    'per solid angle and light output: Sharpy > Aura narrow > PAR > Aura wide, the JDC1 below the '
+      + 'Sharpy; the JDC1 counts 18,000 lm (15 lm/W of 1,200 W) and the Sharpy its 7,950 lm',
+    rows.rows.every(Boolean) && sharpy.haze > auraNarrow.haze && auraNarrow.haze > par.haze
+      && par.haze > auraWide.haze && jdc.haze < sharpy.haze
+      && Math.abs(jdc.power - 3.6) < 0.01 && Math.abs(sharpy.power - 1.59) < 0.01,
+    rows.rows,
+  );
+  check(
+    'a blinder without lumen data counts 30 lm/W like other fixtures: the CUEPIX WW4 (229 W) '
+      + 'lights as 6,870 lm over its four cells',
+    Math.abs(rows.blinder - 6870 / 5000) < 0.01,
+    { blinder: rows.blinder },
+  );
+
+  /** Peak brightness (0-255, max of r, g, b) of the canvas over world points, after a render */
+  const peaks = (points) => page.evaluate((list) => {
+    const v = window.__check.show.visualizerHandle;
+    v.needsRender = true;
+    v.render(performance.now());
+    const gl = v.renderer.getContext();
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    const pixel = new Uint8Array(4);
+    const Vector = v.camera.position.constructor;
+    return list.map((segment) => {
+      let peak = 0;
+      segment.forEach(([x, y, z]) => {
+        const p = new Vector(x, y, z).project(v.camera);
+        const px = Math.round(((p.x + 1) / 2) * w);
+        const py = Math.round(((p.y + 1) / 2) * h);
+        if (px < 0 || py < 0 || px >= w || py >= h) return;
+        gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        peak = Math.max(peak, pixel[0], pixel[1], pixel[2]);
+      });
+      return peak;
+    });
+  }, points);
+  await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    // The camera stays where it is put (Auto-focus would fly to a moved fixture)
+    v.autoFocus = false;
+    v.camera.position.set(0, -20, 5);
+    v.controls.target.set(0, 0, 5);
+    v.controls.update();
+  });
+  await wait(1500);
+  // Across each shaft 3 m up: 11 points over ±0.5 m
+  const across = [-8, -4, 0, 4, 8]
+    .map((x) => Array.from({ length: 11 }, (_, i) => [x - 0.5 + i * 0.1, 0, 3]));
+  const shafts = await peaks(across);
+  check(
+    'seen from the side, the Sharpy\'s shaft is brighter per pixel than the wide Aura, the PAR and '
+      + 'the JDC1',
+    shafts[0] > shafts[2] && shafts[0] > shafts[3] && shafts[0] > shafts[4],
+    Object.fromEntries(FIXTURES.map((n, i) => [n, shafts[i]])),
+  );
+
+  // The Sharpy hung 8 m over the floor, pointing down with a gobo; the others off; no haze
+  await page.evaluate(async (modules) => {
+    const { show } = window.__check;
+    const Programmer = (await window.__check.module(modules.programmer)).default;
+    const [sharpyFixture, ...others] = show.fixturePool.fixtures;
+    sharpyFixture.setPose({ x: -8, y: 0, z: 8 }, { x: 180, y: 0, z: 0 });
+    Programmer.run(others, (f) => f.channels.forEach((c, i) => {
+      if (/^Dimmer/.test(c.type)) f.setChannel(i, 0);
+    }));
+    Programmer.run([sharpyFixture], (f) => f.channels.forEach((c, i) => {
+      if (c.type === 'Gobo Wheel') f.setChannel(i, 21);
+    }));
+    await new Promise((r) => { setTimeout(r, 1500); });
+    const v = show.visualizerHandle;
+    // The floor alone: no haze shaft in front of the spot
+    v.hazeDensity = 0;
+    v.camera.position.set(-8, -1.2, 2.2);
+    v.controls.target.set(-8, 0, 0);
+    v.controls.update();
+  }, PAGE_MODULES);
+  await wait(2000);
+  // A grid over the spot (radius about 0.27 m): its brightest and darkest points
+  const grid = [];
+  for (let i = -6; i <= 6; i += 1) {
+    for (let j = -6; j <= 6; j += 1) {
+      if (i * i + j * j <= 25) grid.push([[-8 + i * 0.035, j * 0.035, 0]]);
+    }
+  }
+  const spot = await peaks(grid);
+  const brightest = Math.max(...spot);
+  const darkest = Math.min(...spot);
+  check(
+    'a Sharpy spot with a gobo on the floor keeps its pattern: dark parts well below the lit ones, '
+      + 'not a flat white disc',
+    brightest > 60 && darkest < brightest * 0.6,
+    { brightest, darkest },
+  );
+
+  // Each fixture lit alone, standing up again, in haze; the camera 12 m from its lens, on or off
+  // its axis. Lines of pixels from the lens outward, and the area of the lens's glare
+  const lightAlone = (index) => page.evaluate(async (modules, i) => {
+    const { show } = window.__check;
+    const Programmer = (await window.__check.module(modules.programmer)).default;
+    const { fixtures } = show.fixturePool;
+    fixtures[0].setPose({ x: -8, y: 0, z: 0.2 }, { x: 0, y: 0, z: 0 });
+    Programmer.run(fixtures, (f) => f.channels.forEach((c, k) => {
+      if (/^Dimmer/.test(c.type)) f.setChannel(k, f === fixtures[i] ? 255 : 0);
+      if (c.type === 'Gobo Wheel') f.setChannel(k, 0);
+    }));
+    show.visualizerHandle.hazeDensity = 45;
+    await new Promise((r) => { setTimeout(r, 1200); });
+  }, PAGE_MODULES, index);
+  const lookAt = (x, deg) => page.evaluate(async (lx, d) => {
+    const v = window.__check.show.visualizerHandle;
+    const a = (d * Math.PI) / 180;
+    v.camera.position.set(lx + 12 * Math.sin(a), -0.01, 0.2 + 12 * Math.cos(a));
+    v.controls.target.set(lx, 0, 0.2);
+    v.controls.update();
+    await new Promise((r) => { setTimeout(r, 1200); });
+    v.needsRender = true;
+    v.render(performance.now());
+    const gl = v.renderer.getContext();
+    const w = gl.drawingBufferWidth;
+    const h = gl.drawingBufferHeight;
+    const lens = new v.camera.position.constructor(lx, 0, 0.2).project(v.camera);
+    const cx = Math.round(((lens.x + 1) / 2) * w);
+    const cy = Math.round(((lens.y + 1) / 2) * h);
+    const pixel = new Uint8Array(4);
+    const at = (px, py) => {
+      if (px < 0 || py < 0 || px >= w || py >= h) return null;
+      gl.readPixels(px, py, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return Math.max(pixel[0], pixel[1], pixel[2]);
+    };
+    // Eight directions, from 4 % of the height out to 40 %
+    const lines = Array.from({ length: 8 }, (_, k) => {
+      const t = (k * Math.PI) / 4;
+      return Array.from({ length: 19 }, (__, j) => {
+        const r = h * (0.04 + j * 0.02);
+        return at(Math.round(cx + Math.cos(t) * r), Math.round(cy + Math.sin(t) * r));
+      }).filter((value) => value !== null);
+    });
+    // Glare: pixels above 200 within a quarter of the height around the lens
+    let glare = 0;
+    const span = Math.round(h * 0.25);
+    for (let py = cy - span; py <= cy + span; py += 3) {
+      for (let px = cx - span; px <= cx + span; px += 3) {
+        const value = at(px, py);
+        if (value !== null && value > 200) glare += 1;
+      }
+    }
+    return { lines, glare };
+  }, x, deg);
+
+  // The blinder (x = 12, a 60 degree beam) looked at 10 degrees off its axis, from inside it
+  await lightAlone(5);
+  const inside = await lookAt(12, 10);
+  // Going out from the lens the haze never gets brighter again (a disc's edge would)
+  const rises = inside.lines.map((line) => Math.max(0, ...line.slice(1)
+    .map((value, j) => value - Math.min(...line.slice(0, j + 1)))));
+  check(
+    'at Medium, a blinder seen from inside its beam: the haze brightens smoothly toward the lens, '
+      + 'with no darker disc around it',
+    rises.every((rise) => rise <= 12),
+    { rises, lines: inside.lines.map((line) => line.join(' ')) },
+  );
+  const blinder20 = (await lookAt(12, 20)).glare;
+  await lightAlone(0);
+  const sharpyAxis = (await lookAt(-8, 0)).glare;
+  const sharpy20 = (await lookAt(-8, 20)).glare;
+  check(
+    'a lens glares from inside its beam: the blinder 20 degrees off its axis glares over a larger '
+      + 'area than the Sharpy 20 degrees off its own, whose glare drops from its axis',
+    blinder20 > sharpy20 && sharpy20 < sharpyAxis * 0.5,
+    { blinder20, sharpyAxis, sharpy20 },
+  );
+};
+
+/**
+ * Snap channels during fades (test show, group 0's MAC Auras): the shutter and the colour macro
+ * jump while the dimmer and the pan fade; fading out, they keep the leaving cue's values until it
+ * has let go
+ */
+SCENARIOS.snap = async (page) => {
+  const BPM = 240;
+  const BARS = 4;
+  const barMs = (4 * 60000) / BPM;
+  // Base scenes (Shutter open, macro off, pan 0, dimmer 0), then Layer scenes over them with a
+  // Linear Fade In and Fade Out of 4 bars (Shutter strobe 35, macro "LEE 181 Congo Blue" 42,
+  // pan 255, dimmer 255)
+  await page.evaluate(async (modules, bpm, bars) => {
+    const { show } = window.__check;
+    const Programmer = (await window.__check.module(modules.programmer)).default;
+    const Record = (await window.__check.module(modules.record)).default;
+    const group = show.groupPool.groups[0];
+    const { fixtures } = group.fixturePool;
+    const set = (values) => (f) => f.channels.forEach((c, i) => {
+      if (c.type in values) f.setChannel(i, values[c.type]);
+    });
+    const record = (name, values) => {
+      Programmer.clear();
+      Programmer.run(fixtures, set(values));
+      const scenes = Record.record({
+        group, fixtures, families: ['intensity', 'colour', 'position'], name: (k) => `${name} ${k}`,
+      });
+      Programmer.clear();
+      return scenes;
+    };
+    show.bpm = bpm;
+    show.state = 1;
+    window.snapBase = record('Snap base', {
+      Shutter: 22, Dimmer: 0, Effect: 0, Pan: 0,
+    });
+    window.snapTop = record('Snap top', {
+      Shutter: 35, Dimmer: 255, Effect: 42, Pan: 255,
+    });
+    window.snapTop.forEach((cue) => {
+      Object.assign(cue, { relative: 1 });
+      [cue.fadeIn, cue.fadeOut].forEach((fade) => Object.assign(fade, { type: 1, duration: bars }));
+    });
+    const first = fixtures[0];
+    window.snapRead = () => {
+      const v = (type) => first.channels.find((c) => c.type === type).value.DMX;
+      return {
+        shutter: v('Shutter'), macro: v('Effect'), dimmer: v('Dimmer'), pan: v('Pan'),
+      };
+    };
+    window.snapBase.forEach((cue) => cue.cue(true));
+  }, PAGE_MODULES, BPM, BARS);
+  await wait(barMs);
+  await page.evaluate(() => window.snapTop.forEach((cue) => cue.cue(true)));
+  await wait(barMs * (BARS / 2));
+  const fadingIn = await page.evaluate(() => window.snapRead());
+  await wait(barMs * (BARS / 2 + 1));
+  const full = await page.evaluate(() => window.snapRead());
+  await page.evaluate(() => window.snapTop.forEach((cue) => cue.cue(false)));
+  await wait(barMs * (BARS / 2));
+  const fadingOut = await page.evaluate(() => window.snapRead());
+  await wait(barMs * (BARS / 2 + 1));
+  const after = await page.evaluate(() => window.snapRead());
+  const partway = (v) => v > 30 && v < 225;
+  check(
+    'halfway through a Fade In, the shutter and the colour macro already send their new values; '
+      + 'the dimmer and the pan are part way',
+    fadingIn.shutter === 35 && fadingIn.macro === 42 && partway(fadingIn.dimmer)
+      && partway(fadingIn.pan),
+    fadingIn,
+  );
+  check(
+    'faded in: every channel at the cue\'s value',
+    full.shutter === 35 && full.macro === 42 && full.dimmer === 255 && full.pan === 255,
+    full,
+  );
+  check(
+    'halfway through the Fade Out, the shutter and the macro keep the leaving cue\'s values while '
+      + 'the dimmer and the pan fade',
+    fadingOut.shutter === 35 && fadingOut.macro === 42 && partway(fadingOut.dimmer)
+      && partway(fadingOut.pan),
+    fadingOut,
+  );
+  check(
+    'once it has let go, the base scenes\' values are back',
+    after.shutter === 22 && after.macro === 0 && after.dimmer === 0 && after.pan === 0,
+    after,
+  );
+};
+
+/**
+ * Opening a show writes only the scene entries in use and nothing from effects: an unused Tilt
+ * entry at 0 leaves an OFL head (with a Pan/Tilt effect) centred and stays in its scene, a used
+ * one places the head, and nothing saved changes
+ */
+SCENARIOS.load = async (page) => {
+  const result = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const base = JSON.parse(JSON.stringify(show.showData));
+    // A fixture's Tilt entries across the show's scenes, in load order
+    const tiltEntries = (data, id) => data.groups.flatMap((g) => g.cues)
+      .flatMap((c) => c.fixtureValues || []).filter((fv) => fv.fixture.id === id)
+      .flatMap((fv) => fv.channelValues.filter((e) => e.type === 'Tilt'));
+    const head = show.fixturePool.fixtures.find((f) => f.source === 'ofl'
+      && f.channels.some((c) => c.type === 'Tilt') && tiltEntries(base, f.id).length);
+    const open = async (edit) => {
+      const data = JSON.parse(JSON.stringify(base));
+      const entries = tiltEntries(data, head.id);
+      entries.forEach((e) => Object.assign(e, { value: 0, active: false }));
+      edit(entries);
+      await show.loadFromData(data);
+      await new Promise((r) => { setTimeout(r, 300); });
+      const fixture = show.fixturePool.getFromId(head.id);
+      show.refreshSaveState();
+      return {
+        tilt: fixture.channels.find((c) => c.type === 'Tilt').value.DMX,
+        saved: tiltEntries(JSON.parse(JSON.stringify(show.showData)), head.id)
+          .map((e) => `${e.value}:${e.active}`),
+        isSaved: show.isSaved,
+      };
+    };
+    const unused = await open(() => {});
+    const used = await open((entries) => Object.assign(entries[entries.length - 1], {
+      value: 40, active: true,
+    }));
+    return {
+      head: head && head.name, scenes: tiltEntries(base, head.id).length, unused, used,
+    };
+  });
+  check(
+    'a head whose scenes list Tilt only as unused entries at 0 opens centred, and the scenes keep '
+      + 'the entries as saved',
+    result.unused.tilt === 127 && result.unused.saved.every((e) => e === '0:false'),
+    result,
+  );
+  check(
+    'a used Tilt entry at 40 in the last scene places the head at 40',
+    result.used.tilt === 40 && result.used.saved[result.used.saved.length - 1] === '40:true',
+    result,
+  );
+  check('the show opened this way is saved (no *)', result.unused.isSaved && result.used.isSaved, result);
+};
+
+/**
+ * Looping chases (test show, 240 BPM: a bar a second): a dimmer scene held over a whole 4-bar loop
+ * fades in once and holds across the loop; a Layer scene started over a whole-loop item stays on
+ * top as the chase loops and hands back when released; a chase stepping each half bar takes the
+ * level back from it at its next step
+ */
+SCENARIOS.loops = async (page) => {
+  const bar = 1000;
+  await page.evaluate(async (modules) => {
+    const { show } = window.__check;
+    const Programmer = (await window.__check.module(modules.programmer)).default;
+    const Record = (await window.__check.module(modules.record)).default;
+    const group = show.groupPool.groups[0];
+    const { fixtures } = group.fixturePool;
+    const record = (name, dimmer) => {
+      Programmer.clear();
+      Programmer.run(fixtures, (f) => f.channels.forEach((c, i) => {
+        if (c.type === 'Dimmer') f.setChannel(i, dimmer);
+        if (c.type === 'Shutter') f.setChannel(i, 22);
+      }));
+      const [cue] = Record.record({
+        group, fixtures, families: ['intensity'], name: () => name,
+      });
+      Programmer.clear();
+      return cue;
+    };
+    show.bpm = 240;
+    show.state = 1;
+    const hold = record('Loop hold', 70);
+    Object.assign(hold.fadeIn, { type: 1, duration: 4 });
+    Object.assign(hold.fadeOut, { type: 1, duration: 8 });
+    const low = record('Loop low', 20);
+    const top = record('Loop top', 255);
+    top.relative = 1;
+    [top.fadeIn, top.fadeOut, low.fadeIn, low.fadeOut].forEach((f) => { f.duration = 0; });
+    const chase = (name, duration, items) => {
+      const id = Math.max(-1, ...group.chasePool.chases.map((c) => c.id)) + 1;
+      group.addChase({
+        id,
+        name,
+        duration,
+        trigger: 0,
+        quantize: 0,
+        cues: group.cuePool.cues.map((cue) => ({
+          cue: cue.id,
+          items: items.filter(([c]) => c.id === cue.id).map(([c, start, length], k) => ({
+            id: k, name: c.name, tickStart: start * 64, tickDuration: length * 64,
+          })),
+        })),
+      });
+      return group.chasePool.chases.find((c) => c.id === id);
+    };
+    window.loops = {
+      top,
+      whole: chase('Loop whole', 4, [[hold, 0, 4]]),
+      short: chase('Loop short', 1, [[hold, 0, 1]]),
+      steps: chase('Loop steps', 1, [[hold, 0, 0.5], [low, 0.5, 0.5]]),
+      dimmer: () => fixtures[0].channels.find((c) => c.type === 'Dimmer').value.DMX,
+    };
+  }, PAGE_MODULES);
+  const read = () => page.evaluate(() => Math.round(window.loops.dimmer()));
+  // A whole-loop level over three loops
+  await page.evaluate(() => window.loops.whole.cue(true));
+  const levels = [];
+  for (const at of [2, 3.9, 4.3, 6, 8.2, 10]) {
+    await wait(at * bar - (levels.length ? levels[levels.length - 1].at * bar : 0));
+    levels.push({ at, level: await read() });
+  }
+  await page.evaluate(() => window.loops.whole.cue(false));
+  check(
+    'a 4-bar loop holding a dimmer at 70 (4-bar Fade In, 8-bar Fade Out): it fades in over the '
+      + 'first loop and stays at 70 through the next two, no fade at the loop',
+    levels[0].level !== 70 && levels.slice(2).every((l) => l.level === 70),
+    levels,
+  );
+  // An override over a whole-loop item
+  await page.evaluate(() => window.loops.short.cue(true));
+  await wait(2.2 * bar);
+  await page.evaluate(() => window.loops.top.cue(true));
+  await wait(0.3 * bar);
+  const over = [];
+  for (let k = 0; k < 3; k += 1) {
+    over.push(await read());
+    await wait(0.9 * bar);
+  }
+  await page.evaluate(() => window.loops.top.cue(false));
+  await wait(0.3 * bar);
+  const back = await read();
+  await page.evaluate(() => window.loops.short.cue(false));
+  check(
+    'a Layer scene at 255 over a 1-bar loop holding 70 stays on top as the chase loops, and the '
+      + 'level goes back to 70 when it is released',
+    over.every((v) => v === 255) && back === 70,
+    { over, back },
+  );
+  // A stepping chase takes the level back at its next step
+  await page.evaluate(() => window.loops.steps.cue(true));
+  await wait(2.1 * bar);
+  await page.evaluate(() => window.loops.top.cue(true));
+  await wait(0.1 * bar);
+  const fired = await read();
+  await wait(1.1 * bar);
+  const stepped = await read();
+  await page.evaluate(() => { window.loops.top.cue(false); window.loops.steps.cue(false); });
+  check(
+    'a chase stepping 70 and 20 each half bar takes the level back from the Layer scene at its '
+      + 'next step',
+    fired === 255 && stepped <= 70,
+    { fired, stepped },
+  );
+};
+
+/**
+ * Start values from the fixture file: an Elation CUEPIX WW4 blinder (7-channel), whose Strobe
+ * channel is closed from 0 to 31 and defaults to 32, starts open, lights from its dimmer and
+ * warm-white faders alone, and its Intensity rests at its start values (Dimmer 0, Strobe 32) when a
+ * scene just recorded at other values stops
+ */
+SCENARIOS.defaults = async (page) => {
+  await page.evaluate(async (modules) => {
+    const { show } = window.__check;
+    const FixtureLibrary = (await window.__check.module(modules.library)).default;
+    const profile = await FixtureLibrary.getProfile('ofl', 'elation', 'cuepix-blinder-ww4');
+    const mode = profile.modes.find((m) => m.name === '7-channel');
+    await show.loadFromData({
+      name: 'Defaults',
+      bpm: 120,
+      fixtures: [{
+        id: 0,
+        model: 'cuepix-blinder-ww4',
+        manufacturer: 'elation',
+        source: 'ofl',
+        category: profile.category,
+        name: 'Blinder',
+        universe: 0,
+        chStart: 0,
+        mode: mode.name,
+        position: { x: 0, y: 0, z: 3 },
+        rotation: { x: 90, y: 0, z: 0 },
+      }],
+      universes: [{
+        id: 0, name: 'U0', color: '#5A8CD3', fixtures: [{ id: 0 }],
+      }],
+      groups: [{
+        id: 0, name: 'Blinders', fixtures: [{ id: 0 }], cues: [], chases: [], color: '#E2C753',
+      }],
+      visualizer: { hazeDensity: 45, exposure: 80, globalBrightness: 25 },
+      selectedOutputs: [],
+      palettes: [],
+    });
+  }, PAGE_MODULES);
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => {
+    const show = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show;
+    return show?.ready && show.visualizerHandle?.fixtureRenderer?.instances?.size > 0
+      && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent);
+  }, { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+  const result = await page.evaluate(async (modules) => {
+    const { show } = window.__check;
+    const Programmer = (await window.__check.module(modules.programmer)).default;
+    const Record = (await window.__check.module(modules.record)).default;
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const fixture = show.fixturePool.fixtures[0];
+    const group = show.groupPool.groups[0];
+    const index = (type) => fixture.channels.findIndex((c) => c.type === type);
+    const frame = () => [...show.universePool.getFromId(0).frame.subarray(0, 7)];
+    // The brightest lit colour of the blinder's beams, as the visualizer draws them
+    const lit = () => {
+      const state = show.visualizerHandle.beamState;
+      let peak = 0;
+      for (let r = 0; r < state._count; r += 1) {
+        const base = r * 13 * 4 + 32;
+        peak = Math.max(peak, state._data[base], state._data[base + 1], state._data[base + 2]);
+      }
+      return Math.round(peak * 1000) / 1000;
+    };
+    show.state = 1;
+    const opened = {
+      strobe: fixture.channels[index('Shutter')].value.DMX, frame: frame(), lit: lit(),
+    };
+    Programmer.run([fixture], (f) => f.channels.forEach((c, i) => {
+      if (c.type === 'Dimmer' || /^Warm White/.test(c.type)) f.setChannel(i, 255);
+    }));
+    await pause(800);
+    const faders = { frame: frame(), lit: lit() };
+    // An Intensity scene opening the Strobe at 48, played then stopped
+    Programmer.run([fixture], (f) => f.channels.forEach((c, i) => {
+      if (c.type === 'Shutter') f.setChannel(i, 48);
+    }));
+    const [scene] = Record.record({
+      group, fixtures: [fixture], families: ['intensity'], name: () => 'Hit',
+    });
+    Programmer.clear();
+    [scene.fadeIn, scene.fadeOut].forEach((f) => { f.duration = 0; });
+    scene.cue(true);
+    await pause(500);
+    const playing = frame();
+    scene.cue(false);
+    await pause(500);
+    return {
+      opened, faders, playing, rested: frame(),
+    };
+  }, PAGE_MODULES);
+  // Frame bytes: 4 warm-white cells, Master Dimmer, Strobe, Dimming Curve
+  check(
+    'a patched CUEPIX WW4 starts with its Strobe channel at its default 32 (open), not 0 (closed)',
+    result.opened.strobe === 32 && result.opened.frame[5] === 32,
+    result.opened,
+  );
+  check(
+    'raising only its dimmer and warm-white faders lights it: the frame carries them with the '
+      + 'Strobe open, and the visualizer draws its beams lit',
+    same(result.faders.frame.slice(0, 6), [255, 255, 255, 255, 255, 32]) && result.faders.lit > 0
+      && result.opened.lit === 0,
+    result.faders,
+  );
+  check(
+    'an Intensity scene (just recorded at Dimmer 255, Strobe 48) stops: the Dimmer rests at 0 and '
+      + 'the Strobe at 32, not at the recorded values',
+    result.playing[5] === 48 && result.rested[4] === 0 && result.rested[5] === 32,
+    { playing: result.playing, rested: result.rested },
+  );
+};
+
+/**
+ * Chase colours (the real demo show, its chases coloured by row): clicking groups in the group pool
+ * changes no colour and keeps the show saved; changing a group's colour repaints only its chases
+ * still in its old colour
+ */
+SCENARIOS.colours = async (page) => {
+  await page.evaluate(async () => {
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => {
+    const show = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show;
+    return show?.ready && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent);
+  }, { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+  const colours = () => page.evaluate(() => window.__check.show.groupPool.groups
+    .map((g) => ({ group: g.color, chases: g.chasePool.chases.map((c) => c.color) })));
+  const before = await colours();
+  for (const name of ['Ring', 'Floor', 'Ring']) {
+    await page.evaluate((n) => [...document.querySelectorAll(
+      '.group_pool .uikit_cue_container_header',
+    )].find((e) => e.textContent.includes(n)).click(), name);
+    await wait(600);
+  }
+  const after = await colours();
+  const saved = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return show.isSaved;
+  });
+  check(
+    'clicking Ring, Floor and Ring again in the group pool changes no group or chase colour, and '
+      + 'the show stays saved',
+    same(after, before) && saved,
+    { before: before.slice(0, 2), after: after.slice(0, 2), saved },
+  );
+  // Ring's Fade in Ring's own colour, Halo in its row colour; Ring turns teal
+  const repaint = await page.evaluate(() => {
+    const { show } = window.__check;
+    const ring = show.groupPool.groups.find((g) => g.name === 'Ring');
+    const chase = (name) => ring.chasePool.chases.find((c) => c.name === name);
+    chase('Fade').color = ring.color;
+    const halo = chase('Halo').color;
+    const teal = getComputedStyle(document.documentElement).getPropertyValue('--accent-teal').trim();
+    ring.color = teal;
+    return {
+      teal, ring: ring.color, fade: chase('Fade').color, halo, haloAfter: chase('Halo').color,
+    };
+  });
+  check(
+    'changing Ring\'s colour to teal repaints its chase still in Ring\'s colour (Fade) and keeps the '
+      + 'colour of a chase given its own (Halo)',
+    repaint.ring === repaint.teal && repaint.fade === repaint.teal
+      && repaint.haloAfter === repaint.halo,
+    repaint,
+  );
+};
+
+/**
+ * The real demo show (public/demo/showfiles/demo.showfile.json), not the test show: it opens
+ * clean, holds what it demonstrates, and plays every cue and every Master row without an error
+ * or an unsaved mark. Keep it passing when a change touches the demo or what it uses
+ */
+SCENARIOS.demo = async (page) => {
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(String(e).split('\n')[0]));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().split('\n')[0]); });
+  // Opened as Studio opens it the first time (the query string skips the test show)
+  await page.evaluate(async () => {
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => {
+    const show = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show;
+    return show?.ready && show.visualizerHandle?.fixtureRenderer?.instances?.size > 0
+      && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent);
+  }, { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+
+  const facts = await page.evaluate(() => {
+    const { show } = window.__check;
+    const { fixtures } = show.fixturePool;
+    return {
+      universes: show.universePool.universes.map((u) => u.fixturePool.fixtures.length),
+      models: new Set(fixtures.map((f) => f.model)).size,
+      groups: show.groupPool.groups.map((g) => ({
+        name: g.name,
+        fixtures: g.fixturePool.fixtures.length,
+        families: [...new Set(g.cuePool.cues.map((c) => c.family))].sort(),
+        color: g.color,
+        chases: g.chasePool.chases.map((c) => ({
+          id: c.id, name: c.name, color: c.color, bars: c.duration, loops: c.trigger === 0,
+        })),
+      })),
+      // Each family's cue kinds across the show: "colour:0" a colour scene, "colour:1" an effect
+      kinds: [...new Set(show.groupPool.groups.flatMap((g) => g.cuePool.cues
+        .map((c) => `${c.family}:${c.type}`)))].sort(),
+      presets: show.palettePool.palettes.map((p) => ({
+        name: p.name, family: p.family, resolves: fixtures.some((f) => p.valuesFor(f)),
+      })),
+      popups: [...document.querySelectorAll('.uikit_popup')].filter((e) => e.offsetParent).length,
+    };
+  });
+  // Groups with chases play the Master rows; a group with no chases holds live overrides
+  const sections = facts.groups.filter((g) => g.chases.length);
+  const rows = [...new Set(sections.flatMap((g) => g.chases.map((c) => c.id)))]
+    .sort((a, b) => a - b);
+  const onRow = (id) => sections.flatMap((g) => g.chases.filter((c) => c.id === id));
+  check(
+    'the demo opens with no error and no popup: a rig of several kinds on named universes',
+    !errors.length && !facts.popups && facts.universes.length >= 2
+      && facts.universes.every((n) => n > 0) && facts.models >= 2,
+    {
+      errors, popups: facts.popups, universes: facts.universes, models: facts.models,
+    },
+  );
+  check(
+    'every group has fixtures and cues in two families or more; eight Master rows or more of '
+      + 'short looping chases (4 bars at most), each row in one colour that is not its groups\' '
+      + 'own; an override group has no chases; scenes in all four families and effects in three',
+    sections.length >= 3 && rows.length >= 8 && facts.groups.every((g) => g.fixtures > 0
+      && g.families.length >= 2)
+      && sections.every((g) => g.chases.every((c) => c.loops && c.bars <= 4 && c.color !== g.color))
+      && rows.every((id) => new Set(onRow(id).map((c) => c.color)).size === 1)
+      && facts.groups.some((g) => !g.chases.length)
+      && ['intensity', 'colour', 'position', 'beam'].every((f) => facts.kinds.includes(`${f}:0`))
+      && facts.kinds.filter((k) => k.endsWith(':1')).length >= 3,
+    { groups: facts.groups, kinds: facts.kinds },
+  );
+  check(
+    'every preset puts values on a demo fixture, Home, Down and Audience among them',
+    facts.presets.every((p) => p.resolves)
+      && ['Home', 'Down', 'Audience'].every((n) => facts.presets.some((p) => p.name === n)),
+    facts.presets.filter((p) => !p.resolves),
+  );
+
+  // Colour previews of the Sharpys' wheel: rows and presets show the slot's colour, not black
+  const colours = await page.evaluate(async (modules) => {
+    const { show } = window.__check;
+    const { sharedContent } = await window.__check.module(modules.previews);
+    const { presetColour } = await window.__check.module(modules.presets);
+    const ring = show.groupPool.groups.find((g) => g.name === 'Ring');
+    // The first colour of a swatch (one colour, or a gradient through several)
+    const rgb = (text) => {
+      const first = /rgb\(([^)]*)\)/.exec(String(text));
+      return first ? first[1].split(',').map(Number) : null;
+    };
+    const tile = (name) => {
+      const cue = ring.cuePool.cues.find((c) => c.name === name);
+      const preview = sharedContent(cue).previews.find((p) => p.kind === 'swatch');
+      return preview ? rgb(preview.background) : null;
+    };
+    // A preset as saved from Sharpys only: its colour comes from their wheel
+    const sharpyOnly = (name) => {
+      const preset = show.palettePool.palettes.find((p) => p.name === name);
+      const ids = ring.fixturePool.fixtures.map((f) => String(f.id));
+      const values = Object.fromEntries(Object.entries(preset.values)
+        .filter(([id]) => ids.includes(id)));
+      return presetColour(show, { look: null, values, valuesFor: (f) => preset.valuesFor(f) });
+    };
+    return {
+      red: tile('Red'), tungsten: tile('Tungsten'), white: tile('White'), preset: sharpyOnly('Tungsten'),
+    };
+  }, PAGE_MODULES);
+  const reddish = (c) => !!c && c[0] > 150 && c[1] < 90 && c[2] < 90;
+  const amber = (c) => !!c && c[0] > 200 && c[1] > 120 && c[2] < 130;
+  check(
+    'the Ring\'s wheel colours preview as they light: Red red, Tungsten amber, White white, and a '
+      + 'Tungsten preset saved from Sharpys amber (not black)',
+    reddish(colours.red) && amber(colours.tungsten) && !!colours.white
+      && colours.white.every((v) => v > 240) && amber(colours.preset),
+    colours,
+  );
+
+  // Every cue on its own, for a few ticks
+  const cueErrors = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const failed = [];
+    show.state = 1;
+    for (const group of show.groupPool.groups) {
+      for (const cue of group.cuePool.cues) {
+        try {
+          cue.cue(true);
+          await new Promise((r) => { setTimeout(r, 80); });
+          if (cue.state) cue.cue(false);
+        } catch (err) {
+          failed.push(`${group.name}/${cue.name}: ${err.message}`);
+        }
+      }
+      group.cuePool.cues.forEach((c) => { if (c.state) c.cue(false); });
+    }
+    return failed;
+  });
+  check('every cue plays and stops without an error', !cueErrors.length && !errors.length, { cueErrors, errors });
+
+  // Each Master row: the groups with items light their fixtures
+  for (const row of rows) {
+    await page.evaluate((r) => window.__check.show.master.cueRow(r), row);
+    await wait(3500);
+    const seen = await page.evaluate((r) => {
+      const { show } = window.__check;
+      const playing = show.groupPool.groups
+        .filter((g) => g.chasePool.chases.some((c) => c.id === r));
+      return playing.map((g) => {
+        const chase = g.chasePool.chases.find((c) => c.id === r);
+        const planned = chase.cues.some((lane) => lane.items.length);
+        const lit = g.fixturePool.fixtures.some((f) => {
+          const { frame } = show.universePool.getFromId(f.universe);
+          return frame.subarray(f.chStart, f.chStart + f.channels.length).some((v) => v > 0);
+        });
+        return { group: g.name, running: !!chase.state, ok: !planned || (!!chase.state && lit) };
+      });
+    }, row);
+    check(`Master row ${row} (${onRow(row)[0].name}) plays each group's chase and lights its fixtures`, seen.every((s) => s.ok), seen);
+    await page.evaluate((r) => window.__check.show.master.cueRow(r), row);
+    await wait(500);
+  }
+  // A live override over a section: the Live group's Red Out takes the Ring's colour while it
+  // plays, and the section's colour comes back when it is released
+  const override = await page.evaluate(async (row) => {
+    const { show } = window.__check;
+    const ring = show.groupPool.groups.find((g) => g.name === 'Ring');
+    const live = show.groupPool.groups.find((g) => !g.chasePool.chases.length);
+    const colour = () => ring.fixturePool.fixtures.map((f) => f.channels
+      .filter((c) => c.family === 1).map((c) => c.output).join(',')).join('|');
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    show.master.cueRow(row);
+    await pause(3500);
+    const before = colour();
+    const red = live.cuePool.cues.find((c) => c.name === 'Red Out');
+    red.cue(true);
+    await pause(1500);
+    const during = colour();
+    red.cue(false);
+    await pause(2500);
+    const after = colour();
+    show.master.cueRow(row);
+    return {
+      live: live && live.name, before, during, after,
+    };
+  }, rows[Math.min(2, rows.length - 1)]);
+  check(
+    'a live override takes over a playing section and hands it back: the Ring turns red under Red '
+      + 'Out and gets its section colour back when it is released',
+    override.during !== override.before && override.after === override.before,
+    override,
+  );
+  const saved = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return show.isSaved;
+  });
+  check('after playing it all, the demo is still saved (no *) and nothing reported an error', saved && !errors.length, errors);
 };
 
 /**

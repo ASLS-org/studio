@@ -17,16 +17,20 @@ context: |
   - Group: a set of fixtures; owns the cues and chases.
   - Cue: a Scene (static channel values + fade in/out curves) or an Effect (waveform modulation
     with frequency, phase and spread). Trigger style toggle or temporary; loop or one-shot.
+    Made for a family (Intensity, Colour, Position, Beam, or Custom); mode Replace or Layer;
+    priority 0-200. A group plays one cue per family at a time (playback capability).
   - Chase: a bar-grid timeline of cue items per group, with quantize, BPM sync, loop or one-shot.
   - Master: triggers chase rows across groups.
   - Live: the global clock (BPM, tap tempo, play/pause/stop) driving every animation.
-  - Output: a WSC gateway connection; each universe streams to it with a protocol/transport.
+  - Output: a WSC gateway (connection, saved as `outputs`) and DMX routes (a universe sent
+    through a gateway with a protocol, interface, destination and universe number).
   - Visualizer: the 3D viewport rendering fixtures from live channel data.
 
   Architecture invariants every change must respect:
   1. Save/load round-trip: persisted state goes through model `showData` getters and
      Show.loadFromData/prepare*; older showfiles must keep loading (default missing keys).
-  2. No undo/redo for now (removed; a fresh one comes with change add-undo-redo). The unsaved
+  2. Undo/redo is recorded in models (models/DMX/history.js): saved setters record, structural
+     edits run in History.change; playback never records. The unsaved
      marker compares showData with the last save, so playback state never goes in showData.
      Render objects reachable from the reactive show are markRaw.
   3. Live.add is always paired with Live.remove; durations are in bars, derived from BPM.
@@ -57,8 +61,8 @@ rules:
       (e.g. 'n/a: refactor, nothing users see changes')."
   specs:
     - "Capabilities are organised by product area. Reuse these paths before inventing new ones:
-      patching, fixtures, grouping, scenes, effects, chases, live-engine, master, showfile,
-      undo-redo, output-wsc, visualizer, desktop-app, uikit."
+      patching, fixtures, grouping, scenes, palettes, effects, chases, playback, live-engine, master,
+      showfile, undo-redo, output-wsc, visualizer, desktop-app, uikit."
     - Requirements describe user-observable behaviour (what the operator sees or the hardware
       receives), not class or file names.
     - Use DMX/show terms from the context vocabulary consistently. Give units (bars, BPM, DMX 0-255,

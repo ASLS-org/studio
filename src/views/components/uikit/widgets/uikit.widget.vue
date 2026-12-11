@@ -10,14 +10,39 @@
         :name="header.icon"
       />
       <h3>{{ header.title }}</h3>
-      <span style="flex: 1" />
-      <uk-button
-        v-if="action"
+      <!-- Opt-in: header actions right after the title, in reach however wide the widget -->
+      <div
+        v-if="actions.length"
         v-show="!docked"
-        :label="action.text"
-        :icon="action.icon"
-        @click="action.callback"
-      />
+        class="widget_header_actions"
+      >
+        <uk-button
+          v-for="item in actions"
+          :key="item.text"
+          square
+          :label="item.text"
+          :icon="item.icon"
+          :title="item.title || null"
+          :disabled="!!item.disabled"
+          @click="item.callback"
+        />
+      </div>
+      <span style="flex: 1" />
+      <div
+        v-if="rightActions.length"
+        v-show="!docked"
+        class="widget_header_right"
+      >
+        <uk-button
+          v-for="item in rightActions"
+          :key="item.text"
+          :label="item.text"
+          :icon="item.icon"
+          :title="item.title || null"
+          :disabled="!!item.disabled"
+          @click="item.callback"
+        />
+      </div>
       <uk-icon
         v-if="dockable"
         class="widget_action"
@@ -67,12 +92,22 @@ export default {
       default: false,
     },
     /**
-     * An action configuration object:
-     * {text: "String", icon: "String", callback: ()=>{console.log("Hello World")}}
+     * An action configuration object, on the right of the header:
+     * {text: "String", icon: "String", title: "String" (optional tooltip), disabled: Boolean
+     * (optional), callback: ()=>{console.log("Hello World")}}
+     * Opt-in: an array of them, side by side in that order
      */
     action: {
-      type: Object,
+      type: [Object, Array],
       default: null,
+    },
+    /**
+     * Opt-in: several header actions right after the title, square buttons, each like `action`
+     * plus `disabled`
+     */
+    actions: {
+      type: Array,
+      default: () => [],
     },
     /**
      * Whether the widget should be docked by default
@@ -90,6 +125,17 @@ export default {
        */
       docked: this.defaultDocked,
     };
+  },
+  computed: {
+    /**
+     * The header's right-hand actions, in order (`action`, one or several)
+     *
+     * @type {Array<Object>}
+     */
+    rightActions() {
+      if (!this.action) return [];
+      return (Array.isArray(this.action) ? this.action : [this.action]).filter(Boolean);
+    },
   },
 };
 </script>
@@ -139,6 +185,15 @@ export default {
 .widget.docked {
   min-width: 30px !important;
   max-width: 30px !important;
+}
+.widget_header_right {
+  display: flex;
+  gap: var(--space-4);
+}
+.widget_header_actions {
+  display: flex;
+  gap: var(--space-4);
+  margin-left: var(--space-5);
 }
 .docked .widget_action {
   margin: unset !important;

@@ -44,26 +44,89 @@
       class="tap_container"
       @click="bpm = $show.tapTempo()"
     >
+      <uk-icon
+        class="toolbar_icon"
+        name="tap"
+      />
       <h3>TAP TEMPO</h3>
+    </uk-flex>
+    <!-- Record what is on stage into scenes (greyed without a group) -->
+    <uk-flex
+      center-both
+      class="record_container"
+      :class="{ toolbar_block_disabled: !canRecord }"
+      :title="canRecord
+        ? 'Records what is on stage into a group\'s scenes (Ctrl+Shift+R)'
+        : 'Make a group first: scenes are recorded into a group'"
+      @click="openRecord()"
+    >
+      <uk-icon
+        class="toolbar_icon"
+        name="record"
+      />
+      <h3>RECORD</h3>
+    </uk-flex>
+    <!-- Empty the programmer: how many fixtures hold hand-set values (greyed at none) -->
+    <uk-flex
+      center-both
+      class="clear_container"
+      :class="{ toolbar_block_disabled: !heldCount }"
+      :title="heldCount
+        ? `${heldCount} fixture${heldCount === 1 ? '' : 's'} set by hand: clear them so they `
+          + 'follow playback again (Ctrl+Shift+C)'
+        : 'Nothing is set by hand'"
+      @click="clearProgrammer()"
+    >
+      <uk-icon
+        class="toolbar_icon"
+        name="sweep"
+      />
+      <h3>CLEAR{{ heldCount ? ` ${heldCount}` : '' }}</h3>
+    </uk-flex>
+    <uk-flex
+      center-both
+      class="output_container"
+      :title="outputTitle"
+      @click="connectionsPopupState = true"
+    >
+      <uk-icon
+        class="toolbar_icon"
+        name="connection"
+      />
+      <h3>OUTPUT</h3>
+      <!-- The output's state: idle, sending, connecting, busy or lost -->
+      <div
+        class="output_state_icon"
+        :class="outputState"
+      />
     </uk-flex>
     <visualizer-popup v-model="visualizerPopupState" />
     <license-popup v-model="licensePopupState" />
     <credits-popup v-model="creditsPopupState" />
     <newshow-popup v-model="newProjectPopupState" />
     <saveas-popup v-model="saveasPopupState" />
-    <connections-popup v-model="connectionsPopupState" />
+    <outputs-popup v-model="connectionsPopupState" />
+    <record-popup v-model="recordPopupState" />
+    <versions-popup v-model="versionsPopupState" />
   </uk-flex>
 </template>
 
 <script>
 import modal from '@/views/mixins/modal.mixin';
 import EventBus from '@/plugins/eventbus';
+import { OUTPUT_STATE } from '@/models/DMX/output.pool.model';
+import Programmer from '@/models/DMX/programmer';
+import History from '@/models/DMX/history';
+import { platform, matchShortcut } from '@/views/utils/platform';
+import { GATEWAY_STATUS } from '@/plugins/wsc.connection';
 import VisualizerPopup from './_popups/popup.visualizer.vue';
 import LicensePopup from './_popups/popup.license.vue';
 import CreditsPopup from './_popups/popup.credits.vue';
 import NewshowPopup from './_popups/popup.newshow.vue';
 import SaveasPopup from './_popups/popup.saveas.vue';
-import ConnectionsPopup from './_popups/popup.connections.vue';
+import VersionsPopup from './_popups/popup.versions.vue';
+import OutputsPopup from './_popups/outputs/popup.outputs.vue';
+import RecordPopup from './_popups/popup.record.vue';
 
 /**
  * Window events that end an edit gesture and trigger a save state check
@@ -71,6 +134,12 @@ import ConnectionsPopup from './_popups/popup.connections.vue';
  * @constant {Array<String>} SAVE_STATE_EVENTS
  */
 const SAVE_STATE_EVENTS = ['pointerup', 'keyup', 'change'];
+/**
+ * Window events that start an edit gesture: what the last gesture recorded becomes an undo step
+ *
+ * @constant {Array<String>} GESTURE_START_EVENTS
+ */
+const GESTURE_START_EVENTS = ['pointerdown', 'keydown'];
 /**
  * Delay in milliseconds before the save state is checked after an edit gesture
  *
@@ -90,7 +159,9 @@ export default {
     CreditsPopup,
     NewshowPopup,
     SaveasPopup,
-    ConnectionsPopup,
+    VersionsPopup,
+    OutputsPopup,
+    RecordPopup,
   },
   data() {
     return {
@@ -149,6 +220,37 @@ export default {
               icon: 'export',
               callback: () => {
                 this.saveasPopupState = true;
+              },
+            },
+            {
+              name: 'Versions…',
+              icon: 'folder',
+              callback: () => {
+                this.versionsPopupState = true;
+              },
+            },
+          ],
+        },
+        {
+          name: 'Edit',
+          selected: false,
+          items: [
+            {
+              name: 'Undo',
+              icon: 'undo',
+              shortcut: 'Ctrl+Z',
+              disabled: true,
+              callback: () => {
+                this.undo();
+              },
+            },
+            {
+              name: 'Redo',
+              icon: 'redo',
+              shortcut: 'Ctrl+Shift+Z',
+              disabled: true,
+              callback: () => {
+                this.redo();
               },
             },
           ],
@@ -214,13 +316,71 @@ export default {
   },
   computed: {
     /**
+     * The steps Undo and Redo would apply (their names, null when none)
+     *
+     * @type {{undo: ?String, redo: ?String}}
+     */
+    history() {
+      return { undo: History.state.undo, redo: History.state.redo };
+    },
+    /**
      * I/O popup state
      */
     bpmPopupState: modal('toolbar.bpm', 'app'),
     /**
-     * Connection popup state
+     * Outputs popup state
      */
     connectionsPopupState: modal('toolbar.connections', 'app'),
+    /**
+     * Record popup display state
+     */
+    recordPopupState: modal('toolbar.record', 'app'),
+    /**
+     * Versions popup display state (File → Versions…)
+     */
+    versionsPopupState: modal('toolbar.versions', 'app'),
+    /**
+     * How many fixtures hold hand-set values (the programmer's)
+     *
+     * @type {Number}
+     */
+    heldCount() {
+      return Programmer.state.held.length;
+    },
+    /**
+     * Whether there is a group to record into
+     *
+     * @type {Boolean}
+     */
+    canRecord() {
+      return this.$show.groupPool.groups.length > 0;
+    },
+    /**
+     * What the output indicator shows (OUTPUT_STATE)
+     */
+    outputState() {
+      return this.$show.outputPool.state;
+    },
+    /**
+     * The output indicator's tooltip: what's lost, else the state
+     */
+    outputTitle() {
+      const pool = this.$show.outputPool;
+      if (this.outputState === OUTPUT_STATE.LOST) {
+        const lost = pool.outputs.filter((g) => g.session.errored || g.session.lost
+          || g.session.status === GATEWAY_STATUS.ERROR);
+        return `Output lost: ${lost.map((g) => g.name).join(', ')}. Click to open Outputs`;
+      }
+      if (this.outputState === OUTPUT_STATE.BUSY) {
+        const busy = pool.outputs.filter((g) => g.session.traffic?.skipped > 0);
+        return `A gateway can't keep up: frames are being skipped (${busy.map((g) => g.name).join(', ')}). Click to open Outputs`;
+      }
+      return {
+        [OUTPUT_STATE.IDLE]: 'Nothing is sent. Click to set up Outputs',
+        [OUTPUT_STATE.CONNECTING]: 'Connecting to a gateway…',
+        [OUTPUT_STATE.SENDING]: 'Every route is sending',
+      }[this.outputState];
+    },
     /**
      * Credits popup state
      */
@@ -266,7 +426,33 @@ export default {
       return {};
     },
   },
+  watch: {
+    history: {
+      handler({ undo, redo }) {
+        // The Edit menu names the steps, greyed when there is none
+        const [undoItem, redoItem] = this.menus.find((m) => m.name === 'Edit').items;
+        undoItem.name = undo ? `Undo ${undo}` : 'Undo';
+        undoItem.disabled = !undo;
+        redoItem.name = redo ? `Redo ${redo}` : 'Redo';
+        redoItem.disabled = !redo;
+      },
+      immediate: true,
+    },
+  },
   mounted() {
+    // Each step notes where it was made; after an undo or redo the view goes back there, and
+    // the saved state and the live read-outs follow the show
+    History.context = () => this.$view.where;
+    History.onApply = (where) => {
+      this.$view.goTo(where);
+      this.$show.refreshSaveState();
+      this.$liveTicker?.bump();
+    };
+    // Ctrl+Y redoes too, outside a Mac (there, ⇧⌘Z only: ⌘Y is the browser's history)
+    this.removeRedoShortcut = this.$keyboard?.addShortcut(
+      (e) => !platform.mac && matchShortcut(e, 'Ctrl+Y'),
+      () => this.redo(),
+    );
     this.$show.on('saveState', (state) => {
       this.saveState = state;
     });
@@ -278,17 +464,37 @@ export default {
       (e) => e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey,
       () => this.playPauseShow(),
     );
+    // Record and Clear: toolbar blocks, with their shortcuts from any view
+    this.removeRecordShortcut = this.$keyboard?.addShortcut(
+      (e) => matchShortcut(e, 'Ctrl+Shift+R'),
+      () => this.openRecord(),
+    );
+    this.removeClearShortcut = this.$keyboard?.addShortcut(
+      (e) => matchShortcut(e, 'Ctrl+Shift+C'),
+      () => this.clearProgrammer(),
+    );
     this.saveStateTimer = null;
     SAVE_STATE_EVENTS.forEach((event) => {
       window.addEventListener(event, this.scheduleSaveStateRefresh, true);
     });
+    GESTURE_START_EVENTS.forEach((event) => {
+      window.addEventListener(event, this.endStep, true);
+    });
   },
   beforeUnmount() {
     if (this.removePlayShortcut) this.removePlayShortcut();
+    if (this.removeRecordShortcut) this.removeRecordShortcut();
+    if (this.removeClearShortcut) this.removeClearShortcut();
     clearTimeout(this.saveStateTimer);
     SAVE_STATE_EVENTS.forEach((event) => {
       window.removeEventListener(event, this.scheduleSaveStateRefresh, true);
     });
+    GESTURE_START_EVENTS.forEach((event) => {
+      window.removeEventListener(event, this.endStep, true);
+    });
+    if (this.removeRedoShortcut) this.removeRedoShortcut();
+    History.onApply = null;
+    History.context = null;
   },
   methods: {
     /**
@@ -299,8 +505,52 @@ export default {
     scheduleSaveStateRefresh() {
       clearTimeout(this.saveStateTimer);
       this.saveStateTimer = setTimeout(() => {
+        // What the gesture changed is one undo step
+        History.commit();
         this.$show.refreshSaveState();
       }, SAVE_STATE_REFRESH_DELAY);
+    },
+    /**
+     * A new gesture starts: what the previous one changed is one undo step, even when it ended
+     * less than the settle delay ago
+     *
+     * @public
+     */
+    endStep() {
+      History.commit();
+    },
+    /**
+     * Undoes the last step (Edit → Undo, Ctrl+Z)
+     *
+     * @public
+     */
+    undo() {
+      History.undo();
+    },
+    /**
+     * Does the last undone step again (Edit → Redo, Ctrl+Shift+Z, Ctrl+Y)
+     *
+     * @public
+     */
+    redo() {
+      History.redo();
+    },
+    /**
+     * Empties the programmer: every fixture follows playback again
+     *
+     * @public
+     */
+    clearProgrammer() {
+      Programmer.clear();
+      this.$liveTicker?.bump();
+    },
+    /**
+     * Opens Record, when the show has a group to record into
+     *
+     * @public
+     */
+    openRecord() {
+      if (this.canRecord) this.recordPopupState = true;
     },
     /**
      * Toggle between show's play & pause states
@@ -353,6 +603,8 @@ export default {
      */
     saveLocal() {
       this.$show.persistLocally();
+      // Each save is also kept as a version (the last 10 per show)
+      this.$show.keepVersion('saved');
     },
     /**
      * Display visualizer popup
@@ -409,7 +661,10 @@ export default {
 .header_menu,
 .bpm_container,
 .tap_container,
-.state_container {
+.record_container,
+.clear_container,
+.state_container,
+.output_container {
   height: 100%;
   padding: 0 var(--space-7);
   border-left: var(--border-width) solid var(--primary-dark);
@@ -419,12 +674,31 @@ export default {
   min-width: 100px;
   max-width: 100px;
 }
-.tap_container:active, .state_container:active{
+.tap_container:active, .record_container:active, .clear_container:active,
+.state_container:active, .output_container:active {
   background: var(--secondary-dark) !important;
 }
-.tap_container:hover, .state_container:hover {
+.tap_container:hover, .record_container:hover, .clear_container:hover,
+.state_container:hover, .output_container:hover {
   background: var(--secondary-darker);
   cursor: pointer;
+}
+.toolbar_block_disabled.record_container,
+.toolbar_block_disabled.clear_container {
+  background: none !important;
+  cursor: not-allowed !important;
+}
+.toolbar_block_disabled h3 {
+  color: var(--secondary-light);
+}
+.toolbar_icon {
+  height: var(--icon-md) !important;
+  width: var(--icon-md) !important;
+  margin-right: var(--space-4);
+  fill: var(--secondary-lighter) !important;
+}
+.toolbar_block_disabled .toolbar_icon {
+  fill: var(--secondary-light) !important;
 }
 .colored_dot {
   height: 10px;
@@ -434,6 +708,24 @@ export default {
   animation-name: softblink;
   animation-iteration-count: infinite;
   animation-direction: alternate;
+}
+.output_state_icon {
+  height: 10px;
+  width: 10px;
+  border-radius: var(--radius-round);
+  margin-left: var(--space-7);
+  background: var(--secondary-light);
+}
+/* The toolbar's colours: sea green as PLAYING, gold as PAUSED, red as STOPPED */
+.output_state_icon.sending {
+  background: var(--accent-sea-green);
+}
+.output_state_icon.connecting,
+.output_state_icon.busy {
+  background: var(--accent-gold);
+}
+.output_state_icon.lost {
+  background: var(--accent-red);
 }
 .play_state_icon {
   height: var(--icon-xs);

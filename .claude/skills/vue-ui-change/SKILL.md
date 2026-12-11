@@ -18,8 +18,8 @@ Read `src/views/CLAUDE.md` for the folder map.
 | New screen region | `activities/app/fragments/<area>/` | `<area>.fragment.vue` |
 
 Reuse before creating. List the existing kit with
-`ls -R src/views/components/uikit | grep .vue`: buttons, inputs (checkbox, color, select,
-textbox num/str, range fader/knob/gauge/vumeter), lists, menus, popups, widgets, cues, containers
+`ls -R src/views/components/uikit | grep .vue`: buttons, inputs (checkbox, choice, color,
+select, textbox num/str, range fader/knob/gauge/vumeter), lists, menus, popups, widgets, cues, containers
 (`uk-flex`, `uk-spacer`), icons, loaders.
 
 ## Component skeleton (match existing files)
@@ -92,6 +92,8 @@ export default {
   Don't swallow errors silently.
 - **Hot paths.** Faders, knobs, timelines and colour pickers fire at pointer rate. Throttle with
   `requestAnimationFrame`, and don't create reactive data for values written every frame.
+  Don't measure the DOM in render: `$forceUpdate` never reaches slot content of child components,
+  so draw in a `viewBox` instead (the chase timeline's fade curves).
 - **Live values.** Playback writes bypass Vue (raw channels, raw cue/chase callbacks), so a widget
   showing channel values, cue state or progress, chase playheads or activity uses
   `views/mixins/live.mixin.js`: read them through `live(value)` (template) or a computed that calls
@@ -114,7 +116,7 @@ export default {
 
   A new value snaps to the nearest step (ties go down). `uk-flex`'s `gap` prop maps scale pixels
   to their step. **Fixed values are never scale steps**: a size the code computes with has its own
-  variable *and* a constant in `views/utils/geometry.js` (`--cue-tile-*`, `--chase-row-height`,
+  variable *and* a constant in `views/utils/geometry.js` (`--chase-row-height`,
   `--select-option-height`: change both together). A border or offset that is part of a pitch or an
   alignment (chase rows, the timeline grid, crosshairs, a button lined up with a labelled field)
   stays raw with a comment, and a one-off size used in one place stays raw: never pull it into a
@@ -131,6 +133,17 @@ export default {
   manual's previews), else to the body; don't append popups to `document.body` yourself.
   Extra footer buttons go in its `#actions` slot (left of the footer, e.g. Arrange's *Apply*);
   *OK* is the one light button, every other `uk-button` is `--secondary-dark`.
+- **Coloured actions** (`uk-button filled`, opt-in) always show their `color`, text in
+  `--on-color-text`: for an action whose colour carries meaning (Outputs: Connect green,
+  Disconnect red). Other buttons stay grey until toggled.
+- **Dividers run their panel's full width.** Rows and headings pad themselves; the container
+  doesn't (a padded panel leaves its lines short of the edges). A section opens with a header
+  band (a line above and below its `h3`), as widget headers and list columns do. Some older
+  popups still pad their dividers: fix them when touched.
+- **Copy the closest screen.** A popup with a list and the selected item's settings follows the
+  Arrange popup (`universe.modifier.popup.arrange.vue`): list left, heading (icon, title, one
+  line), label/control rows right, actions in the footer. A log is a log: a dark console box, a
+  line per event (time, text), never bare rows.
 - **Toggle buttons** (`uk-button toggleable`) start from `modelValue` and light in `color`; for a
   button group showing a state (Position Tool mounts), bind `modelValue` and key each button by
   its state so a click on the lit one keeps it lit.
@@ -150,16 +163,32 @@ export default {
   list; `draggable` rows get a grip handle (drag from it only) and emit
   `reorder({ original, final })`. `deletable` rows show a trash icon at their right (before the
   grip); clicking it confirms and deletes the row, or the highlighted rows when it's one of them.
+  A list that handles Delete itself swallows it (the keyboard path skips handled keys): make it
+  `deletable` rather than catching Delete around it. Rows needing their own content (the cue
+  pool) use the `row` slot (`#row="{ item }"`): everything else of the row (border, hover,
+  selection, keys, tools) stays the list's. Never hand-roll list-looking rows.
 - **Icons in `icons/images/`** need a `viewBox` and no `width`/`height` attributes (the SVG loader
   drops the `viewBox` when both are there, so the icon is clipped when scaled).
 - **Icons.** `<uk-icon name="...">` maps to `components/uikit/icons/images/*.svg`. Add new SVGs
-  there. A missing name shows `close.svg` (an "x"). Channel icons come only from
+  there. In dense places the live ticker re-renders (cue pool rows, chase lanes, list row tools),
+  draw them as CSS masks on a plain element with `:class="maskClass(name)"`
+  (`uikit/icons/icon.mask.js`, the element's `background-color` is the icon's colour): one
+  component per item costs too much there, and a mask *style* object is set again key by key on
+  every render (the older `maskIcon(name)` style is for one-off places only). A missing name shows `close.svg` (an "x"). Channel icons come only from
   `views/utils/channel.icons.js` (`channelIcon(channel)`: GDTF attribute families, then legacy
   type keys, then name words, then `channel`); it only returns existing files.
 - **Number fields** (`uk-num-input`): `readonly` shows a value the operator can't change (the
   disabled look with the label not dimmed, like read-only text and selects); `relative` is for a
   field standing for several values: a `null` value shows the `placeholder` (`--`), and the arrows
   and arrow keys emit `step` (±1 precision unit) instead of changing the value (Position Tool).
+- **Knobs** (`uk-knob`): opt-in `reset` (a value) makes a double-click set it (the group pool's
+  masters reset to full); without it the old double-click only emits `input` 0.
+- **Locked controls**: `uk-fader` and `uk-num-input` take `locked` (no input, colour kept; the
+  universe view's parked channels). `disabled` greys them out instead.
+- **Widget header actions**: `uk-widget`'s `actions` (array of `action`-like items plus
+  `disabled`) puts square buttons right after the title, for actions that must stay in reach
+  however wide the widget (the channels widget's Clear programmer, Unpark). The single `action`
+  keeps its place at the right.
 - **View switches** in a widget (the Pan/Tilt Scope's Deg, Fit) sit among its fields as square
   `uk-button toggleable color="var(--accent-blue)"`, keyed by state, never in the header.
 - **Colour fields** (`uk-color-input`): `v-model` `#rrggbb`; a swatch opening the system picker
@@ -184,7 +213,12 @@ export default {
   `mixins/keys.mixin.js` (`handleKeys(e)` → true when handled; focusable element via
   `keysElement()`); app-wide shortcuts use `$keyboard.addShortcut(match, handler)` (Space
   play/pause in the toolbar; `uk-menu` items with a `shortcut` register theirs, modifiers matched
-  exactly). Never add `window` keydown listeners. Fields keep their keys.
+  exactly). Never add `window` keydown listeners. Fields keep their keys. Shortcuts are written
+  with Ctrl and go through `views/utils/platform.js` (`matchShortcut`: ⌘ on a Mac;
+  `formatShortcut`: ⇧⌘S on a Mac, Ctrl+Shift+S elsewhere); never test `ctrlKey` alone.
+- **Undo steps.** Each gesture is one step on its own. An action touching many objects (delete a
+  selection, a popup's OK) runs in `History.step(label, fn)` (models/DMX/history.js) so it is
+  one named step.
 - **Selection and popups** go through `$view` (`views/view.state.js`, see `src/views/CLAUDE.md`):
   bind lists with `uk-list`'s `selection` prop/event, name popups with `modal(name, owner)`.
 - **Check the flow** with `npm run app:check` after changing panels, selection, popups or keys.

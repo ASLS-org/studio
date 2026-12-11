@@ -20,16 +20,40 @@ The bar across the top: menus on the left, the show's name in the middle, the cl
 
 | Menu | Entries | Explained in |
 | --- | --- | --- |
-| **File** | **New Showfile**, **Load Showfile**, **Save Showfile Locally**, **Export Showfile** | [Showfiles](/rig/showfiles) |
-| **Preferences** | **Visualizer** (its settings), **Outputs** (connections to your lights) | [Visualizer](/interface/visualizer/#settings), [Outputs](/rig/outputs) |
+| **File** | **New Showfile**, **Load Showfile**, **Save Showfile Locally**, **Export Showfile**, **Versions…** | [Showfiles](/rig/showfiles) |
+| **Edit** | **Undo**, **Redo** | [Undo and Redo](#undo-and-redo) |
+| **Preferences** | **Visualizer** (its settings), **Outputs** (gateways and routes to your lights) | [Visualizer](/interface/visualizer/#settings), [Outputs](/rig/outputs) |
 | **About** | **Manual** (this manual), **License** (GPL-3.0), **Credits**, **Contact** | |
 
 Open a menu with a click; with one open, moving over another opens it. Each entry shows its
 shortcut, which works without opening the menu ([Shortcuts](/reference/shortcuts)).
 
 The **show's name** in the middle gets a `*` when it has changes you haven't saved
-([Showfiles](/rig/showfiles#where-your-show-lives)). The **clock** on the right holds the
-**BPM**, the play state and **Tap Tempo** ([Playing a show](/programming/playback#the-clock)).
+([Showfiles](/rig/showfiles#where-your-show-lives)). On the right:
+
+| Button | What it does |
+| --- | --- |
+| **BPM**, play state, **TAP TEMPO** | The clock ([Playing a show](/programming/playback#the-clock)) |
+| **RECORD** | Saves what is on stage as scenes ([Recording from the stage](/programming/scenes#recording-from-the-stage)) |
+| **CLEAR** | Gives every value you set by hand back to playback, with how many fixtures hold one ([The programmer](/programming/playback#the-programmer)) |
+| **OUTPUT** | Opens **Outputs**. Its dot shows whether your universes reach your lights: green when sending, gold when a gateway is connecting or can't keep up, red when one is lost ([The OUTPUT indicator](/rig/outputs#the-output-indicator)) |
+
+### Undo and Redo
+
+**Edit → Undo** (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) takes back your last change to the show, and
+**Redo** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>) makes it again. Each entry names the
+change it would apply: **Undo Delete Cue**, **Redo Move Fixture**.
+
+- A change is one gesture: a fader dragged and released, a field changed, a cue deleted, a
+  popup's **OK** (patching four fixtures is one change).
+- Everything a showfile holds can be undone: the patch, groups, cues, scenes, effects, chases,
+  Park and outputs. What you play, the programmer, the masters and the tempo can't.
+- What's playing keeps playing: the show changes in place, and Studio opens the panel where the
+  change was made. A deleted cue or chase that was playing comes back stopped.
+- Undoing back to your last save clears the `*`.
+- Studio keeps your last 200 changes until it reloads or opens another show. For older states,
+  see [Versions](/rig/showfiles#versions).
+- While you type in a field, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes your typing, not the show.
 
 ## Patch Bay
 
@@ -67,7 +91,7 @@ make it taller or shorter.
 
 | You picked | The strip shows | Page |
 | --- | --- | --- |
-| A universe or a fixture | Universe settings and stream, its fixture pool, the fixture's settings, position and controls | [Patching fixtures](/programming/patching) |
+| A universe or a fixture | Universe settings and output, its fixture pool, the fixture's settings, position and controls | [Patching fixtures](/programming/patching) |
 | A group | Group settings, its fixture pool, its cue pool, and the selected cue's widgets | [Groups](/programming/groups), [Scenes](/programming/scenes), [Effects](/programming/effects) |
 | A chase | Chase settings and its timeline | [Chases](/programming/chases) |
 

@@ -27,6 +27,10 @@ const PIXEL_FIELD_ANGLE = 40; // degrees, OFL pixels have no lens data of their 
 // OFL light output when the file gives no lumens: from its electrical power (the median of the
 // library's fixtures that give both is about 30 lm/W), else a typical fixture's
 const LUMENS_PER_WATT = 30;
+// Strobes (by their main category): their rated power is a peak flash, so a watt gives less steady
+// light. Blinders burn continuously and count as other fixtures
+const STROBE_LUMENS_PER_WATT = 15;
+const STROBE_CATEGORIES = ['Strobe'];
 const DEFAULT_LUMENS = 3000;
 
 /**
@@ -72,14 +76,18 @@ function node(name, kind, position, size, extra = {}) {
 }
 
 /**
- * Light output of an OFL fixture: its lumens, else estimated from its electrical power
+ * Light output of an OFL fixture: its lumens, else estimated from its electrical power (less per
+ * watt for strobes)
  *
  * @param {Object} physical OFL physical data
+ * @param {String} [category] Fixture category
  * @returns {Number} Lumens
  */
-function oflLumens(physical) {
+function oflLumens(physical, category = '') {
   if (physical.bulb && physical.bulb.lumens) return physical.bulb.lumens;
-  return physical.power ? physical.power * LUMENS_PER_WATT : DEFAULT_LUMENS;
+  if (!physical.power) return DEFAULT_LUMENS;
+  const perWatt = STROBE_CATEGORIES.includes(category) ? STROBE_LUMENS_PER_WATT : LUMENS_PER_WATT;
+  return physical.power * perWatt;
 }
 
 /**
@@ -88,9 +96,10 @@ function oflLumens(physical) {
  * @param {Object} physical OFL physical data
  * @param {String} type GDTF beam type
  * @param {Number} radius Lens radius, meters
+ * @param {Number} lumens Light output of the beam (oflLumens)
  * @returns {Object} Beam data
  */
-function oflBeam(physical, type, radius) {
+function oflBeam(physical, type, radius, lumens) {
   const lens = physical.lens && physical.lens.degreesMinMax;
   const field = lens ? Math.max(lens[0], lens[1]) : DEFAULT_FIELD_ANGLE;
   return {
@@ -98,7 +107,7 @@ function oflBeam(physical, type, radius) {
     fieldAngle: field,
     radius,
     type,
-    flux: oflLumens(physical),
+    flux: lumens,
     colorTemperature: (physical.bulb && physical.bulb.colorTemperature) || 6500,
   };
 }
@@ -111,9 +120,10 @@ function oflBeam(physical, type, radius) {
  * @param {Array<Number>} face Face length (x) and width (y), meters
  * @param {Number} z Face height in the body, meters
  * @param {String} type Beam type of the pixels
+ * @param {Number} lumens Light output of the whole fixture (oflLumens)
  * @returns {Array<Object>} Beam nodes, named by pixel key
  */
-function pixelBeams(matrix, physical, face, z, type) {
+function pixelBeams(matrix, physical, face, z, type, lumens) {
   const { pixels } = matrix;
   const nx = Math.max(...pixels.map((p) => p.x)) + 1;
   const ny = Math.max(...pixels.map((p) => p.y)) + 1;
@@ -129,9 +139,9 @@ function pixelBeams(matrix, physical, face, z, type) {
     [radius * 2, radius * 2, 0.005],
     {
       beam: {
-        ...oflBeam(physical, type, radius),
+        ...oflBeam(physical, type, radius, lumens),
         // The fixture's lumens are shared by its pixels
-        flux: oflLumens(physical) / pixels.length,
+        flux: lumens / pixels.length,
         fieldAngle: lens ? Math.max(lens[0], lens[1]) : PIXEL_FIELD_ANGLE,
       },
     },
@@ -153,6 +163,7 @@ export function synthesizeGeometry(profile, channels) {
   const height = (dims[1] || DEFAULT_SIZE * 1000) / 1000;
   const depth = (dims[2] || DEFAULT_SIZE * 1000) / 1000;
   const category = profile.category || '';
+  const lumens = oflLumens(physical, category);
   const hasPanTilt = channels.some((c) => c.type === 'Pan' || c.type === 'Tilt');
   const matrix = profile.matrix && profile.matrix.pixels.length ? profile.matrix : null;
 
@@ -168,9 +179,9 @@ export function synthesizeGeometry(profile, channels) {
     const head = scaled(m.head);
     const lensZ = -m.lens * k[2];
     const beams = matrix
-      ? pixelBeams(matrix, physical, [head[0] * 0.8, head[1] * 0.8], lensZ, 'Wash')
+      ? pixelBeams(matrix, physical, [head[0] * 0.8, head[1] * 0.8], lensZ, 'Wash', lumens)
       : [node('Beam', 'beam', [0, 0, lensZ], [head[0] * 0.6, head[0] * 0.6, 0.01], {
-        beam: oflBeam(physical, 'Spot', m.lensRadius * Math.min(k[0], k[1])),
+        beam: oflBeam(physical, 'Spot', m.lensRadius * Math.min(k[0], k[1]), lumens),
       })];
     const baseZ = (m.pivot - m.base[2] / 2) * k[2];
     return node('Base', 'body', [0, 0, baseZ], scaled(m.base), {
@@ -194,9 +205,9 @@ export function synthesizeGeometry(profile, channels) {
   else if (isPanel || category === 'Matrix') shape = 'Panel';
   const pixelType = category === 'Matrix' ? 'Glow' : 'Wash';
   const beams = matrix
-    ? pixelBeams(matrix, physical, [width, depth], -height / 2, pixelType)
+    ? pixelBeams(matrix, physical, [width, depth], -height / 2, pixelType, lumens)
     : [node('Beam', 'beam', [0, 0, -height / 2], [shortSide * 0.8, shortSide * 0.8, 0.01], {
-      beam: oflBeam(physical, 'Wash', shortSide * 0.4),
+      beam: oflBeam(physical, 'Wash', shortSide * 0.4, lumens),
     })];
   return node('Body', 'body', [0, 0, 0], [width, depth, height], { shape, children: beams });
 }

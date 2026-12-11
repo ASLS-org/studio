@@ -8,41 +8,58 @@
       col
       :gap="8"
       class="widget_curve_body"
+      :class="{ timed }"
     >
-      <uk-select-input
-        v-model="fade.type"
-        class="widget_curve_type"
-        label="Type"
-        :options="presetOptions"
-      />
       <uk-flex :gap="8">
-        <uk-num-input
-          v-model="fade.controlPoints[0].x"
-          :precision="2"
-          :max="1"
-          label="CP1 X"
+        <uk-select-input
+          v-model="fade.type"
+          class="widget_curve_type"
+          label="Type"
+          :options="presetOptions"
         />
+        <!-- An effect's fade has its own time; a scene's lasts the scene's duration -->
         <uk-num-input
-          v-model="fade.controlPoints[0].y"
+          v-if="timed"
+          v-model="fade.duration"
+          class="widget_curve_time"
+          label="Bars"
+          :min="0"
+          :max="64"
           :precision="2"
-          :min="CP_Y_MIN"
-          :max="CP_Y_MAX"
-          label="CP1 Y"
         />
       </uk-flex>
       <uk-flex :gap="8">
         <uk-num-input
-          v-model="fade.controlPoints[1].x"
+          :model-value="fade.controlPoints[0].x"
+          :precision="2"
+          :max="1"
+          label="CP1 X"
+          @update:model-value="(value) => fade.setPoint(0, { x: value })"
+        />
+        <uk-num-input
+          :model-value="fade.controlPoints[0].y"
+          :precision="2"
+          :min="CP_Y_MIN"
+          :max="CP_Y_MAX"
+          label="CP1 Y"
+          @update:model-value="(value) => fade.setPoint(0, { y: value })"
+        />
+      </uk-flex>
+      <uk-flex :gap="8">
+        <uk-num-input
+          :model-value="fade.controlPoints[1].x"
           :precision="2"
           :max="1"
           label="CP2 X"
+          @update:model-value="(value) => fade.setPoint(1, { x: value })"
         />
         <uk-num-input
-          v-model="fade.controlPoints[1].y"
+          :model-value="fade.controlPoints[1].y"
           :precision="2"
           :min="CP_Y_MIN"
           :max="CP_Y_MAX"
           label="CP2 Y"
+          @update:model-value="(value) => fade.setPoint(1, { y: value })"
         />
       </uk-flex>
     </uk-flex>
@@ -144,8 +161,13 @@ export default {
      */
     fade: {
       type: Object,
-      default: () => new Fade({ type: 0 }),
+      default: () => Object.assign(new Fade({ type: 0 }), { duration: 0 }),
     },
+    /**
+     * Whether the fade has its own time (bars), shown as a Time field (effect fades; a scene's
+     * fade lasts the scene's duration)
+     */
+    timed: Boolean,
   },
   emits: ['input'],
   data() {
@@ -246,13 +268,15 @@ export default {
      * @param {Number} controlPointId control point ID
      */
     dragCp(e, controlPointId) {
-      this.fade.type = 0;
       const rect = this.canvas.getBoundingClientRect();
       const x = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1);
       const value = this.valueAt((e.clientY - rect.top) / rect.height);
       const y = Math.min(Math.max(value, CP_Y_MIN), CP_Y_MAX);
-      this.fade.controlPoints[controlPointId].x = parseFloat(x.toFixed(2));
-      this.fade.controlPoints[controlPointId].y = parseFloat(y.toFixed(2));
+      // Through the fade, so the drag is one undo step (it becomes a Custom curve)
+      this.fade.setPoint(controlPointId, {
+        x: parseFloat(x.toFixed(2)),
+        y: parseFloat(y.toFixed(2)),
+      });
       this.$emit('input', this.fade);
     },
     /**
@@ -315,6 +339,8 @@ export default {
      */
     update() {
       const ctx = this.context;
+      // Not drawn yet (not mounted, or unmounted while its fade changes)
+      if (!ctx || !this.canvas) return;
       const { width, height } = this.canvas;
       const [cp1, cp2] = this.fade.controlPoints;
       const px = (x) => x * width;
@@ -364,6 +390,17 @@ export default {
   width: 100%;
   padding: var(--space-5);
   width: 150px;
+}
+.widget_curve_body.timed {
+  width: 190px;
+}
+.widget_curve_type {
+  flex: 1;
+  min-width: 0;
+}
+.widget_curve_time {
+  flex-shrink: 0;
+  width: 64px;
 }
 .widget_curve_modifier {
   overflow: hidden;

@@ -1,8 +1,9 @@
 import ukColors from '@/views/components/uikit/colors/uikit.colors';
 import Live from './live.model';
-import { toRaw } from '../utils/reactivity';
+import { reactive, toRaw } from '../utils/reactivity';
 import CueItemPool from './cue.item.pool.model';
 import Cue from './cue.model';
+import History from './history';
 
 /**
  * Default chase duration in bars
@@ -53,6 +54,15 @@ const DEFAULT_CHASE_DATA = {
  */
 class Chase {
   /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Chase';
+  }
+
+  /**
    * Creates an instance of Chase.
    * @param {Object} [data={}] chase configuration object
    * @param {Number} data.id the chase's unique ID
@@ -65,6 +75,7 @@ class Chase {
    * @param {Object} data.cues the chase's cue list
    */
   constructor(data = {}) {
+    History.created(this);
     this.id = data.id;
     this.quantize = data.quantize ?? DEFAULT_CHASE_DATA.QUANTIZE;
     this.onEnd = () => {};
@@ -87,6 +98,7 @@ class Chase {
    * @type {String}
    */
   set color(color) {
+    if (History.on) History.record(this, 'color');
     this._color = color;
   }
 
@@ -100,6 +112,7 @@ class Chase {
    * @type {Number}
    */
   set duration(duration) {
+    if (History.on) History.record(this, 'duration');
     this._duration = duration != null ? duration : DEFAULT_CHASE_DATA.DURATION;
   }
 
@@ -113,11 +126,40 @@ class Chase {
    * @type {Number}
    */
   set trigger(trigger) {
+    if (History.on) History.record(this, 'trigger');
     this._trigger = trigger != null ? trigger : DEFAULT_CHASE_DATA.TRIGGER;
   }
 
   get trigger() {
     return this._trigger || DEFAULT_CHASE_DATA.TRIGGER;
+  }
+
+  /**
+   * Chase name
+   *
+   * @type {String}
+   */
+  set name(name) {
+    if (History.on) History.record(this, 'name');
+    this._name = name;
+  }
+
+  get name() {
+    return this._name;
+  }
+
+  /**
+   * The chase's Quantize, an option index (see CHASE_QUANTIZE_BEATS)
+   *
+   * @type {Number}
+   */
+  set quantize(quantize) {
+    if (History.on) History.record(this, 'quantize');
+    this._quantize = quantize;
+  }
+
+  get quantize() {
+    return this._quantize;
   }
 
   /**
@@ -222,6 +264,7 @@ class Chase {
    *
    * @public
    * @param {Boolean} state chase's cueing state
+   * @param {Function} [onReadyCallback] called when the chase actually starts (after its Quantize)
    */
   cue(state, onReadyCallback = () => {}) {
     this.state = state;
@@ -235,15 +278,51 @@ class Chase {
     } else if (this.animationId != null) {
       this.elapsed = 0;
       this.cues.forEach((cueItemPool) => {
-        cueItemPool.cue.state = 0;
-        cueItemPool.cue.chaseActive = false;
-        cueItemPool.cue.cue(false);
+        const { cue } = cueItemPool;
+        cue.chaseActive = false;
+        // Stopped (by hand or at a One Shot's end): its items hand their families back
+        cue.releaseItem();
+        cue.cue(false);
       });
       Live.remove(this.animationId);
       this.onEnd();
       this.animationId = null;
       this.deltaStart = null;
     }
+  }
+
+  /**
+   * Whether a chase item runs on into the next loop: a Loop chase, the item reaching the chase's
+   * end, and its cue holding an item at bar 0 (they play as one across the loop)
+   *
+   * @public
+   * @param {Object} cueItemPool the cue's lane (`items`)
+   * @param {CueItem} item one of its items
+   * @returns {Boolean}
+   */
+  runsOn(cueItemPool, item) {
+    if (this.trigger !== CHASE_TRIGGER_STYLES.LOOP) return false;
+    if (item.tick + item.length < this.duration * this.barSubDiv) return false;
+    const { items } = cueItemPool;
+    for (let i = 0; i < items.length; i++) if (items[i].tick === 0) return true;
+    return false;
+  }
+
+  /**
+   * Whether a chase item continues the previous loop: a Loop chase, the item at bar 0, and its cue
+   * holding an item that reaches the chase's end (they play as one across the loop)
+   *
+   * @public
+   * @param {Object} cueItemPool the cue's lane (`items`)
+   * @param {CueItem} item one of its items
+   * @returns {Boolean}
+   */
+  continues(cueItemPool, item) {
+    if (this.trigger !== CHASE_TRIGGER_STYLES.LOOP || item.tick !== 0) return false;
+    const end = this.duration * this.barSubDiv;
+    const { items } = cueItemPool;
+    for (let i = 0; i < items.length; i++) if (items[i].tick + items[i].length >= end) return true;
+    return false;
   }
 
   /**
@@ -256,41 +335,47 @@ class Chase {
     if (this.deltaStart == null) {
       this.deltaStart = time;
     }
-    const t = time - this.deltaStart;
+    let t = time - this.deltaStart;
     this.elapsed = Math.min(Math.max(t, 0), this.durationMSec);
 
     if (t >= this.durationMSec) {
       switch (this.trigger) {
         case CHASE_TRIGGER_STYLES.LOOP:
+          // The next loop plays from this tick: items at bar 0 start (or run on) now
           this.deltaStart = time;
+          t = 0;
+          this.elapsed = 0;
           break;
         case CHASE_TRIGGER_STYLES.ONE_SHOT:
+          // The items still playing reach their end (their Fade Out done) before the chase stops
+          this.cues.forEach((cueItemPool) => cueItemPool.cue.endItem());
           this.cue(false);
           return;
         default: break;
       }
     }
-    /**
-     * TODO: Check this whole routine, it does not seem efficient.
-     * Also, setting cue state to 1 for scenes when cue item is running seems to
-     * break a lot of things. Have a look into it.
-     */
-    this.cues.forEach((cueItemPool) => {
+    // Each cue plays the item under the playhead (its fades within the item); leaving its item
+    // plays the item's end once
+    const { cues } = this;
+    for (let i = 0; i < cues.length; i++) {
+      const cueItemPool = cues[i];
+      const { cue, items } = cueItemPool;
       let active = false;
-      cueItemPool.items.forEach((item) => {
-        if (
-          t >= item.tick * this.tickDuration
-          && t <= (item.tick + item.length) * this.tickDuration
-        ) {
-          item.update(t - (item.tick * this.tickDuration));
+      for (let j = 0; j < items.length; j++) {
+        const item = items[j];
+        const start = item.tick * this.tickDuration;
+        if (t >= start && t < (item.tick + item.length) * this.tickDuration) {
+          // The chase NOW names when one of its items holds a family
+          cue.itemChase = this;
+          item.update(t - start, this.continues(cueItemPool, item), this.runsOn(cueItemPool, item));
           active = true;
-        } else {
-          cueItemPool.cue.state = 0;
+          break;
         }
-      });
-      // Play indicator and activity meter: `state` can't be used (see Scene relative fades)
-      cueItemPool.cue.chaseActive = active;
-    });
+      }
+      if (!active && cue.itemActive) cue.endItem();
+      // Play indicator and activity meter: an item a Replace cue turned off isn't playing
+      cue.chaseActive = active && !cue.itemCut;
+    }
   }
 
   /**
@@ -318,7 +403,13 @@ class Chase {
     let cueItemPool = this.cues.find((pool) => pool.cue.id === data.cue.id);
     if (!cueItemPool) {
       cueItemPool = new CueItemPool(data);
-      this.cues.push(cueItemPool);
+      const lane = cueItemPool;
+      const index = this.cues.length;
+      History.change(
+        () => reactive(this).removeLane(lane),
+        () => reactive(this).insertLane(lane, index),
+        () => this.cues.push(lane),
+      );
     }
   }
 
@@ -332,24 +423,36 @@ class Chase {
     const cueItemPoolIndex = this.cues.findIndex(
       (cueItemPool) => cueItemPool.cue.id === cueItemData.id,
     );
-    this.cues[cueItemPoolIndex].clearAll();
-    this.cues.splice(cueItemPoolIndex, 1);
+    if (cueItemPoolIndex < 0) return;
+    // The lane is taken out whole (its items kept), so Undo puts it back as it was
+    const lane = this.cues[cueItemPoolIndex];
+    History.change(
+      () => reactive(this).insertLane(lane, cueItemPoolIndex),
+      () => reactive(this).removeLane(lane),
+      () => this.cues.splice(cueItemPoolIndex, 1),
+    );
   }
 
   /**
-   * Manually remove chase instance reference from memory
+   * Puts a cue's lane back at an index (Undo)
    *
-   * @private
-   * @param {Object} instance handle to chase instance to be freed
+   * @public
+   * @param {Object} lane CueItemPool
+   * @param {Number} index
    */
-  static deleteInstance(instance) {
-    if (instance.animationId != null) {
-      Live.remove(instance.animationId);
-    }
-    Object.keys(instance).forEach((prop) => {
-      delete instance[prop];
-    });
-    instance = null;
+  insertLane(lane, index) {
+    this.cues.splice(Math.min(index, this.cues.length), 0, lane);
+  }
+
+  /**
+   * Takes a cue's lane out (Undo)
+   *
+   * @public
+   * @param {Object} lane CueItemPool
+   */
+  removeLane(lane) {
+    const index = this.cues.findIndex((pool) => toRaw(pool) === toRaw(lane));
+    if (index > -1) this.cues.splice(index, 1);
   }
 }
 

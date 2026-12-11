@@ -214,7 +214,8 @@ fixture body stands in front of it.
 ### Requirement: Gobos show in the haze at High quality
 At the High quality level, the system SHALL show each beam's gobo pattern in the haze as shafts
 of light that match the pattern projected on the floor, turning with gobo rotation and blurring
-with focus or frost. At Medium the gobo SHALL only soften the beam.
+with focus or frost. At Medium the gobo SHALL only soften the beam, and never darken a beam seen
+along it; an open beam SHALL not be softened.
 
 #### Scenario: Gobo shafts
 - **GIVEN** quality High, haze density above 0 and a fixture showing a dotted gobo
@@ -224,6 +225,11 @@ with focus or frost. At Medium the gobo SHALL only soften the beam.
 #### Scenario: Rotating gobo in the haze
 - **WHEN** that fixture's gobo rotates
 - **THEN** the shafts in the haze turn with the pattern on the floor
+
+#### Scenario: Looking up a wide beam at Medium
+- **GIVEN** quality Medium and a 60° blinder at full aimed at the camera, the camera inside its
+  beam
+- **THEN** the haze brightens smoothly toward the lens, with no darker disc around it
 
 ### Requirement: Haze settings
 The system SHALL replace the Fogging settings with a Haze Density setting (0-100), saved in the
@@ -260,8 +266,11 @@ always showed in the air; their fog settings are ignored.
 ### Requirement: Bloom and lens glow
 The system SHALL draw a glow on the lens of each lit fixture at the Low, Medium and High levels,
 sized from the lens and scaled by the beam's intensity and light output, and SHALL add a soft bloom
-around bright beams and lenses at Medium and High. Cells that only glow SHALL get a glow sized from the cell, as bright as a lens's whatever their
-light output.
+around bright beams and lenses at Medium and High. A lens seen from inside its own beam SHALL
+glare: larger and brighter with the fixture's light output; seen from outside its beam, it SHALL
+only glow dimly. A wide beam SHALL glare from anywhere in its cone, a narrow one only near its
+axis. Cells that only glow SHALL get a glow sized from the cell, as bright as a lens's whatever
+their light output.
 
 #### Scenario: Lens glow
 - **WHEN** a fixture's dimmer goes from 0 to 255
@@ -276,6 +285,17 @@ light output.
 - **THEN** each pixel glows small and bright, and the bar blends with the moving head instead of
   outshining it
 
+#### Scenario: A blinder seen from the audience
+- **GIVEN** a 60° blinder at full, aimed at the audience
+- **WHEN** the camera is 20° off its axis, inside its beam
+- **THEN** its face glares, larger and brighter than a Sharpy's lens seen from the same angle off
+  the Sharpy's axis
+
+#### Scenario: A narrow beam off axis
+- **GIVEN** a Sharpy at full
+- **WHEN** the camera moves from its axis to 20° off it
+- **THEN** its lens goes from a strong glare to a dim glow
+
 ### Requirement: Air beam detail adapts first
 With the quality setting on Auto at the High level, the system SHALL lower the detail of the air
 beams before lowering the lighting resolution or the level.
@@ -286,14 +306,22 @@ beams before lowering the lighting resolution or the level.
 - **THEN** the air beams lose detail first, and the resolution drops only if frames are still slow
 
 ### Requirement: Wider beams spread the same light
-The system SHALL keep a beam's total light constant across its field angle: zooming a fixture wider
-SHALL make its footprint and its beam in the air dimmer per area, and zooming narrower SHALL make
-them brighter, within limits so very narrow or very wide beams stay visible.
+The system SHALL keep a beam's total light constant across its field angle: its light per solid
+angle SHALL scale with 1 / tan² of its half angle, relative to a 25° beam, so zooming wider makes
+its footprint and its beam in the air dimmer per area and zooming narrower makes them brighter.
+Limits SHALL only apply far outside real fixtures (a factor of 0.005 to 200), so a 4° beam is
+brighter per area than a 10° one and a 60° flood dimmer than a 30° wash.
 
 #### Scenario: Zoom out
 - **GIVEN** a fixture lighting the floor with its dimmer at 255
 - **WHEN** its zoom goes from its narrowest to its widest field angle
 - **THEN** its footprint grows and gets dimmer, and its beam in the air gets fainter
+
+#### Scenario: Narrow beam beside a wide one
+- **GIVEN** a Sharpy (3.8°, 7,950 lm) and a MAC Aura at its widest zoom, side by side at full
+  pointing up in haze
+- **THEN** the Sharpy's shaft is brighter per pixel than the Aura's beam, which is wider and
+  fainter
 
 ### Requirement: Beams look smooth and directional
 The system SHALL draw beams in the air with soft edges and without visible grain or blocky steps at
@@ -499,11 +527,11 @@ toward white where it is brightest, instead of clipping in its colour.
 
 ### Requirement: Brightness follows the fixture's light output
 The system SHALL scale each beam's light on surfaces and in the haze by its fixture's light output
-(GDTF luminous flux; OFL bulb lumens, else 30 lm per watt of its power, else 3,000 lm), on a
-compressed scale (square root,
-relative to 5,000 lm) and within limits, so fixtures keep their order and faint ones stay visible. The cells of a multi-cell fixture SHALL share
-its light: a cell carries its own luminous flux (GDTF) or the fixture's lumens divided by its cells
-(OFL).
+(GDTF luminous flux; OFL bulb lumens, else 15 lm per watt of its power for strobes and 30 lm per
+watt for other fixtures, blinders included, else 3,000 lm), in proportion to it (relative to
+5,000 lm) within a factor of 0.02 to 20, so fixtures keep their order and their ratio. The cells of
+a multi-cell fixture SHALL share its light: a cell carries its own luminous flux (GDTF) or the
+fixture's lumens divided by its cells (OFL).
 
 #### Scenario: Small PAR beside a large spot
 - **GIVEN** a 2,000 lm PAR and a 20,000 lm spot at the same dimmer and zoom
@@ -512,6 +540,14 @@ its light: a cell carries its own luminous flux (GDTF) or the fixture's lumens d
 #### Scenario: Pixel bar
 - **GIVEN** an OFL pixel bar of 12 pixels and 3,000 lm
 - **THEN** each pixel lights as a 250 lm source
+
+#### Scenario: Strobe without lumen data
+- **GIVEN** an OFL strobe rated 1,200 W with no bulb lumens
+- **THEN** it lights as an 18,000 lm source
+
+#### Scenario: Blinder without lumen data
+- **GIVEN** an OFL blinder rated 229 W with no bulb lumens
+- **THEN** it lights as a 6,870 lm source
 
 ### Requirement: Glowing cells spill light on nearby surfaces
 The system SHALL light the surfaces near a fixture's glowing cells (pixels, panels and other cells
@@ -523,3 +559,20 @@ grouped by neighbourhood, at most 4 groups per fixture), without drawing a beam 
 - **WHEN** the quality is Low, Medium or High
 - **THEN** the floor under it glows faintly red on the left and blue on the right, and no beam shows
   in the haze
+
+### Requirement: Bright footprints keep their pattern
+The system SHALL keep a beam's footprint on the floor and the set readable however bright the beam
+is: a narrow, powerful beam's spot SHALL show its gobo and its falloff toward the rim instead of
+clipping to a flat white disc, at every quality level that lights surfaces.
+
+#### Scenario: Gobo from a Sharpy
+- **GIVEN** a Sharpy at full with a gobo, aimed at the floor from 8 m
+- **THEN** the gobo's pattern shows inside its spot, with dark parts darker than the lit parts
+
+### Requirement: Bright lenses keep their colour
+The system SHALL keep the colour of a beam's lens glow and bloom as bright as the beam gets: a
+tungsten or coloured lens SHALL pale toward white when very bright, never shift to another hue.
+
+#### Scenario: Tungsten ring seen into the lenses
+- **GIVEN** a ring of Sharpys at full on CTO, seen looking into their lenses
+- **THEN** their lens glows and bloom are warm white or amber, never orange-red

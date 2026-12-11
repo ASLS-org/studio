@@ -15,12 +15,12 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 | `fixture_shapes.js` | pure: body role and shape per node (GDTF primitive, else role), synthesized trees for OFL fixtures (moving heads keep the bundled model's proportions, pivot at the origin), mesh detail per quality level (`modelDetail`: detail order and triangle budget) |
 | `fixture_meshes.js` | unit meshes per body shape (box, cylinder, sphere, conventional, scanner, base, yoke, head), GDTF axes, built on first use |
 | `fixture_models.js` | GDTF fixture meshes from the imported file (patch entry `models`): glTF or 3DS (texture maps skipped) baked into one unit-box geometry in GDTF axes with its centre, cached per `type|file|folder` |
-| `beam_state.js` | per-beam float texture, 13 texels per row (cone matrix, inverse, colour, gobo, floor footprint, origin, lens radius and light output = summed cell flux / 10,000 lm), rewritten each frame; read by every lighting pass |
+| `beam_state.js` | per-beam float texture, 13 texels per row (cone matrix, inverse, colour, gobo, floor footprint, origin, lens radius and light output = summed cell flux / 5,000 lm, linear), rewritten each frame; read by every lighting pass |
 | `stage_lighting.js` | quality levels: Guides (unlit), Low (floor decals), Medium/High (deferred light volumes on receivers at a resolution scale), beam guides; object layers RECEIVER/OCCLUDER |
 | `gobos.js`, `gobo_patterns.js` | shared gobo texture array: built-in patterns (pure module, also used by the GDTF bundle generator), then GDTF wheel images (`goboImageLayer`, up to 64 layers) |
 | `beam_shading.js` | GLSL shared by every beam pass (beam state reads, gobo lookup, light falloff), cone hull geometry, `ACCUM` |
-| `air_beams.js` | beams in the haze: cone cut at the lens (hull widened in the vertex shader), inverse-square falloff from the apex behind the lens, soft knee per beam; closed form (Low, Medium + soft gobo) or raymarch with the gobo (High), uniform haze, 1/2 or full buffer, depth-aware upsample |
-| `bloom.js` | lens glow sprites (Low and up) and bloom from the air buffer and lens glows (Medium, High) |
+| `air_beams.js` | beams in the haze: cone cut at the lens (hull widened in the vertex shader), inverse-square falloff from the apex behind the lens, soft knee per beam; closed form over 4 pieces (Low; Medium adds a soft gobo averaged over the pieces by their light, open beams untouched) or raymarch with the gobo (High), uniform haze, 1/2 or full buffer, depth-aware upsample |
+| `bloom.js` | lens glow sprites (Low and up) and bloom from the air buffer and lens glows (Medium, High); a lens glares only from inside its beam's field (fading over `GLARE_FADE` past it to a dim side glow), growing with log2 of its light output; the bright-pass thresholds the brightest channel and scales the colour (per channel would shift hue) |
 | `quality.js` | quality settings in `localStorage` (never in `showData`): level, lighting scale, guides, render scale (pixel ratio, default 0.8); starting level from the device, `QualityGovernor` for Auto |
 | `controls.js` | TransformControls (translate/rotate) for fixture placement. `Visualizer.warmUp()` draws one frame with a fixture selected at boot, so the gizmo and selection box programs never compile mid-show |
 | `instance_highlight.js` | selection outline |
@@ -40,8 +40,9 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
   into models.
 - An edit pose (`fixture_pose` with `reattach`, e.g. `Fixture.setPose`) puts the gizmo back on the
   whole selection, so editing several fixtures keeps them all attached.
-- Gizmo keys (T, R, H, Escape, Ctrl+Z) are `Controls.handlesKey` / `handleKey`, registered by the
-  visualizer fragment with `$keyboard.addShortcut`: no `window` listener.
+- Gizmo keys (T, R, H, Escape; a move applies on release, Ctrl+Z is Undo) are
+  `Controls.handlesKey` / `handleKey`, registered by the visualizer fragment with
+  `$keyboard.addShortcut`: no `window` listener.
 - Per-frame code (`update(t)`, setters called each tick) must not allocate: reuse vectors, colours
   and materials. Dispose geometries, materials and textures when removing instances.
 - Render on demand: `Visualizer.render()` draws only when `needsRender` is set (DMX change, camera
@@ -50,6 +51,12 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
   the picture must call `visualizer.invalidate()`.
 - Tone curve: `NeutralToneMapping` for the scene and the surface light; air beams and lens glows
   use `ROLLOFF_GLSL` (beam_shading.js), which keeps hues and pales toward white past the knee.
+- Brightness (as of 2026-12-10, `fix-beam-brightness`, `fix-wide-beams`): `beamPower` = light
+  output (lumens / 5,000, linear, 0.02-20; OFL without lumens: 30 lm/W, 15 when the main
+  category is Strobe) × 1 / tan² of the half angle relative to 25° (0.005-200). A 25°, 5,000 lm beam is 1. Haze has a soft knee per beam
+  (`AIR_KNEE`); surfaces one on the beam's level above normal (`SURFACE_START`, `SURFACE_KNEE`),
+  applied before the gobo so patterns keep their contrast. `app:check --only brightness` holds
+  the order (Sharpy shaft above washes, PARs and blinders) and a readable gobo spot.
 - There are no three.js lights for fixtures. Beam light comes from `stage_lighting.js`; a surface
   lit by beams registers with `lighting.addReceiver(mesh, albedoMaterial)`, and fixture bodies sit on
   the OCCLUDER layer. The world floor is the plane z = 0.

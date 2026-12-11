@@ -8,19 +8,19 @@ it. The rest of the manual only describes what works. Found something else? Repo
 
 | What doesn't work | Workaround |
 | --- | --- |
-| Connections and universe streams aren't saved with the show | After opening a show or reloading Studio, connect again in **Preferences → Outputs** and set each universe's **Output** and **Stream** again |
-| **SACN**: the current gateway answers "Unsupported protocol" | Use Art-Net; most sACN nodes also accept Art-Net |
-| **DMX512** (USB and serial interfaces), **KINET**, **MODBUS**, **OSC** and **RAW** aren't verified yet | Prefer an Art-Net node |
-| **Baud**, **Serial port**, **Priority** and **TTL** may not reach the gateway; changing **Interface** may not take effect until streaming restarts | Keep the defaults; stop and start streaming after a change |
-| Deleting a connection can raise an error | Leave unused connections in the list; they're gone after a reload anyway |
+| **sACN**: the bundled gateway doesn't send it yet, and shows no error | Use Art-Net; most sACN nodes also accept Art-Net |
+| **DMX512** (USB and serial interfaces), **KiNET**, **Modbus**, **OSC** and **Raw** aren't verified yet | Prefer an Art-Net node |
+| Studio can't tell which protocols a gateway supports, so it offers them all | Check [What's verified](/rig/outputs#what-s-verified) |
+| A gateway can't carry any number of universes changing at once. The limit depends on its computer: on one laptop, 256 when plugged in, but only 64 on battery in low power mode. Above it, frames are skipped and OUTPUT turns amber | Plug the gateway's computer in, close other programs, or share the universes between gateways on several computers |
 
 ## Programming
 
 | What doesn't work | Workaround |
 | --- | --- |
-| The group pool's **dimmer** knob, **Isolate** and **Blackout**, and the master column's knob and buttons, don't change the output | Stop a group's cues and chases to darken it; keep a dark scene to click |
-| In **Scene Fixtures**, <kbd>Ctrl</kbd>+click selecting several fixtures doesn't work in a group's first cue (the top-left slot) | Set that cue's fixtures one at a time |
+| In **Scene Fixtures**, <kbd>Ctrl</kbd>+click selecting several fixtures doesn't work in a group's first cue (the one selected when the group opens) | Set that cue's fixtures one at a time |
+| A cue made for **Intensity** doesn't dim fixtures with no dimmer channel (RGB-only PARs, pixel bars): their brightness is their colour | Use a **Colour** cue for them |
 | Opening a scene of a group whose fixtures aren't the show's first ones can log an error | The scene panel works anyway |
+| **Beam palettes** saved in an older show can't be picked or changed: there are no Beam presets | Scenes that use them keep their values. Set the beam with the channel faders |
 
 ## Patch Bay
 
@@ -39,7 +39,7 @@ it. The rest of the manual only describes what works. Found something else? Repo
 
 | What doesn't work | Workaround |
 | --- | --- |
-| No undo | Export the show before big changes ([Showfiles](/rig/showfiles#where-your-show-lives)) |
+| Undo forgets every change when Studio reloads or opens another show | Open an earlier save from [Versions](/rig/showfiles#versions), or export before big changes |
 | Studio keeps one show: a new or opened show replaces it at once | Export the current show first |
 
 ## Desktop App and the Rest

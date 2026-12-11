@@ -22,7 +22,7 @@
  * @property {?String} geometry Name of the geometry node the channel drives (see GeometryNode),
  * null for the whole fixture
  * @property {Number} [defaultValue=0] DMX value the channel starts at once patched (GDTF home
- * value; OFL channels start at 0)
+ * value; OFL Pan and Tilt start at the centre, 127 and fine 128, the other OFL channels at 0)
  */
 
 /**

@@ -1,4 +1,6 @@
 import Group from './group.model';
+import History from './history';
+import { reactive } from '../utils/reactivity';
 
 /**
  * @class GroupPool
@@ -49,7 +51,7 @@ class GroupPool {
    * @param {Object} group group instance
    */
   addExisting(group) {
-    this.groups.push(group);
+    this.add(group);
   }
 
   /**
@@ -65,8 +67,35 @@ class GroupPool {
     if (!group.id) {
       group.id = this.genGroupId();
     }
-    this.groups.push(group);
+    this.add(group);
     return group;
+  }
+
+  /**
+   * Appends a group, as an undoable change
+   *
+   * @private
+   * @param {Object} group
+   */
+  add(group) {
+    const index = this.groups.length;
+    History.change(
+      () => reactive(this).delete(group),
+      () => reactive(this).insert(group, index),
+      () => this.groups.push(group),
+      'Add Group',
+    );
+  }
+
+  /**
+   * Puts a group back at an index (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {Object} group
+   * @param {Number} index
+   */
+  insert(group, index) {
+    this.groups.splice(Math.min(index, this.groups.length), 0, group);
   }
 
   /**
@@ -78,11 +107,16 @@ class GroupPool {
   delete(group) {
     const groupIndex = this.groups.findIndex((item) => item.id === group.id);
     if (groupIndex > -1) {
-      group?.chasePool?.clearAll();
-      group?.cuePool?.clearAll();
-      group?.fixturePool?.clearAll();
-      this.groups.splice(groupIndex, 1);
-      Group.deleteInstance(group);
+      // Its playback stops; its cues, chases and fixtures stay with it, so Undo puts it back whole
+      History.change(
+        () => reactive(this).insert(group, groupIndex),
+        () => reactive(this).delete(group),
+        () => {
+          group.stopPlayback();
+          this.groups.splice(groupIndex, 1);
+        },
+        'Delete Group',
+      );
     } else {
       throw new Error('Could not find group in group pool');
     }
