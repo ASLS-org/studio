@@ -8,6 +8,8 @@ import ModelInstancer from './model_instancer';
 import SceneManager from './scene_manager';
 import AnimationManager from './animation_manager';
 import Controls from './controls';
+import CameraMoves from './camera_moves';
+import ViewGizmo from './view_gizmo';
 import GeometryFixture from './geometry_fixture';
 import FixtureRenderer from './fixture_renderer';
 import InfiniteGridHelper from './grid';
@@ -98,7 +100,7 @@ class Visualizer {
    * @param {Object} domElement handle to domElement to be used by the WEBGL renderer
    * @param {Object} [options]
    * @param {Boolean} [options.showcase=false] Presentation mode (the user manual's hero): no
-   * editor helpers (grid, axes, orbit and transform controls, stats), a plain matte floor, no
+   * editor helpers (grid, view gizmo, orbit and transform controls, stats), a plain matte floor, no
    * render loop of its own (the caller calls render(t)), and quality settings that are neither
    * read from nor written to this device's storage
    * @param {Object} [options.quality] Quality settings to use instead of the stored ones
@@ -140,8 +142,14 @@ class Visualizer {
     this.finalComposer = null;
     this.globalBrightness = 100;
     this.globalLightHandle = null;
-    this.autoRotate = false;
-    this.autoFocus = true;
+    /**
+     * The camera's moves besides the operator's own (views, Home, Frame; see camera_moves.js)
+     */
+    this.moves = null;
+    /**
+     * The world axes in a corner of the view; clicking an end asks for that view
+     */
+    this.viewGizmo = null;
     this.stats = new Stats();
     this.stats.showPanel(0);
     this.stats.dom.style.position = 'absolute';
@@ -163,6 +171,8 @@ class Visualizer {
     if (!this.showcase) {
       Controls.init(this.camera, this.domElement, this.controls);
       Controls.handle.addEventListener('change', this.invalidate);
+      this.viewGizmo = new ViewGizmo(this.domElement.parentElement, (axis) => this.moves.view(axis));
+      this.viewGizmo.update(this.camera);
       this.startRender();
     }
     this.main();
@@ -256,32 +266,6 @@ class Visualizer {
    *
    * @type {Number}
    */
-    set autoFocus(value) {
-      Controls.autoFocus = value;
-    }
-  
-    get autoFocus() {
-      return Controls.autoFocus;
-    }
-
-  /**
-   * Controls auto-rotation state
-   * 
-   * @type {Boolean}
-   */
-  set autoRotate(value) {
-    if(this.controls){
-      this.controls.autoRotate = value;
-    }
-  }
-
-  get autoRotate(){
-    if(this.controls){ 
-      return this.controls.autoRotate
-    }
-    return false;
-  }
-
   /**
    * Quality setting index (see QUALITY_OPTIONS): Auto, Guides, Low, Medium, High
    *
@@ -412,15 +396,7 @@ class Visualizer {
       hazeDensity: this.hazeDensity,
       exposure: this.exposure,
       globalBrightness: this.globalBrightness,
-      autoRotate: this.autoRotate,
     };
-  }
-
-  /**
-   * Recenters the camera to point at (0,0,0)
-   */
-  recenter(){
-    Controls.setFocus(false);
   }
 
   /**
@@ -487,22 +463,7 @@ class Visualizer {
     gridHelper.position.setZ(-0.3);
     SceneManager.add(gridHelper);
 
-    const axesHelper = new THREE.AxesHelper(2);
-
-    axesHelper.material.depthTest = false;
-    axesHelper.renderOrder = 999;
-
-    axesHelper.material.transparent = true;
-    axesHelper.material.opacity = 0.8;
-
-    axesHelper.setColors(
-      new THREE.Color('#ff4d4d'), // X
-      new THREE.Color('#4dff88'), // Y
-      new THREE.Color('#4da6ff')  // Z
-    );
-
     this.addFloor(texture);
-    SceneManager.add(axesHelper);
   }
 
   /**
@@ -592,12 +553,16 @@ class Visualizer {
   prepareControls() {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.screenSpacePannning = false;
-    this.controls.minDistance = 5;
+    this.controls.minDistance = 1;
     this.controls.maxDistance = 100;
     this.controls.maxPolarAngle = Math.PI;
-    this.controls.autoRotate = this.autoRotate;
-    this.controls.autoRotateSpeed = 5
+    this.moves = new CameraMoves(
+      this.camera,
+      this.controls,
+      () => this.fixtureRenderer && this.fixtureRenderer.instances,
+    );
     AnimationManager.add(() => {
+      this.moves.update();
       this.controls.update();
     });
   }
@@ -663,6 +628,7 @@ class Visualizer {
       this.lastView.copy(this.camera.matrixWorld);
       this.lastProjection.copy(this.camera.projectionMatrix);
       this.needsRender = true;
+      if (this.viewGizmo) this.viewGizmo.update(this.camera);
     }
     if (!this.needsRender) {
       this.lastFrameAt = null;

@@ -5,7 +5,7 @@ go to your lights: every fader, scene, effect and chase shows there as it plays.
 
 - **program without the lights**: on a laptop, on the train, before load-in;
 - **check what you patched**: each fixture where it hangs, pointing the right way;
-- **see what a cue does** before you play it on stage, and show it to others (record a clip).
+- **see what a cue does** before you play it on stage, and show it to others.
 
 In this manual, the visualizer is the floating card at the bottom right of the page: Studio's real
 visualizer, on the demo rig (four moving heads 6 m up). While a preview that drives the rig runs, it
@@ -24,18 +24,34 @@ comes next to it, so you see what each fader, cue and chase does.
 | Orbit around the stage | Drag with the left mouse button |
 | Move the view (pan) | Drag with the right mouse button: the point you orbit around moves too |
 | Zoom | Scroll |
+| Look from the front, a side, the back or the top | Click an end of the **view gizmo**, the axes at the top right: rest the pointer on an end to see its view |
 
-Try it on the card: drag, scroll, then look at the beams from the side to see how far they fan
-out.
+The camera only moves when you ask: selecting fixtures, dragging them or switching views leaves it
+where it is. Try it on the card: drag, scroll, then click the gizmo's ends to see the rig from each
+side.
+
+The view gizmo turns with the camera. Its axes follow the stage: **X** from left to right as the
+audience sees it, **Y** from the audience to the back of the stage, **Z** up. The ends with a
+letter point the positive way:
+
+| End | View |
+| --- | --- |
+| −Y (no letter, teal) | **Front**: from the audience |
+| Y | **Back** |
+| −X / X | **Left** / **Right**, as the audience sees them |
+| Z | **Top**: straight down, the back of the stage at the top |
+| −Z | **Below** |
 
 In Studio's visualizer header:
 
 | Button | Description |
 | --- | --- |
-| **auto-focus** | When on, selecting fixtures flies the camera to them |
-| **auto-rotate** | Turns the camera slowly around the stage, for a showcase |
-| **record** | Records the view as a video (WebM), downloaded when you click it again; the timer shows the length |
+| **Home** (<kbd>Home</kbd>) | Looks at the whole rig from the audience side, from above. Studio opens on this view |
+| **Frame** (<kbd>.</kbd>) | Brings the selected fixtures into view, from the direction you look at them; with nothing selected, the whole rig. Double-click a fixture in the patch bay or a fixture pool to select and frame it |
 | **Hide** | Folds the visualizer to give the group pool the room; click its icon to bring it back |
+
+The keys do nothing while you type in a field or a popup is open. Moving the view yourself stops
+a Home or Frame move halfway.
 
 > **Note:** The visualizer lives in Studio's window: a separate visualizer window for a second
 > screen isn't available yet ([Known limitations](/reference/limitations#visualizer)).

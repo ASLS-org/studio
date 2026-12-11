@@ -12,35 +12,15 @@
       <uk-spacer />
       <uk-button
         v-show="!hidden"
-        v-model="recording"
-        square
-        :label="`record 00:${timer.toString().padStart(2, 0)}`"
-        :value="false"
-        toggleable
-        color="var(--accent-maroon)"
-        @click="handleRecording"
+        icon="home"
+        label="Home"
+        @click="goHome"
       />
       <uk-button
         v-show="!hidden"
-        v-model="autoRotate"
-        square
-        label="auto-rotate"
-        :value="false"
-        toggleable
-        icon="goborotation"
-        color="var(--accent-violet)"
-        @click="toggleAutoRotation"
-      />
-      <uk-button
-        v-show="!hidden"
-        v-model="autoFocus"
-        square
-        label="auto-focus"
-        :value="false"
-        toggleable
         icon="focus"
-        color="var(--accent-blue)"
-        @click="toggleAutoFocus"
+        label="Frame"
+        @click="frameSelection"
       />
       <uk-button
         v-show="!hidden"
@@ -57,22 +37,25 @@
       />
     </uk-flex>
 
-    <canvas
+    <!-- The canvas and what floats over it (the view gizmo) -->
+    <div
       v-show="!hidden"
-      id="visualizer"
-      ref="visualizer"
-      class="visualizer"
-    />
+      class="stage"
+    >
+      <canvas
+        id="visualizer"
+        ref="visualizer"
+      />
+    </div>
   </uk-flex>
 </template>
 
 <script>
 import { markRaw } from 'vue';
+import { matchShortcut } from '@/views/utils/platform';
 import Visualizer from '@/plugins/visualizer/visualizer';
 import EventBus from '@/plugins/eventbus';
 import Controls from '@/plugins/visualizer/controls';
-
-const MAX_RECORDING_TIME_S = 15;
 
 export default {
   name: 'VisualizerFragment',
@@ -94,38 +77,6 @@ export default {
        * Visibility state
        */
       hidden: false,
-      /**
-       * Media recorder handle
-       */
-      mediaRecorder: null,
-      /**
-       * videoStream handle
-       */
-      videoStream: null,
-      /**
-       * Video chunks
-       */
-      chunks: [],
-      /**
-       * Recording state
-       */
-      recording: false,
-      /**
-       * Recording timer
-       */
-      timer: 0,
-      /**
-       * timer timer handle
-       */
-      timerHandle: null,
-      /**
-       * Autofocus state
-       */
-      autoFocus: false,
-      /**
-       * Auto rotation state
-       */
-      autoRotate: false,
     };
   },
   computed: {
@@ -152,10 +103,11 @@ export default {
       this.$show.visualizerHandle.resize.bind(this.$show.visualizerHandle),
     ).observe(this.$refs.visualizer);
     EventBus.emit('visualizer_loaded', true);
-    this.autoFocus = this.$show.visualizerHandle.autoFocus;
-    this.autoRotate = this.$show.visualizerHandle.autoRotate;
     this.patchFrame = null;
+    this.startedHome = false;
     EventBus.on('patch_changed', this.schedulePatchUpdate);
+    EventBus.on('show_loaded', this.homeOnStart);
+    EventBus.on('visualizer_frame', this.frameFixtures);
     EventBus.on('fixture_pose', this.handleFixturePose);
     EventBus.on('fixture_transformed', this.handleFixtureTransformed);
     this.$show.visualizerHandle.fixtureRenderer.setPatch(this.$show.patchSnapshot);
@@ -166,9 +118,18 @@ export default {
       (e) => Controls.handlesKey(e),
       (e) => Controls.handleKey(e),
     );
+    // Frame (period) and Home: never while typing in a field or behind a popup ($keyboard)
+    this.removeViewKeys = [
+      this.$keyboard?.addShortcut((e) => matchShortcut(e, '.'), this.frameSelection),
+      this.$keyboard?.addShortcut((e) => matchShortcut(e, 'Home'), this.goHome),
+    ];
+    if (this.$show.ready) this.homeOnStart();
   },
   beforeUnmount() {
     if (this.removeGizmoKeys) this.removeGizmoKeys();
+    (this.removeViewKeys || []).forEach((remove) => remove && remove());
+    EventBus.off('show_loaded', this.homeOnStart);
+    EventBus.off('visualizer_frame', this.frameFixtures);
     EventBus.off('patch_changed', this.schedulePatchUpdate);
     EventBus.off('fixture_pose', this.handleFixturePose);
     EventBus.off('fixture_transformed', this.handleFixtureTransformed);
@@ -302,93 +263,59 @@ export default {
       });
     },
     /**
-     * Toggle camera auto-rotation
+     * Moves the camera to Home: the whole rig from the audience side
      *
-     * @param {Boolean} value
      * @public
      */
-    toggleAutoRotation(value) {
-      this.$show.visualizerHandle.autoRotate = value;
-      if (!value) this.$show.visualizerHandle.recenter();
+    goHome() {
+      this.$show.visualizerHandle?.moves?.home();
     },
     /**
-     * Toggle highlighted item autofocus
+     * Frames the selected fixtures (nothing selected: the whole rig)
      *
-     * @param {Boolean} value
      * @public
      */
-    toggleAutoFocus(value) {
-      this.$show.visualizerHandle.autoFocus = value;
+    frameSelection() {
+      this.frameFixtures(this.$view?.highlight?.ids || []);
     },
     /**
-     * Start canvas recording process
+     * Frames fixtures (a double-clicked fixture row asks for it)
      *
      * @public
+     * @param {Array<Number>} ids Fixture ids
      */
-    startRecording() {
-      if (!this.recording) {
-        // TODO: set this as a visualizer parameter
-        this.videoStream = this.$refs.visualizer.captureStream(24);
-        this.mediaRecorder = new MediaRecorder(this.videoStream, {
-          audioBitsPerSecond: 0,
-          videoBitsPerSecond: 600 * 1024 * 1024,
-          mimeType: 'video/webm',
-        });
-        this.mediaRecorder.start();
-        this.recording = true;
-        setTimeout(() => {
-          this.stopRecording();
-        }, (MAX_RECORDING_TIME_S * 1000));
-        this.timerHandle = setInterval(() => {
-          this.timer++;
-        }, (1000));
-        this.mediaRecorder.ondataavailable = (e) => {
-          this.chunks.push(e.data);
-        };
-        this.mediaRecorder.onstop = () => {
-          const blob = new Blob(this.chunks, { type: 'video/mp4' });
-          this.chunks = [];
-          const uri = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.download = `studio_${this.$show.name.toLowerCase()}_rec`;
-          link.href = uri;
-          link.click();
-          document.body.removeChild(link);
-        };
-      }
+    frameFixtures(ids) {
+      if (this.patchFrame) this.flushPatchUpdate();
+      this.$show.visualizerHandle?.moves?.frame(ids);
     },
     /**
-     * Stops canvas recording process
+     * Opens the view at Home once, when the show Studio starts with is in place (later shows
+     * opened leave the camera where it is)
      *
      * @public
      */
-    stopRecording() {
-      if (this.recording) {
-        this.mediaRecorder.stop();
-        this.recording = false;
-        clearInterval(this.timerHandle);
-        this.timer = 0;
-      }
-    },
-    /**
-     * Handles scene recording
-     *
-     * @public
-     */
-    handleRecording(state) {
-      if (state) {
-        this.startRecording();
-      } else {
-        this.stopRecording();
-      }
+    homeOnStart() {
+      if (this.startedHome || !this.$show.visualizerHandle?.moves) return;
+      this.startedHome = true;
+      if (this.patchFrame) this.flushPatchUpdate();
+      this.$show.visualizerHandle.moves.home(0);
     },
   },
 };
 </script>
 
 <style scoped>
-#visualizer{
+#visualizer {
+  display: block;
+  width: 100%;
+  height: 100%;
   cursor: grab;
+}
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
 }
 .visualizer {
   display: flex;
