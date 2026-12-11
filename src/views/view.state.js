@@ -70,6 +70,10 @@ export default class ViewState {
     this.modals = [];
     /** Fixtures a popup is choosing among, highlighted instead of the panel's selection */
     this.previewIds = null;
+    /** Fixtures a hovered row stands for, outlined in the 3D view (never saved) */
+    this.hoverIds = null;
+    /** Colour of that outline: the row's group or universe colour */
+    this.hoverColor = null;
     /**
      * Popups on screen, bottom to top ({ el, close, submit }): where Escape and Enter go.
      * Not reactive: DOM elements and callbacks stay raw.
@@ -371,6 +375,18 @@ export default class ViewState {
   }
 
   /**
+   * Outlines in the 3D view the fixtures a hovered row stands for, without selecting them
+   *
+   * @public
+   * @param {?Array<Number>} ids fixture ids, or null when the pointer left the row
+   * @param {?String} [color] outline colour: the row's group or universe colour
+   */
+  hoverFixtures(ids, color = null) {
+    this.hoverIds = ids && ids.length ? ids.map(Number) : null;
+    this.hoverColor = this.hoverIds ? color : null;
+  }
+
+  /**
    * Where the operator is (the panel and what it shows), for an undo step to come back to
    *
    * @type {Object} `{ panel, universeId, groupId, chaseId, cueId }`
@@ -423,6 +439,8 @@ export default class ViewState {
     this.memory = { universes: {}, groups: {} };
     this.modals = this.modals.filter((modal) => modal.owner === APP_OWNER && modal.keep);
     this.previewIds = null;
+    this.hoverIds = null;
+    this.hoverColor = null;
   }
 
   /* -------------------------------------------------------------------------------------- */

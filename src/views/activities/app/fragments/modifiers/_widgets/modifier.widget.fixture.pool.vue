@@ -15,6 +15,7 @@
       :selection="selection"
       @selection="emitSelection"
       @activate="frameFixture"
+      @hover="hoverRow"
       @delete="deleteFixtures"
       @focused="setFocus"
       @reorder="reorderFixtures"
@@ -31,6 +32,7 @@
  * @todo find a way to either improve or remove this component
  */
 import EventBus from '@/plugins/eventbus';
+import { hoverRow } from '@/views/utils/hover';
 
 export default {
   name: 'ModifierWidgetFixturePool',
@@ -76,6 +78,15 @@ export default {
     };
   },
   methods: {
+    /**
+     * Outlines in the 3D view the fixtures a hovered row stands for
+     *
+     * @public
+     * @param {?Object} item listable data of the hovered row, or null
+     */
+    hoverRow(item) {
+      hoverRow(this.$view, this.$show, item, this.$view.panel === 'universe' ? null : this.$view.group?.color);
+    },
     /**
      * Forwards the selection the operator made: fixture ids, main one first
      *
