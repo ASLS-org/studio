@@ -24,6 +24,8 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 | `quality.js` | quality settings in `localStorage` (never in `showData`): level, lighting scale, guides, render scale (pixel ratio, default 0.8); starting level from the device, `QualityGovernor` for Auto |
 | `controls.js` | TransformControls (translate/rotate) for fixture placement. `Visualizer.warmUp()` draws one frame with a fixture selected at boot, so the gizmo and selection box programs never compile mid-show |
 | `instance_highlight.js` | selection outline |
+| `camera_moves.js` | the camera's only moves besides orbit, pan and zoom: views of the view gizmo, Home (audience side, 3/4 from above), Frame (fixtures' bounds along the current direction); one swing around the target, stepped before `controls.update()`, stopped by OrbitControls' `start` |
+| `view_gizmo.js` | the world axes as an SVG over the canvas's top-right corner (not in showcase), redrawn when the camera turns; ends named on hover, clicked for a view. Not three's `ViewHelper`: it is Y-up |
 | `grid.js` | infinite grid helper |
 | `orbitcontrol.zup.patch.js` | vendored OrbitControls patched for Z-up. Don't edit or lint it |
 
@@ -43,6 +45,10 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 - Gizmo keys (T, R, H, Escape; a move applies on release, Ctrl+Z is Undo) are
   `Controls.handlesKey` / `handleKey`, registered by the visualizer fragment with
   `$keyboard.addShortcut`: no `window` listener.
+- The camera moves only when asked: the operator's orbit, pan or zoom, or `Visualizer.moves`
+  (`view`, `home`, `frame`), called by the view gizmo, the header (Home, Frame, the `.` and Home
+  keys) and `visualizer_frame` (a double-clicked fixture row). Selection, gizmo drags and panel
+  switches never move it; Studio opens at Home once (`homeOnStart`). No `AxesHelper`.
 - Per-frame code (`update(t)`, setters called each tick) must not allocate: reuse vectors, colours
   and materials. Dispose geometries, materials and textures when removing instances.
 - Render on demand: `Visualizer.render()` draws only when `needsRender` is set (DMX change, camera
@@ -65,7 +71,7 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 - Many files are `/* eslint-disable */`. Don't spread that: new modules lint clean, and imports from
   `three/examples/jsm/*` keep the explicit `.js` extension (lint override is in `.eslintrc.js`).
 - `new Visualizer(canvas, { showcase: true, quality })` is the user manual's hero mode: no
-  grid, axes, Stats, orbit or transform controls, a plain matte floor, no render loop of its own
+  grid, view gizmo, Stats, orbit or transform controls, a plain matte floor, no render loop of its own
   (the caller calls `render(t)`), and quality settings neither read from nor written to
   `localStorage`. The app never passes options; keep the default path unchanged.
 - `hazeDensity` and `exposure` are in the visualizer `showData` (older showfiles without them open
