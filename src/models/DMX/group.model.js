@@ -66,15 +66,18 @@ class Group {
   }
 
   /**
-   * Group color
+   * Group color. Its chases still in the previous colour follow it; chases given a colour of their
+   * own keep it. The colour it already has changes nothing
    *
    * @type {String}
    */
   set color(color) {
+    const previous = this.color;
+    if (color === previous) return;
     if (History.on) History.record(this, 'color');
     this._color = color;
     this.chasePool.chases.forEach((chase) => {
-      chase.color = this.color;
+      if (chase.color === previous) chase.color = this.color;
     });
   }
 
