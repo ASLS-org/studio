@@ -18,8 +18,8 @@ how the view performs (the stats panel is created but never shown).
   - **Stage** (the show): grid on or off, floor on or off and its shade, background colour.
   - **Camera** (the show): field of view, **Set Home from this view** and **Reset Home** (the
     Home that `rework-visualizer-camera` goes to).
-  - **Gizmo** (this device): move step and rotate step for the T and R gizmo (off, or e.g.
-    0.1 m and 15°).
+  - **Gizmo** (this device): move step and rotate step for the T and R gizmo (move 0.5 m as
+    today by default, rotate off; e.g. 0.1 m and 15°).
   - **Overlays** (this device): the stats panel (frames per second, frame time, draw calls) in a
     corner of the 3D view, and the view gizmo.
 - The popup keeps its shortcut (Ctrl+Shift+V) and Cancel restores the values it opened with.
@@ -37,7 +37,7 @@ how the view performs (the stats panel is created but never shown).
 - Showfile: the visualizer's saved data gains stage look, field of view and Home; older shows
   open with today's look, 50° and the default Home.
 - Unsaved marker: changing a show setting marks the show unsaved (as haze does); device settings
-  never do. Show settings are undoable.
+  never do. Show settings become undoable, haze, brightness and exposure included.
 - Live playback and timing, WSC output: none.
 - Visualizer: stats read from the renderer; grid, floor and background become settable.
 - Web vs Electron: same; device settings in `localStorage` as quality is.
