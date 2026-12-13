@@ -7406,6 +7406,257 @@ SCENARIOS.outline = async (page) => {
 };
 
 /**
+ * Visualizer settings (the real demo show): the popup's sections; the stage look and the camera
+ * saved with the show and undoable, Cancel putting them back; Set Home and Reset Home; snapping,
+ * stats and the view gizmo kept on the device across a reload; the canvas following its panel.
+ * An older show (the demo has none of the new keys) opens saved with the defaults
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.settings = async (page) => {
+  const openDemo = async () => {
+    await page.evaluate(async () => {
+      const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+      localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    });
+    await restart(page);
+  };
+  const state = () => page.evaluate(() => {
+    const { show } = window.__check;
+    const v = show.visualizerHandle;
+    show.refreshSaveState();
+    return {
+      saved: show.isSaved,
+      grid: v.grid,
+      gridShown: v.gridHelper.visible,
+      floor: v.floor,
+      floorShade: v.floorShade,
+      background: v.background,
+      sceneBackground: `#${v.gridHelper.parent.background.getHexString().toUpperCase()}`,
+      fov: v.fov,
+      cameraFov: v.camera.fov,
+      home: v.home,
+      saves: Object.keys(v.showData),
+    };
+  });
+  const popup = {
+    // Clicked in place: the click helper's mouse park at the top left would hover File open
+    open: async () => {
+      for (const [selector, text] of [['.menus .header_menu', 'Preferences'], ['.menu_list .uikit_list_item', 'Visualizer']]) {
+        const box = await page.evaluate((sel, t) => {
+          const el = [...document.querySelectorAll(sel)]
+            .find((e) => e.offsetParent && e.textContent.trim().startsWith(t));
+          const r = el.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        }, selector, text);
+        await page.mouse.click(box.x, box.y);
+        await wait(SETTLE_MS);
+      }
+      await wait(400);
+    },
+    title: () => page.evaluate(() => [...document.querySelectorAll('.popup h3')]
+      .filter((h) => h.offsetParent).map((h) => h.textContent.trim()).pop() || null),
+    section: async (name) => {
+      await click(page, '.visualizer_settings_sections .uikit_list_item', name);
+      return page.evaluate(() => ({
+        title: document.querySelector('.visualizer_settings_heading_title')?.textContent.trim(),
+        rows: [...document.querySelectorAll('.visualizer_settings_row_label')]
+          .map((e) => e.textContent.trim()),
+      }));
+    },
+    // A value set as its control would (selects and colours take typed or listed values)
+    set: (key, value) => page.evaluate((k, val) => {
+      let c = document.querySelector('.visualizer_settings').__vueParentComponent;
+      while (c && c.type.name !== 'VisualizerPopup') c = c.parent;
+      c.proxy.set(k, val);
+    }, key, value),
+    button: (label) => click(page, '.popup .popup_validation .uikit_button', new RegExp(`^${label}$`, 'i')),
+  };
+  const camera = () => page.evaluate(() => {
+    const vh = window.__check.show.visualizerHandle;
+    const from = vh.camera.position.clone().sub(vh.controls.target);
+    from.normalize();
+    const round = (n) => Math.round(n * 100) / 100;
+    return { position: vh.camera.position.toArray().map(round), from: from.toArray().map(round) };
+  });
+  const settled = () => page.waitForFunction(
+    () => !window.__check.show.visualizerHandle.moves.moving,
+    { timeout: 10000, polling: 100 },
+  );
+  const homeKey = async () => {
+    await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })));
+    await wait(100);
+    await settled();
+  };
+  const near = (a, b, tolerance = 0.05) => a.every((n, i) => Math.abs(n - b[i]) < tolerance);
+
+  await openDemo();
+  const start = await state();
+  check(
+    'a show saved before these settings opens saved, with the grid and floor on, the floor at '
+      + '100 %, the dark background, a 50° lens and no Home of its own',
+    start.saved && start.grid && start.gridShown && start.floor && start.floorShade === 100
+      && start.background === '#0C0D0A' && start.fov === 50 && start.cameraFov === 50
+      && start.home === null,
+    start,
+  );
+
+  // Preferences → Visualizer: one page per section
+  await popup.open();
+  const title = await popup.title();
+  const pages = {};
+  for (const name of ['Quality', 'Haze & light', 'Stage', 'Camera', 'Gizmo', 'Overlays']) {
+    pages[name] = await popup.section(name);
+  }
+  check(
+    'Preferences → Visualizer opens "Visualizer settings" with six sections, each with its own '
+      + 'page',
+    title === 'Visualizer settings'
+      && Object.entries(pages).every(([name, p]) => p.title === name && p.rows.length > 0)
+      && same(pages.Stage.rows, ['Grid', 'Floor', 'Floor shade %', 'Background'])
+      && same(pages.Overlays.rows, ['Stats', 'View gizmo']),
+    { title, pages },
+  );
+
+  // Stage: grid off with its checkbox, a background; saved with the show, the grid undoable
+  await popup.section('Stage');
+  await click(page, '.visualizer_settings_grid .uikit_checkbox_tickbox');
+  await popup.set('background', '#102040');
+  const stage = await state();
+  await popup.button('ok');
+  check(
+    'the Grid checkbox hides the grid and a Background colour fills the view: both saved with '
+      + 'the show, which is marked unsaved',
+    !stage.grid && !stage.gridShown && stage.sceneBackground === '#102040' && !stage.saved
+      && ['grid', 'background', 'fov', 'home'].every((k) => stage.saves.includes(k)),
+    stage,
+  );
+  await page.evaluate(async () => {
+    const History = (await window.__check.module('/src/models/DMX/history.js')).default;
+    History.undo();
+    History.undo();
+  });
+  const undone = await state();
+  check(
+    'Undo brings the background then the grid back, and the show is saved again',
+    undone.grid && undone.gridShown && undone.background === '#0C0D0A' && undone.saved,
+    undone,
+  );
+
+  // Cancel puts back what the popup opened with
+  await popup.open();
+  await popup.section('Camera');
+  await popup.set('fov', 35);
+  const narrowed = await state();
+  await popup.button('cancel');
+  const cancelled = await state();
+  check(
+    'a 35° field of view narrows the lens at once; Cancel puts back 50° and the saved show',
+    narrowed.cameraFov === 35 && cancelled.fov === 50 && cancelled.cameraFov === 50
+      && cancelled.saved,
+    { narrowed: narrowed.cameraFov, cancelled },
+  );
+
+  // Set Home from the view, then Reset Home
+  const defaultHome = await camera();
+  await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    v.camera.position.set(3, -12, 6);
+    v.controls.target.set(1, 0, 4);
+    v.controls.update();
+  });
+  await popup.open();
+  await popup.section('Camera');
+  await click(page, '.visualizer_settings_homeButtons .uikit_button', /^set from view$/i);
+  await popup.button('ok');
+  await page.evaluate(() => window.__check.show.visualizerHandle.moves.view('posZ'));
+  await wait(100);
+  await settled();
+  await homeKey();
+  const ownHome = await camera();
+  const homeSaved = await state();
+  await popup.open();
+  await popup.section('Camera');
+  await click(page, '.visualizer_settings_homeButtons .uikit_button', /^reset$/i);
+  await popup.button('ok');
+  await page.evaluate(() => window.__check.show.visualizerHandle.moves.view('posZ'));
+  await wait(100);
+  await settled();
+  await homeKey();
+  const reset = await camera();
+  check(
+    'Set From View makes the view on screen the show\'s Home (saved with it): Home flies back '
+      + 'there; Reset goes back to the rig from the audience',
+    near(ownHome.position, [3, -12, 6]) && !!homeSaved.home && !homeSaved.saved
+      && near(reset.from, defaultHome.from),
+    {
+      ownHome, home: homeSaved.home, reset: reset.from, defaultHome: defaultHome.from,
+    },
+  );
+
+  // Gizmo steps, stats and view gizmo: on this device, kept over a reload, never in the show
+  await popup.open();
+  await popup.section('Gizmo');
+  await popup.set('moveSnap', 4);
+  await popup.set('rotateSnap', 2);
+  await popup.section('Overlays');
+  await click(page, '.visualizer_settings_showStats .uikit_checkbox_tickbox');
+  await click(page, '.visualizer_settings_showViewGizmo .uikit_checkbox_tickbox');
+  await popup.button('ok');
+  const devices = () => page.evaluate(async () => {
+    const Controls = (await window.__check.module('/src/plugins/visualizer/controls.js')).default;
+    const { show } = window.__check;
+    const v = show.visualizerHandle;
+    show.refreshSaveState();
+    const panel = v.domElement.parentElement;
+    return {
+      translationSnap: Controls.handle.translationSnap,
+      rotationDegrees: Math.round((Controls.handle.rotationSnap * 180) / Math.PI),
+      stats: v.stats.dom.style.display !== 'none' && v.stats.dom.parentElement === panel,
+      gizmo: v.viewGizmo.element.style.display !== 'none',
+      inShow: Object.keys(v.showData).filter((k) => /snap|stats|gizmo/i.test(k)),
+    };
+  });
+  const set = await devices();
+  await restart(page);
+  const reloaded = await devices();
+  const reloadedSaved = (await state()).saved;
+  check(
+    'a 1 m move step and 15° rotate step snap the fixture gizmo; Stats shows over the view and '
+      + 'the view gizmo hides; all kept on this device over a reload, none in the show',
+    set.translationSnap === 1 && set.rotationDegrees === 15 && set.stats && !set.gizmo
+      && same(reloaded, set) && !set.inShow.length && reloadedSaved,
+    { set, reloaded, reloadedSaved },
+  );
+
+  // The canvas follows its panel when the window changes size
+  const sizes = [];
+  for (const [width, height] of [[1200, 800], [1600, 1000]]) {
+    await page.setViewport({ width, height });
+    await wait(800);
+    sizes.push(await page.evaluate(() => {
+      const canvas = document.querySelector('#visualizer').getBoundingClientRect();
+      const panel = document.querySelector('#visualizer').parentElement.getBoundingClientRect();
+      return [Math.round(canvas.width), Math.round(canvas.height),
+        Math.round(panel.width), Math.round(panel.height)];
+    }));
+  }
+  check(
+    'the 3D view fills its panel when the window shrinks and grows again',
+    sizes.every(([cw, ch, sw, sh]) => cw === sw && ch === sh) && sizes[0][0] < sizes[1][0],
+    sizes,
+  );
+
+  // Back to the device defaults for the next scenarios
+  await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    v.moveSnap = 3;
+    v.rotateSnap = 0;
+    v.showStats = false;
+    v.showViewGizmo = true;
+  });
+};
+
+/**
  * The real demo show (public/demo/showfiles/demo.showfile.json), not the test show: it opens
  * clean, holds what it demonstrates, and plays every cue and every Master row without an error
  * or an unsaved mark. Keep it passing when a change touches the demo or what it uses

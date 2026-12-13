@@ -127,7 +127,6 @@ export default {
     this.viewObserver = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) {
         visualizer.startRender();
-        visualizer.stats.dom.style.display = 'none';
       } else {
         visualizer.stopRender();
       }

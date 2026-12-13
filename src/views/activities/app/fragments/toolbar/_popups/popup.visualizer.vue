@@ -7,150 +7,115 @@
     @input="update()"
   >
     <uk-flex
-      v-if="$show.visualizerHandle"
-      class="body"
-      :gap="8"
-      col
+      v-if="visualizer"
+      :gap="12"
+      class="visualizer_settings"
     >
-      <uk-flex
-        :gap="8"
-        col
-        class="title"
-      >
-        <h3>Quality</h3>
-        <p class="subtitle">
-          Rendering quality on this device. Not saved in the show.
-        </p>
-      </uk-flex>
-      <uk-flex center-h>
-        <div>
-          <h4>Quality:</h4>
-          <p class="subtitle">
-            Auto adapts to this device's frame rate.
-          </p>
-        </div>
-        <uk-spacer />
-        <uk-select-input
-          v-model="$show.visualizerHandle.quality"
-          style="width: 100px"
-          :options="qualityOptions"
+      <div class="visualizer_settings_sections">
+        <uk-list
+          :items="sectionItems"
+          :selection="[section]"
+          no-highlight
+          @selection="pickSection"
         />
-      </uk-flex>
-      <uk-flex center-h>
-        <div>
-          <h4>Lighting resolution:</h4>
-          <p class="subtitle">
-            Resolution of the stage lighting (when quality isn't Auto).
-          </p>
+      </div>
+      <div class="visualizer_settings_side">
+        <!-- What the section holds, and where it is kept -->
+        <div class="visualizer_settings_heading">
+          <uk-icon
+            class="visualizer_settings_heading_icon"
+            :name="current.icon"
+          />
+          <div>
+            <div class="visualizer_settings_heading_title">
+              {{ current.name }}
+            </div>
+            <div class="visualizer_settings_heading_text">
+              {{ current.description }}
+            </div>
+          </div>
         </div>
-        <uk-spacer />
-        <uk-select-input
-          v-model="$show.visualizerHandle.resolutionScale"
-          style="width: 100px"
-          :options="scaleOptions"
-        />
-      </uk-flex>
-      <uk-flex center-h>
-        <div>
-          <h4>Render resolution:</h4>
-          <p class="subtitle">
-            Resolution of the whole view. Higher is sharper and slower.
-          </p>
+        <!-- One row per setting: its name, then its control -->
+        <div
+          v-for="row in current.rows"
+          :key="row.key"
+          class="visualizer_settings_row"
+          :class="`visualizer_settings_${row.key}`"
+        >
+          <div
+            class="visualizer_settings_row_label"
+            :title="row.title"
+          >
+            {{ row.label }}
+          </div>
+          <uk-select-input
+            v-if="row.options"
+            class="visualizer_settings_select"
+            :model-value="values[row.key]"
+            :options="row.options"
+            @update:model-value="(value) => set(row.key, value)"
+          />
+          <uk-checkbox
+            v-else-if="row.toggle"
+            :model-value="values[row.key]"
+            @update:model-value="(value) => set(row.key, value)"
+          />
+          <uk-color-input
+            v-else-if="row.color"
+            class="visualizer_settings_color"
+            :model-value="values[row.key]"
+            @update:model-value="(value) => set(row.key, value)"
+          />
+          <uk-flex
+            v-else-if="row.buttons"
+            :gap="4"
+          >
+            <uk-button
+              v-for="button in row.buttons"
+              :key="button.label"
+              :label="button.label"
+              :title="button.title"
+              :disabled="button.disabled && button.disabled()"
+              @click="button.run"
+            />
+          </uk-flex>
+          <uk-num-input
+            v-else
+            class="visualizer_settings_num"
+            :model-value="values[row.key]"
+            :min="row.min"
+            :max="row.max"
+            :precision="0"
+            @update:model-value="(value) => set(row.key, value)"
+          />
         </div>
-        <uk-spacer />
-        <uk-select-input
-          v-model="$show.visualizerHandle.renderScale"
-          style="width: 100px"
-          :options="renderScaleOptions"
-        />
-      </uk-flex>
-      <uk-flex center-h>
-        <div>
-          <h4>Beam guides:</h4>
-          <p class="subtitle">
-            Lines showing each beam's path and footprint. Auto shows them at Guides quality.
-          </p>
-        </div>
-        <uk-spacer />
-        <uk-select-input
-          v-model="$show.visualizerHandle.beamGuides"
-          style="width: 100px"
-          :options="guideOptions"
-        />
-      </uk-flex>
-      <div class="separator" />
-      <uk-flex
-        :gap="8"
-        col
-        class="title"
-      >
-        <h3>Haze</h3>
-        <p class="subtitle">
-          Haze the beams shine through. Saved in the show.
-        </p>
-      </uk-flex>
-      <uk-flex center-h>
-        <div>
-          <h4>Density:</h4>
-          <p class="subtitle">
-            How bright beams look in the air. 0 hides them.
-          </p>
-        </div>
-        <uk-spacer />
-        <uk-num-input
-          v-model="$show.visualizerHandle.hazeDensity"
-          :min="0"
-          :max="100"
-          style="width: 100px"
-        />
-      </uk-flex>
-      <div class="separator" />
-      <uk-flex
-        :gap="8"
-        col
-        class="title"
-      >
-        <h3>Lighting</h3>
-        <p class="subtitle">
-          Lighting emulation settings.
-        </p>
-      </uk-flex>
-      <uk-flex center-h>
-        <div>
-          <h4>Global Brightness:</h4>
-          <p class="subtitle">
-            Global scene brightness.
-          </p>
-        </div>
-        <uk-spacer />
-        <uk-num-input
-          v-model="$show.visualizerHandle.globalBrightness"
-          :min="25"
-          :max="100"
-          style="width: 100px"
-        />
-      </uk-flex>
-      <uk-flex center-h>
-        <div>
-          <h4>Exposure:</h4>
-          <p class="subtitle">
-            Brightness of the beams and their light, in %. 100 is physically accurate.
-          </p>
-        </div>
-        <uk-spacer />
-        <uk-num-input
-          v-model="$show.visualizerHandle.exposure"
-          :min="25"
-          :max="400"
-          style="width: 100px"
-        />
-      </uk-flex>
+      </div>
     </uk-flex>
   </uk-popup>
 </template>
 
 <script>
 import PopupMixin from '@/views/mixins/popup.mixin';
+
+/**
+ * Settings saved in the show (the visualizer's showData)
+ *
+ * @constant {Array<String>} SHOW_KEYS
+ */
+const SHOW_KEYS = [
+  'hazeDensity', 'globalBrightness', 'exposure', 'grid', 'floor', 'floorShade', 'background', 'fov',
+  'home',
+];
+
+/**
+ * Settings kept on this device
+ *
+ * @constant {Array<String>} DEVICE_KEYS
+ */
+const DEVICE_KEYS = [
+  'quality', 'resolutionScale', 'renderScale', 'beamGuides', 'moveSnap', 'rotateSnap',
+  'showStats', 'showViewGizmo',
+];
 
 export default {
   name: 'VisualizerPopup',
@@ -166,58 +131,230 @@ export default {
        */
       headerData: { title: 'Visualizer settings' },
       /**
-       * Quality setting labels, in Visualizer.QUALITY_OPTIONS order
+       * Section shown (kept for the session)
        */
-      qualityOptions: ['auto', 'guides', 'low', 'medium', 'high'],
+      section: 'quality',
       /**
-       * Resolution scale labels, in RESOLUTION_SCALES order
+       * Bumped on each change: the visualizer isn't reactive, so values are read again
        */
-      scaleOptions: ['100%', '75%', '50%', '35%'],
-      /**
-       * Render resolution labels, in RENDER_SCALES order
-       */
-      renderScaleOptions: ['50%', '80%', '100%'],
-      /**
-       * Beam guides setting labels, in Visualizer.GUIDE_OPTIONS order
-       */
-      guideOptions: ['auto', 'on', 'off'],
+      version: 0,
     };
+  },
+  computed: {
+    /**
+     * The visualizer the settings apply to
+     *
+     * @type {?Object}
+     */
+    visualizer() {
+      return this.$show.visualizerHandle;
+    },
+    /**
+     * Every setting's current value
+     *
+     * @type {Object}
+     */
+    values() {
+      // eslint-disable-next-line no-unused-expressions
+      this.version;
+      const values = {};
+      [...SHOW_KEYS, ...DEVICE_KEYS].forEach((key) => { values[key] = this.visualizer?.[key]; });
+      return values;
+    },
+    /**
+     * The sections: name, icon, what they hold and where it is kept, and their rows
+     *
+     * @type {Array<Object>}
+     */
+    sections() {
+      return [
+        {
+          id: 'quality',
+          name: 'Quality',
+          icon: 'gear',
+          description: 'How finely this computer draws the stage. Kept on this device, not in the show.',
+          rows: [
+            {
+              key: 'quality', label: 'Quality', options: ['Auto', 'Guides', 'Low', 'Medium', 'High'], title: 'Auto adapts to this device\'s frame rate',
+            },
+            {
+              key: 'resolutionScale', label: 'Lighting resolution', options: ['100%', '75%', '50%', '35%'], title: 'Resolution of the light on the stage (when quality isn\'t Auto)',
+            },
+            {
+              key: 'renderScale', label: 'Render resolution', options: ['50%', '80%', '100%'], title: 'Resolution of the whole view: higher is sharper and slower',
+            },
+            {
+              key: 'beamGuides', label: 'Beam guides', options: ['Auto', 'On', 'Off'], title: 'Lines showing each beam\'s path and footprint (Auto: at Guides quality)',
+            },
+          ],
+        },
+        {
+          id: 'light',
+          name: 'Haze & light',
+          icon: 'fog',
+          description: 'The haze the beams shine through and how bright the stage looks. Saved in the show.',
+          rows: [
+            {
+              key: 'hazeDensity', label: 'Haze density', min: 0, max: 100, title: 'How bright beams look in the air: 0 hides them',
+            },
+            {
+              key: 'globalBrightness', label: 'Brightness %', min: 25, max: 100, title: 'Brightness of the fixtures\' bodies and the unlit stage',
+            },
+            {
+              key: 'exposure', label: 'Exposure %', min: 25, max: 400, title: 'Brightness of the beams and their light: 100 is physically accurate',
+            },
+          ],
+        },
+        {
+          id: 'stage',
+          name: 'Stage',
+          icon: 'grid',
+          description: 'How the stage looks around the rig. Saved in the show.',
+          rows: [
+            { key: 'grid', label: 'Grid', toggle: true },
+            {
+              key: 'floor', label: 'Floor', toggle: true, title: 'Hiding the floor hides the beams\' light on it too',
+            },
+            {
+              key: 'floorShade', label: 'Floor shade %', min: 0, max: 100,
+            },
+            { key: 'background', label: 'Background', color: true },
+          ],
+        },
+        {
+          id: 'camera',
+          name: 'Camera',
+          icon: 'focus',
+          description: 'The camera\'s lens and where Home goes. Saved in the show.',
+          rows: [
+            {
+              key: 'fov', label: 'Field of view °', min: 20, max: 90, title: 'Vertical angle the camera sees: wider shows more, narrower zooms in',
+            },
+            {
+              key: 'homeButtons',
+              label: 'Home',
+              title: this.values.home
+                ? 'Home goes to this show\'s own view'
+                : 'Home shows the whole rig from the audience',
+              buttons: [
+                {
+                  label: 'set from view',
+                  title: 'Home (and the Home key) will come back to the view on screen',
+                  run: () => this.setHome(),
+                },
+                {
+                  label: 'reset',
+                  title: 'Home goes back to the whole rig seen from the audience',
+                  run: () => this.set('home', null),
+                  disabled: () => !this.values.home,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'gizmo',
+          name: 'Gizmo',
+          icon: 'move',
+          description: 'Steps of the move (T) and rotate (R) controls on selected fixtures. Kept on this device.',
+          rows: [
+            {
+              key: 'moveSnap', label: 'Move step', options: ['Free', '0.1 m', '0.25 m', '0.5 m', '1 m'],
+            },
+            {
+              key: 'rotateSnap', label: 'Rotate step', options: ['Free', '5°', '15°', '45°', '90°'],
+            },
+          ],
+        },
+        {
+          id: 'overlays',
+          name: 'Overlays',
+          icon: 'visualizer',
+          description: 'What shows over the 3D view. Kept on this device.',
+          rows: [
+            {
+              key: 'showStats', label: 'Stats', toggle: true, title: 'Frames per second, frame time and draw calls, top left',
+            },
+            {
+              key: 'showViewGizmo', label: 'View gizmo', toggle: true, title: 'The axes at the top right: click an end to look from that side',
+            },
+          ],
+        },
+      ];
+    },
+    /**
+     * Sections as list rows
+     *
+     * @type {Array<Object>}
+     */
+    sectionItems() {
+      return this.sections.map(({ id, name, icon }) => ({ id, name, icon }));
+    },
+    /**
+     * The section shown
+     *
+     * @type {Object}
+     */
+    current() {
+      return this.sections.find((s) => s.id === this.section) || this.sections[0];
+    },
   },
   watch: {
     state(state) {
-      if (state && !this.initialValues && this.$show.visualizerHandle) {
-        this.initialValues = this.$show.visualizerHandle.showData;
-      }
-      if (state && this.$show.visualizerHandle) {
-        const {
-          quality, resolutionScale, beamGuides, renderScale,
-        } = this.$show.visualizerHandle;
-        this.initialQuality = {
-          quality, resolutionScale, beamGuides, renderScale,
-        };
+      // What Cancel puts back: the values the popup opened with
+      if (state && this.visualizer) {
+        this.initialValues = {};
+        [...SHOW_KEYS, ...DEVICE_KEYS].forEach((key) => {
+          this.initialValues[key] = this.visualizer[key];
+        });
+        this.version += 1;
       }
     },
   },
-  mounted() {
-    if (!this.initialValues && this.$show.visualizerHandle) {
-      this.initialValues = this.$show.visualizerHandle.showData;
-    }
-  },
   methods: {
     /**
-     * resets visualizer settings to initial values, prior to modifications
+     * Shows a section
      *
-       * @public
+     * @public
+     * @param {Array<Object>} items selected section rows
+     */
+    pickSection(items) {
+      const [item] = items || [];
+      if (item) this.section = item.id;
+    },
+    /**
+     * Changes a setting of the visualizer
+     *
+     * @public
+     * @param {String} key setting
+     * @param {*} value new value
+     */
+    set(key, value) {
+      this.visualizer[key] = value;
+      if (SHOW_KEYS.includes(key)) this.$show.refreshSaveState();
+      this.version += 1;
+    },
+    /**
+     * Makes the view on screen the show's Home
+     *
+     * @public
+     */
+    setHome() {
+      this.visualizer.setHomeFromView();
+      this.$show.refreshSaveState();
+      this.version += 1;
+    },
+    /**
+     * Puts back every value the popup opened with, then closes it
+     *
+     * @public
      */
     resetInitialValues() {
-      this.$show.visualizerHandle.hazeDensity = this.initialValues.hazeDensity;
-      this.$show.visualizerHandle.globalBrightness = this.initialValues.globalBrightness;
-      this.$show.visualizerHandle.exposure = this.initialValues.exposure;
-      if (this.initialQuality) {
-        this.$show.visualizerHandle.quality = this.initialQuality.quality;
-        this.$show.visualizerHandle.resolutionScale = this.initialQuality.resolutionScale;
-        this.$show.visualizerHandle.beamGuides = this.initialQuality.beamGuides;
-        this.$show.visualizerHandle.renderScale = this.initialQuality.renderScale;
+      if (this.initialValues) {
+        Object.entries(this.initialValues).forEach(([key, value]) => {
+          if (this.visualizer[key] !== value) this.visualizer[key] = value;
+        });
+        this.$show.refreshSaveState();
       }
       this.close();
     },
@@ -226,34 +363,70 @@ export default {
 </script>
 
 <style scoped>
-.body {
-  padding: var(--space-5);
-  min-width: 400px;
-  max-width: 400px;
-  max-height: 40vh;
-  overflow: auto;
+/* As tall as the longest page */
+.visualizer_settings {
+  height: calc(8 * var(--row-height));
 }
-
-.function_button {
-  margin-top: var(--space-4);
-  margin-left: var(--space-4);
+/* The footer's border closes the list: no second line under the last section */
+.visualizer_settings_sections :deep(.uikit_list_item:last-child) {
+  border-bottom-color: transparent;
 }
-.separator {
-  margin: var(--space-2) 0;
-  width: 100%;
+.visualizer_settings_sections {
+  width: 160px;
+  border-right: var(--border-width) solid var(--primary-dark);
 }
-.subtitle {
-  font-family: Roboto-Regular;
+.visualizer_settings_side {
+  flex: 1;
+  width: 360px;
+  overflow-y: auto;
+  padding-right: var(--space-5);
+}
+.visualizer_settings_heading {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+  padding: var(--space-5) 0 var(--space-4);
   margin-bottom: var(--space-4);
-  color: var(--secondary-lighter-alt);
-}
-.title{
   border-bottom: var(--border-width) solid var(--primary-dark);
 }
-.title_icon {
+.visualizer_settings_heading_icon {
+  flex-shrink: 0;
+  width: var(--icon-lg) !important;
+  height: var(--icon-lg) !important;
   fill: var(--secondary-lighter);
 }
-h4 {
-  margin-bottom: var(--space-2);
+.visualizer_settings_heading_title {
+  font-family: Roboto-Medium;
+  font-size: var(--font-md);
+  color: var(--secondary-lighter);
+}
+.visualizer_settings_heading_text {
+  margin-top: var(--space-2);
+  font-family: Roboto-Regular;
+  font-size: var(--font-sm);
+  color: var(--secondary-light);
+  white-space: normal;
+}
+.visualizer_settings_row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--control-height);
+  margin-bottom: var(--space-4);
+}
+.visualizer_settings_row_label {
+  font-family: Roboto-Medium;
+  font-size: var(--font-sm);
+  color: var(--secondary-lighter);
+}
+.visualizer_settings_num {
+  width: 64px;
+}
+.visualizer_settings_select {
+  width: 120px;
+}
+.visualizer_settings_color {
+  width: 120px;
 }
 </style>

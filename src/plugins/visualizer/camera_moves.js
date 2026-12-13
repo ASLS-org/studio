@@ -71,6 +71,12 @@ export default class CameraMoves {
     this.camera = camera;
     this.controls = controls;
     this.getInstances = getInstances;
+    /**
+     * The show's own Home (`{ position, target }` arrays in metres), or null for the default
+     *
+     * @type {?Object}
+     */
+    this.homeView = null;
     this.moving = false;
     this.startedAt = 0;
     this.duration = MOVE_MS;
@@ -183,12 +189,22 @@ export default class CameraMoves {
   }
 
   /**
-   * Looks at the whole rig from the audience side, three quarters from above
+   * Goes to the show's own Home, else looks at the whole rig from the audience side, three
+   * quarters from above
    *
    * @public
    * @param {Number} [ms] Length of the move (0: at once)
    */
   home(ms = MOVE_MS) {
+    if (this.homeView) {
+      this.center.fromArray(this.homeView.target);
+      this.point.fromArray(this.homeView.position).sub(this.center);
+      const distance = this.point.length();
+      if (distance > 0) {
+        this.flyTo(this.center, this.point.divideScalar(distance), distance, ms);
+        return;
+      }
+    }
     const radius = this.bounds();
     if (!radius) {
       this.flyTo(this.center.set(0, 0, 0), HOME_DIRECTION, EMPTY_DISTANCE, ms);
