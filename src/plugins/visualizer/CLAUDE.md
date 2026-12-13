@@ -26,6 +26,7 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 | `outline.js` | screen-space outlines, after the lighting, only while `FixtureRenderer.hasHighlight`: each body pool's `highlight` attribute (`selected + 2 × hovered`) drives a mask companion in the outline's own scene; bodies' depth, silhouettes and visible parts into a 4× multisampled target, then an anti-aliased edge composite (selected 2 px orange on top, hovered 1.5 px in `setHoverColor`, 35 % where hidden) |
 | `camera_moves.js` | the camera's only moves besides orbit, pan and zoom: views of the view gizmo, Home (audience side, 3/4 from above), Frame (fixtures' bounds along the current direction); one swing around the target, stepped before `controls.update()`, stopped by OrbitControls' `start` |
 | `view_gizmo.js` | the world axes as an SVG over the canvas's top-right corner (not in showcase), redrawn when the camera turns; ends named on hover, clicked for a view. Not three's `ViewHelper`: it is Y-up |
+| `fixture_labels.js` | fixture labels on a 2D canvas over the view (not in showcase), drawn after the 3D frame on drawn frames only: Selected (selected and hovered fixtures) or All, Name / Address / Both; ordered selected → hovered → nearest, overlaps faded; texts from `setLabelTexts`, widths measured then; preallocated, nothing per frame while off or nothing highlighted |
 | `grid.js` | infinite grid helper |
 | `orbitcontrol.zup.patch.js` | vendored OrbitControls patched for Z-up. Don't edit or lint it |
 
@@ -49,6 +50,8 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
   (`view`, `home`, `frame`), called by the view gizmo, the header (Home, Frame, the `.` and Home
   keys) and `visualizer_frame` (a double-clicked fixture row). Selection, gizmo drags and panel
   switches never move it; Studio opens at Home once (`homeOnStart`). No `AxesHelper`.
+- Label texts (name, "Universe · address") come from `visualizer.fragment.vue`'s `labelTexts`
+  computed → `Visualizer.setLabelTexts`: the renderer never reads names from models.
 - Highlights are `FixtureRenderer.setSelection(ids, gizmo)` (from `$view.highlight`) and
   `setHover(ids)` (from `$view.hoverIds`, colour `$view.hoverColor`), re-applied after a patch
   rebuild; `GeometryFixture.highlighted` / `hovered` write each body piece's state.
@@ -82,7 +85,7 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
   the default Home). Keys missing from older showfiles take their defaults (haze 50, exposure 100;
   `globalFogging*` ignored). Their setters call `History.record` (`historyName` 'visualizer'),
   and the Visualizer is `History.created` in its constructor. Device settings (quality, gizmo
-  steps, `showStats`, `showViewGizmo`) go through `saveDeviceSettings` → `applyDeviceSettings`,
+  steps, `showStats`, `showViewGizmo`, `labels`, `labelText`) go through `saveDeviceSettings` → `applyDeviceSettings`,
   never into `showData`. Stats draw only while shown (`renderer.info` reset per drawn frame).
 - `visualizer.render` wraps every fixture class's `update(t, beamState)` in one
   `beamState.begin()` / `end()`. A new fixture class writes its rows there and exposes `_dummy`,
