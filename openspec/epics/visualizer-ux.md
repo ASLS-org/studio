@@ -2,7 +2,7 @@
 
 Branch: `epic/visualizer-ux` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-11):** unit a archived; b, c and d proposed (specs, design and tasks are
+**Status (2026-12-11):** units a and b archived; c and d proposed (specs, design and tasks are
 written when each unit starts).
 
 ## Goal
@@ -24,7 +24,8 @@ clearly, and the view's settings and performance are easy to find and change.
 - **Stats in the 3D view**: the usual three.js stats panel (FPS, frame time, draw calls) as an
   overlay, switched on in the settings popup, not in the header.
 - **Highlight like Blender, without an active fixture**: an orange screen-space outline (2 px)
-  for the selection, a thin light one (1 px) on hover, both fainter where hidden, no fill.
+  for the selection, on top; on hover a 1.5 px one in the row's group or universe colour (chosen
+  over white and light orange, 2026-12-11); anti-aliased, fainter where hidden, no fill.
 - **Hover from rows**: fixture rows, universe rows (patch bay) and group headers (group pool)
   outline their fixtures; cues and chases don't.
 - **Settings popup** rebuilt like Arrange and Outputs (sections left, page right), gaining Stage
@@ -36,7 +37,7 @@ clearly, and the view's settings and performance are easy to find and change.
 | # | Change | Content | Status |
 |---|---|---|---|
 | a | `rework-visualizer-camera` | No auto-focus; clickable view gizmo; Home and Frame; record, auto-rotate and the origin axes removed (saved `autoRotate` ignored). Spike settled in its design: an SVG gizmo and our own Z-up camera moves, not three's Y-up `ViewHelper`; the Home key goes Home | Archived (branch `feat/rework-visualizer-camera`, PR into `epic/visualizer-ux`) |
-| b | `rework-visualizer-highlight` | Screen-space outline for selection and hover; runtime hover in `$view` fed by fixture rows, universe rows and group headers | Proposed |
+| b | `rework-visualizer-highlight` | Screen-space outline for selection and hover (own depth prepass and mask, composited after the lighting); runtime hover in `$view` fed by fixture rows, universe rows and group headers | Archived (branch `feat/rework-visualizer-highlight`, stacked on a; PR into `feat/rework-visualizer-camera`) |
 | c | `rework-visualizer-settings` | Popup rebuilt; Quality, Haze & light, Stage, Camera (field of view, Set Home), Gizmo (snap steps), Overlays (stats, view gizmo) | Proposed |
 | d | `add-fixture-labels` | Fixture name or number over each fixture, switched in Overlays | Proposed |
 

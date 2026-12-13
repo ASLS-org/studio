@@ -12,10 +12,11 @@ selecting it, which also changes the panel's selection.
 - Selected fixtures get an orange outline of constant width on screen (2 px), like Blender's,
   with no fill: bodies keep their own shading. Where another body hides it, the outline still
   shows, fainter.
-- Hovering a row outlines its fixtures in a thin light outline (1 px), drawn over the selection,
-  without changing the selection:
-  - a fixture row (patch bay, universe and group fixture pools, the Patch, Repatch and Arrange
-    popups, the group popup): that fixture;
+- Hovering a row outlines its fixtures (1.5 px) in the row's group or universe colour, under the
+  selection's outline (selected fixtures stay orange), without changing the selection:
+  - a fixture row (patch bay, universe and group fixture pools, a scene's Scene Fixtures, an
+    effect's Channel Fixtures Activity, the Repatch popup, the group popup and the group's Patch
+    popup): that fixture;
   - a universe row in the patch bay: its fixtures;
   - a group header in the group pool: the group's fixtures.
 - The pointer leaving the row, or the row's view closing, takes the hover outline away.

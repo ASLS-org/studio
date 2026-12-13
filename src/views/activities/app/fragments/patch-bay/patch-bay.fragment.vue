@@ -22,6 +22,7 @@
       @unfold="displayUniverse"
       @selection="displayFixtures"
       @activate="frameFixture"
+      @hover="hoverRow"
       @delete="deleteFixtures"
     />
     <media-popup
@@ -35,6 +36,7 @@
 import modal from '@/views/mixins/modal.mixin';
 import History from '@/models/DMX/history';
 import EventBus from '@/plugins/eventbus';
+import { hoverRow } from '@/views/utils/hover';
 import MediaPopup from './_popups/popup.media.vue';
 
 export default {
@@ -66,6 +68,15 @@ export default {
     },
   },
   methods: {
+    /**
+     * Outlines in the 3D view the fixtures a hovered row stands for
+     *
+     * @public
+     * @param {?Object} item listable data of the hovered row, or null
+     */
+    hoverRow(item) {
+      hoverRow(this.$view, this.$show, item);
+    },
     /**
      * Shows an unfolded (or created) universe
      *

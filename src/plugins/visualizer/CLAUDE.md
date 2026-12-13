@@ -23,7 +23,7 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 | `bloom.js` | lens glow sprites (Low and up) and bloom from the air buffer and lens glows (Medium, High); a lens glares only from inside its beam's field (fading over `GLARE_FADE` past it to a dim side glow), growing with log2 of its light output; the bright-pass thresholds the brightest channel and scales the colour (per channel would shift hue) |
 | `quality.js` | quality settings in `localStorage` (never in `showData`): level, lighting scale, guides, render scale (pixel ratio, default 0.8); starting level from the device, `QualityGovernor` for Auto |
 | `controls.js` | TransformControls (translate/rotate) for fixture placement. `Visualizer.warmUp()` draws one frame with a fixture selected at boot, so the gizmo and selection box programs never compile mid-show |
-| `instance_highlight.js` | selection outline |
+| `outline.js` | screen-space outlines, after the lighting, only while `FixtureRenderer.hasHighlight`: each body pool's `highlight` attribute (`selected + 2 × hovered`) drives a mask companion in the outline's own scene; bodies' depth, silhouettes and visible parts into a 4× multisampled target, then an anti-aliased edge composite (selected 2 px orange on top, hovered 1.5 px in `setHoverColor`, 35 % where hidden) |
 | `camera_moves.js` | the camera's only moves besides orbit, pan and zoom: views of the view gizmo, Home (audience side, 3/4 from above), Frame (fixtures' bounds along the current direction); one swing around the target, stepped before `controls.update()`, stopped by OrbitControls' `start` |
 | `view_gizmo.js` | the world axes as an SVG over the canvas's top-right corner (not in showcase), redrawn when the camera turns; ends named on hover, clicked for a view. Not three's `ViewHelper`: it is Y-up |
 | `grid.js` | infinite grid helper |
@@ -49,6 +49,9 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
   (`view`, `home`, `frame`), called by the view gizmo, the header (Home, Frame, the `.` and Home
   keys) and `visualizer_frame` (a double-clicked fixture row). Selection, gizmo drags and panel
   switches never move it; Studio opens at Home once (`homeOnStart`). No `AxesHelper`.
+- Highlights are `FixtureRenderer.setSelection(ids, gizmo)` (from `$view.highlight`) and
+  `setHover(ids)` (from `$view.hoverIds`, colour `$view.hoverColor`), re-applied after a patch
+  rebuild; `GeometryFixture.highlighted` / `hovered` write each body piece's state.
 - Per-frame code (`update(t)`, setters called each tick) must not allocate: reuse vectors, colours
   and materials. Dispose geometries, materials and textures when removing instances.
 - Render on demand: `Visualizer.render()` draws only when `needsRender` is set (DMX change, camera

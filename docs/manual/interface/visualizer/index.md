@@ -58,8 +58,9 @@ a Home or Frame move halfway.
 
 ## Placing Fixtures
 
-Fixtures you select in the patch bay or a fixture pool are outlined in the visualizer, with the
-**transform controls** on them. Drag the controls to move or turn the fixtures on stage; the change
+Fixtures you select in the patch bay or a fixture pool are outlined in orange in the visualizer,
+at the same width however far they are, and faintly where another fixture hides them. The
+**transform controls** sit on them. Drag the controls to move or turn the fixtures on stage; the change
 is written to their position and mount when you release the mouse. Keys switch the
 controls:
 
@@ -69,6 +70,11 @@ controls:
 | <kbd>R</kbd> | Rotate | A ring per axis: drag one to turn around it |
 | <kbd>H</kbd> | Hidden | Only the outline: select without risking a drag |
 | <kbd>Esc</kbd> | | Clears the outline |
+
+Rest the pointer on a row to see where its fixtures are without selecting them: a fixture
+(patch bay, fixture pools, a scene's or effect's fixtures, popups listing fixtures), a universe
+in the patch bay, or a group's header in the group pool. Their outline takes the colour of the
+group or universe; selected fixtures stay orange.
 
 Watch them on the demo rig: *MAC Aura 2* is selected in the patch bay, then each mode in turn. In
 Studio, or the <ResourceLink to="demo">live demo</ResourceLink>, drag an arrow to move it along

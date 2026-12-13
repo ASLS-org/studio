@@ -7,7 +7,8 @@ to several groups.
 
 Groups are listed side by side in the **Group Pool**, in the middle of the screen
 ([The interface](/getting-started/interface#group-pool) shows it live). Click a group to open its
-**group view** at the bottom of the screen.
+**group view** at the bottom of the screen. Rest the pointer on a group's header to see its
+fixtures outlined in the group's colour in the visualizer.
 
 A new show comes with four empty groups.
 

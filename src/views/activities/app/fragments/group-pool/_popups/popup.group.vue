@@ -16,6 +16,7 @@
           no-highlight
           auto-select-first
           @toggle="setFixtureList"
+          @hover="hoverRow"
         />
       </uk-flex>
       <uk-flex col>
@@ -43,6 +44,7 @@
 <script>
 import colorMixin from '@/views/mixins/color.mixin';
 import PopupMixin from '@/views/mixins/popup.mixin';
+import { hoverRow } from '@/views/utils/hover';
 
 export default {
   name: 'UkPopupGroup',
@@ -87,6 +89,15 @@ export default {
     },
   },
   methods: {
+    /**
+     * Outlines in the 3D view the fixtures a hovered row stands for
+     *
+     * @public
+     * @param {?Object} item listable data of the hovered row, or null
+     */
+    hoverRow(item) {
+      hoverRow(this.$view, this.$show, item);
+    },
     /**
      * Init popup. Automatically fetches default group name and color.
      *

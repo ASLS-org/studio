@@ -89,10 +89,21 @@ export default {
       const highlight = this.$view?.highlight;
       return highlight ? `${highlight.ids.join(',')}|${highlight.gizmo}` : '';
     },
+    /**
+     * Fixtures a hovered row stands for, as a comparable key
+     *
+     * @type {String}
+     */
+    hoverKey() {
+      return `${(this.$view?.hoverIds || []).join(',')}|${this.$view?.hoverColor}`;
+    },
   },
   watch: {
     highlightKey() {
       this.applySelection();
+    },
+    hoverKey() {
+      this.applyHover();
     },
   },
 
@@ -147,6 +158,18 @@ export default {
       if (!renderer || !highlight) return;
       if (this.patchFrame) this.flushPatchUpdate();
       renderer.setSelection(highlight.ids, highlight.gizmo);
+    },
+    /**
+     * Outlines the fixtures a hovered row stands for
+     *
+     * @public
+     */
+    applyHover() {
+      const renderer = this.$show.visualizerHandle?.fixtureRenderer;
+      if (!renderer) return;
+      if (this.patchFrame) this.flushPatchUpdate();
+      this.$show.visualizerHandle.outline.setHoverColor(this.$view?.hoverColor);
+      renderer.setHover(this.$view?.hoverIds || null);
     },
     /**
      * Rebuilds the rendered patch once per animation frame, however many patch changes happen
