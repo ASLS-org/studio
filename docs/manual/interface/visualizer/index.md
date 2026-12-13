@@ -46,7 +46,7 @@ In Studio's visualizer header:
 
 | Button | Description |
 | --- | --- |
-| **Home** (<kbd>Home</kbd>) | Looks at the whole rig from the audience side, from above. Studio opens on this view |
+| **Home** (<kbd>Home</kbd>) | Looks at the whole rig from the audience side, from above, or at the show's own Home if it has one ([Camera](#camera)). Studio opens on this view |
 | **Frame** (<kbd>.</kbd>) | Brings the selected fixtures into view, from the direction you look at them; with nothing selected, the whole rig. Double-click a fixture in the patch bay or a fixture pool to select and frame it |
 | **Hide** | Folds the visualizer to give the group pool the room; click its icon to bring it back |
 
@@ -148,20 +148,27 @@ lens only glows dimly.
 ## Settings
 
 Open **Preferences → Visualizer** in the [toolbar](/getting-started/interface#toolbar)
-(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>). The **Visualizer settings** popup has three
-sections: **Quality**, **Haze** and **Lighting**. Changes show at once, so set them with a look
-playing; **OK** keeps them, **Cancel** puts back what you had.
+(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>). The **Visualizer settings** popup lists its
+sections on the left: **Quality**, **Haze & light**, **Stage**, **Camera**, **Gizmo** and
+**Overlays**. Click one to see its settings on the right. Changes show at once, so set them with a
+look playing; **OK** keeps them, **Cancel** puts back what you had.
 
-Try them below: *Sunset* plays on the demo rig. Drop the haze **Density** to 0 and the beams
-vanish from the air while the floor stays lit; raise **Exposure** and the light gets brighter.
+Each section says where its settings are kept:
+
+- **In the show**: Haze & light, Stage and Camera. They travel with the showfile, mark the show
+  unsaved, and **Edit → Undo** puts them back.
+- **On this computer**: Quality, Gizmo and Overlays. They are kept across reloads, aren't saved in
+  the showfile and never mark the show unsaved.
+
+Try them below: *Sunset* plays on the demo rig. Drop **Haze density** to 0 and the beams vanish
+from the air while the floor stays lit; raise **Exposure** and the light gets brighter.
 
 <LivePreview preset="visualizer-settings" />
 
 ### Quality
 
-Quality settings belong to the computer you're on, not to the show: they are kept across reloads
-and aren't saved in the showfile, so the same show can run at **high** on a desktop and at **low**
-on a laptop. Changing them doesn't mark the show as unsaved.
+Quality belongs to the computer you're on: the same show can run at **high** on a desktop and at
+**low** on a laptop.
 
 | Setting | Description |
 | --- | --- |
@@ -194,27 +201,53 @@ dimmer.
 > **Note:** Nothing is redrawn while nothing changes, so an idle visualizer costs almost nothing.
 > Strobes and rotating gobos keep it drawing.
 
-### Haze
-
-Haze is what makes beams visible in the air: one even haze across the stage, saved with the show.
+### Haze & Light
 
 | Setting | Description |
 | --- | --- |
-| Density | How bright beams look in the air, 0 to 100. **0** hides beams in the air; light on the floor stays. |
+| Haze density | How bright beams look in the air, 0 to 100. **0** hides beams in the air; light on the floor stays. One even haze fills the stage. |
+| Brightness % | Brightness of the fixtures' bodies and of the stage where no beam lights it. |
+| Exposure % | Brightness of the beams and the light they cast. **100** is physically accurate: wide beams look dimmer than narrow ones, as on a real stage. Raise it for a more readable view, lower it for a darker room. |
 
-> **Note:** Shows saved before haze existed open with a density of 50.
+> **Note:** High brightness makes the beams' light harder to see against the stage. Shows saved
+> before haze existed open with a density of 50.
 
-### Lighting
+### Stage
 
 | Setting | Description |
 | --- | --- |
-| Global Brightness | Brightness of the stage where no beam lights it. |
-| Exposure | Brightness of the beams and the light they cast, in %, saved with the show. **100** is physically accurate: wide beams look dimmer than narrow ones, as on a real stage. Raise it for a more readable view, lower it for a darker room. |
+| Grid | Shows or hides the floor grid. |
+| Floor | Shows or hides the floor. Without it, the beams' light on the floor goes too. |
+| Floor shade % | How light the floor is, 0 (black) to 100 (default). |
+| Background | The colour around the stage. |
 
-> **Note:** High global brightness makes the beams' light harder to see against the stage.
+### Camera
+
+| Setting | Description |
+| --- | --- |
+| Field of view ° | How wide the camera sees, 20° to 90° (default 50°). Wider shows more of the stage; narrower zooms in, like a longer lens. |
+| Home | **set from view** makes the view on screen this show's Home: **Home** and the <kbd>Home</kbd> key come back to it. **reset** goes back to the whole rig seen from the audience. Studio opens a show on its Home. |
+
+### Gizmo
+
+The steps the move (<kbd>T</kbd>) and rotate (<kbd>R</kbd>) controls jump by when you drag a
+selected fixture's gizmo ([Placing Fixtures](#placing-fixtures)).
+
+| Setting | Description |
+| --- | --- |
+| Move step | **Free**, **0.1 m**, **0.25 m**, **0.5 m** (default) or **1 m**. |
+| Rotate step | **Free** (default), **5°**, **15°**, **45°** or **90°**. |
+
+### Overlays
+
+| Setting | Description |
+| --- | --- |
+| Stats | Shows frames per second, the time each frame takes and the number of draw calls at the top left of the view. Off by default. |
+| View gizmo | Shows or hides the axes at the top right ([Moving Around](#moving-around)). On by default. |
 
 ## Performance Tips
 
 - On a laptop, start at **auto**; if the view stutters while you program, pick **low**.
+- Turn on **Stats** to see the frame rate while you try a setting.
 - Lower **Render resolution** before **Quality**: the picture stays rich, only softer.
 - **Hide** the visualizer while you edit long timelines on a small screen; playback doesn't need it.
