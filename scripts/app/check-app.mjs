@@ -7513,7 +7513,7 @@ SCENARIOS.settings = async (page) => {
     title === 'Visualizer settings'
       && Object.entries(pages).every(([name, p]) => p.title === name && p.rows.length > 0)
       && same(pages.Stage.rows, ['Grid', 'Floor', 'Floor shade %', 'Background'])
-      && same(pages.Overlays.rows, ['Stats', 'View gizmo']),
+      && same(pages.Overlays.rows, ['Stats', 'View gizmo', 'Labels', 'Label text']),
     { title, pages },
   );
 
@@ -7654,6 +7654,165 @@ SCENARIOS.settings = async (page) => {
     v.showStats = false;
     v.showViewGizmo = true;
   });
+};
+
+/**
+ * Fixture labels (the real demo show): by default only the selected and hovered fixtures are
+ * labelled, in the outline's colours, under their fixture; All labels every fixture in view,
+ * fading overlaps but never the selection's; Address reads "<universe> · <address>"; renames and
+ * repatches show at once; the settings are kept on the device, never in the show; drawing them
+ * stays cheap
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.labels = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.removeItem('asls.visualizer.quality');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  // Ring 2 and Ring 3 of the first universe (Beams)
+  const ids = await page.evaluate(() => {
+    const { show } = window.__check;
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const universe = show.universePool.universes[0];
+    $view.openUniverse(universe.id);
+    const byName = (n) => universe.fixturePool.fixtures.find((f) => f.name === n).id;
+    return { ring2: byName('Ring 2'), ring3: byName('Ring 3'), ring6: byName('Ring 6') };
+  });
+  // After the next drawn frame (labels are drawn with the 3D view)
+  const labels = async () => {
+    await page.waitForFunction(
+      () => !window.__check.show.visualizerHandle.needsRender,
+      { timeout: 10000, polling: 50 },
+    );
+    return page.evaluate(() => {
+      const { show } = window.__check;
+      const v = show.visualizerHandle;
+      show.refreshSaveState();
+      const point = v.camera.position.clone();
+      const records = v.fixtureLabels.records.map((r) => {
+        const instance = v.fixtureRenderer.instances.get(r.id);
+        instance.model._dummy.getWorldPosition(point);
+        point.project(v.camera);
+        const inView = point.z < 1 && Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1;
+        return {
+          id: r.id,
+          name: r.name,
+          address: r.address,
+          alpha: r.alpha,
+          color: r.color,
+          inView,
+          dx: Math.abs(r.x - ((point.x + 1) / 2) * v.width),
+          dy: r.y - ((1 - point.y) / 2) * v.height,
+        };
+      });
+      return {
+        saved: show.isSaved,
+        inShow: Object.keys(v.showData).filter((k) => /label/i.test(k)),
+        shown: v.fixtureLabels.canvas.style.display !== 'none',
+        drawn: records.filter((r) => r.alpha > 0),
+        records,
+      };
+    });
+  };
+  const select = (list) => page.evaluate((l) => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.selectFixtures(l);
+  }, list);
+  const hover = (list, color) => page.evaluate((l, c) => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.hoverFixtures(l, c);
+  }, list, color);
+  const setting = (key, index) => page.evaluate((k, i) => {
+    window.__check.show.visualizerHandle[k] = i;
+  }, key, index);
+  const named = (state, id) => state.records.find((r) => r.id === id);
+  const byNumber = (a, b) => a - b;
+
+  // Default: Selected, Name
+  await select([ids.ring3]);
+  await hover([ids.ring6], '#A45BC9');
+  await wait(800);
+  const start = await labels();
+  const ring3 = named(start, ids.ring3);
+  const ring6 = named(start, ids.ring6);
+  check(
+    'by default only the selected and hovered fixtures are labelled, by name: the selected in '
+      + 'orange, the hovered in its row\'s colour, each just under its fixture',
+    same(start.drawn.map((r) => r.id).sort(byNumber), [ids.ring3, ids.ring6].sort(byNumber))
+      && ring3.color === '#F08A24' && ring6.color === '#A45BC9'
+      && [ring3, ring6].every((r) => r.alpha === 1 && r.dx < 1 && r.dy > 0 && r.dy < 20),
+    { drawn: start.drawn.map((r) => [r.name, r.color, Math.round(r.dx), Math.round(r.dy)]) },
+  );
+  await hover([], null);
+
+  // All: every fixture in view, overlaps faded, the selection drawn in full
+  await setting('labels', 2);
+  await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    v.camera.position.multiplyScalar(2.5);
+    v.controls.update();
+  });
+  await wait(800);
+  const all = await labels();
+  const inView = all.records.filter((r) => r.inView);
+  const faded = all.records.filter((r) => r.alpha > 0 && r.alpha < 1);
+  check(
+    'Labels on All: every fixture in view is labelled, those overlapping fainter, the selected '
+      + 'one drawn in full in orange; the show stays saved and keeps no label setting',
+    inView.length > 10 && inView.every((r) => r.alpha > 0) && faded.length > 0
+      && named(all, ids.ring3).alpha === 1 && named(all, ids.ring3).color === '#F08A24'
+      && all.saved && !all.inShow.length,
+    {
+      inView: inView.length, faded: faded.length, ring3: named(all, ids.ring3), saved: all.saved,
+    },
+  );
+
+  // Address, a rename and a repatch
+  await setting('labelText', 1);
+  const before = named(await labels(), ids.ring2).address;
+  await page.evaluate((id) => {
+    const { show } = window.__check;
+    const fixture = show.fixturePool.getFromId(id);
+    fixture.name = 'SR Wash';
+    show.universePool.repatch([{ fixture, universe: fixture.universe, chStart: 400 }]);
+  }, ids.ring2);
+  await wait(800);
+  const after = named(await labels(), ids.ring2);
+  check(
+    'Address reads the universe and DMX address ("Beams · 17"); renaming and repatching the '
+      + 'fixture change its label at once',
+    before === 'Beams · 17' && after.name === 'SR Wash' && after.address === 'Beams · 401',
+    { before, after: [after.name, after.address] },
+  );
+
+  // Kept on the device over a reload; Off draws nothing
+  await setting('labelText', 2);
+  await restart(page);
+  const reloaded = await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    return [v.labels, v.labelText, v.fixtureLabels.mode, v.fixtureLabels.text];
+  });
+  await setting('labels', 0);
+  await wait(500);
+  const off = await labels();
+  check(
+    'All and Both are kept on this device over a reload; Off hides the labels',
+    same(reloaded, [2, 2, 'all', 'both']) && !off.shown && off.drawn.length === 0,
+    { reloaded, off: { shown: off.shown, drawn: off.drawn.length } },
+  );
+
+  // Cost of a frame's labels, every fixture labelled
+  await setting('labels', 2);
+  const ms = await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    const t0 = performance.now();
+    for (let i = 0; i < 50; i += 1) {
+      v.fixtureLabels.render(v.camera, v.fixtureRenderer.instances, true);
+    }
+    return (performance.now() - t0) / 50;
+  });
+  check('labelling every fixture takes under 2 ms a frame', ms < 2, `${ms.toFixed(2)} ms`);
+  await page.evaluate(() => localStorage.removeItem('asls.visualizer.quality'));
 };
 
 /**

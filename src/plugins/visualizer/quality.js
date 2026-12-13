@@ -50,6 +50,20 @@ export const MOVE_SNAPS = [0, 0.1, 0.25, 0.5, 1];
  */
 export const ROTATE_SNAPS = [0, 5, 15, 45, 90];
 
+/**
+ * Which fixtures get a label: none, the selected and hovered ones, or all
+ *
+ * @constant {Array<String>} LABEL_MODES
+ */
+export const LABEL_MODES = ['off', 'selected', 'all'];
+
+/**
+ * What a label says: the fixture's name, its universe and address, or both
+ *
+ * @constant {Array<String>} LABEL_TEXTS
+ */
+export const LABEL_TEXTS = ['name', 'address', 'both'];
+
 const STORAGE_KEY = 'asls.visualizer.quality';
 const DEFAULT_SETTINGS = {
   quality: QUALITY_SETTINGS.AUTO,
@@ -60,6 +74,8 @@ const DEFAULT_SETTINGS = {
   rotateSnap: 0,
   stats: false,
   viewGizmo: true,
+  labels: 'selected',
+  labelText: 'name',
 };
 
 const LEVEL_ORDER = [
@@ -95,7 +111,7 @@ const SCALE_AFTER_RAISE = RESOLUTION_SCALES.length - 1;
  *
  * @public
  * @returns {Object} Settings: quality, scale, guides, renderScale, moveSnap, rotateSnap, stats,
- * viewGizmo
+ * viewGizmo, labels, labelText
  */
 export function loadQualitySettings() {
   let stored = null;
@@ -114,6 +130,8 @@ export function loadQualitySettings() {
     if (ROTATE_SNAPS.includes(stored.rotateSnap)) settings.rotateSnap = stored.rotateSnap;
     if (typeof stored.stats === 'boolean') settings.stats = stored.stats;
     if (typeof stored.viewGizmo === 'boolean') settings.viewGizmo = stored.viewGizmo;
+    if (LABEL_MODES.includes(stored.labels)) settings.labels = stored.labels;
+    if (LABEL_TEXTS.includes(stored.labelText)) settings.labelText = stored.labelText;
   }
   return settings;
 }

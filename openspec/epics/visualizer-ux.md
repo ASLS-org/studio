@@ -2,8 +2,8 @@
 
 Branch: `epic/visualizer-ux` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-13):** units a, b and c archived; d proposed (specs, design and tasks are
-written when it starts).
+**Status (2026-12-13):** units a, b, c and d archived. Left: the full `app:check` and
+`docs:manual:check` on `epic/visualizer-ux` once the stack is merged, then its PR into `develop`.
 
 ## Goal
 
@@ -39,7 +39,7 @@ clearly, and the view's settings and performance are easy to find and change.
 | a | `rework-visualizer-camera` | No auto-focus; clickable view gizmo; Home and Frame; record, auto-rotate and the origin axes removed (saved `autoRotate` ignored). Spike settled in its design: an SVG gizmo and our own Z-up camera moves, not three's Y-up `ViewHelper`; the Home key goes Home | Archived (branch `feat/rework-visualizer-camera`, PR into `epic/visualizer-ux`) |
 | b | `rework-visualizer-highlight` | Screen-space outline for selection and hover (own depth prepass and mask, composited after the lighting); runtime hover in `$view` fed by fixture rows, universe rows and group headers | Archived (branch `feat/rework-visualizer-highlight`, stacked on a; PR into `feat/rework-visualizer-camera`) |
 | c | `rework-visualizer-settings` | Popup rebuilt; Quality, Haze & light, Stage, Camera (field of view, Set Home), Gizmo (snap steps), Overlays (stats, view gizmo); show settings undoable | Archived (branch `feat/rework-visualizer-settings`, stacked on b; PR into `feat/rework-visualizer-highlight`) |
-| d | `add-fixture-labels` | Fixture name or number over each fixture, switched in Overlays | Proposed |
+| d | `add-fixture-labels` | Labels under the selected and hovered fixtures by default, or all (overlaps faded); name, address or both; in Overlays | Archived (branch `feat/add-fixture-labels`, stacked on c; PR into `feat/rework-visualizer-settings`) |
 
 ## Order and dependencies
 
@@ -51,7 +51,8 @@ clearly, and the view's settings and performance are easy to find and change.
 
 ## Open questions (settled when a unit is refined)
 
-- Labels: name, number or both (d).
+- Labels (d), settled 2026-12-13: a choice in Overlays, Off / Name / Address / Both (Studio has
+  no fixture number; the address reads "Beams · 17").
 
 ## Candidates (not planned yet)
 

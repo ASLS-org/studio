@@ -9,8 +9,8 @@ position or talk to a technician, the operator has to select each fixture to fin
 
 - An overlay draws each fixture's label next to it in the 3D view, switched on and off in the
   settings popup's **Overlays** section (this device).
-- The label shows the fixture's name, its number, or both (the choice is settled when the change
-  is refined).
+- In Overlays, **Labels**: Off, Selected (default: the selected and hovered fixtures) or All;
+  **Label text**: Name, Address (universe and DMX address, "Beams · 17") or Both.
 - Labels keep a constant size on screen, skip fixtures behind the camera or off screen, and fade
   where they would overlap, so a large rig stays readable.
 - Selected and hovered fixtures' labels stand out, in the outline's colours.

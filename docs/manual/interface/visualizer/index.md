@@ -145,6 +145,19 @@ its beam, a lens glares, more for brighter fixtures: a wide blinder or strobe gl
 in front of it, a narrow beam only when you look straight down it, and from outside its beam a
 lens only glows dimly.
 
+### Labels
+
+A label under a fixture says which one it is. By default only the selected fixtures and those
+under the pointer in a list are labelled: the selection's label in orange, a hovered one in its
+row's colour. Labels keep their size on screen at any zoom, and follow a rename or a new address
+at once.
+
+In [Overlays](#overlays), **Labels** on **All** labels every fixture in view, handy to check a
+patch or talk a technician through the rig. Where labels would overlap, the selected, hovered and
+nearest fixtures' labels are drawn in full and the others fade. **Label text** chooses what they
+say: the fixture's **Name**, its **Address** (its universe and DMX address, "Beams · 17"), or
+**Both**.
+
 ## Settings
 
 Open **Preferences → Visualizer** in the [toolbar](/getting-started/interface#toolbar)
@@ -244,6 +257,8 @@ selected fixture's gizmo ([Placing Fixtures](#placing-fixtures)).
 | --- | --- |
 | Stats | Shows frames per second, the time each frame takes and the number of draw calls at the top left of the view. Off by default. |
 | View gizmo | Shows or hides the axes at the top right ([Moving Around](#moving-around)). On by default. |
+| Labels | Which fixtures show a [label](#labels): **Off**, **Selected** (the selected and hovered fixtures, default) or **All**. |
+| Label text | What a label says: **Name** (default), **Address** (universe and DMX address) or **Both**. |
 
 ## Performance Tips
 
