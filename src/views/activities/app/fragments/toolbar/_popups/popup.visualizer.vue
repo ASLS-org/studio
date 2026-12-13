@@ -114,7 +114,7 @@ const SHOW_KEYS = [
  */
 const DEVICE_KEYS = [
   'quality', 'resolutionScale', 'renderScale', 'beamGuides', 'moveSnap', 'rotateSnap',
-  'showStats', 'showViewGizmo',
+  'showStats', 'showViewGizmo', 'labels', 'labelText',
 ];
 
 export default {
@@ -277,6 +277,12 @@ export default {
             },
             {
               key: 'showViewGizmo', label: 'View gizmo', toggle: true, title: 'The axes at the top right: click an end to look from that side',
+            },
+            {
+              key: 'labels', label: 'Labels', options: ['Off', 'Selected', 'All'], title: 'Which fixtures show a label: the selected and hovered ones, or all',
+            },
+            {
+              key: 'labelText', label: 'Label text', options: ['Name', 'Address', 'Both'], title: 'What a label says: the fixture\'s name, its universe and address, or both',
             },
           ],
         },

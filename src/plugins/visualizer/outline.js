@@ -6,14 +6,15 @@ import { LIGHT_LAYERS } from './stage_lighting';
  *
  * @constant {THREE.Color} SELECTED_COLOR
  */
-const SELECTED_COLOR = new THREE.Color('#F08A24');
+export const SELECTED_HEX = '#F08A24';
+const SELECTED_COLOR = new THREE.Color(SELECTED_HEX);
 
 /**
  * Outline of bodies under a hovered row when the row gives no colour (its group's or universe's)
  *
  * @constant {String} HOVERED_COLOR
  */
-const HOVERED_COLOR = '#E6E6E6';
+export const HOVERED_COLOR = '#E6E6E6';
 
 /**
  * Outline widths, in drawing-buffer pixels

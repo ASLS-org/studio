@@ -11,6 +11,7 @@ import History from '@/models/DMX/history';
 import Controls from './controls';
 import CameraMoves from './camera_moves';
 import ViewGizmo from './view_gizmo';
+import FixtureLabels, { LABELS } from './fixture_labels';
 import Outline from './outline';
 import GeometryFixture from './geometry_fixture';
 import FixtureRenderer from './fixture_renderer';
@@ -25,6 +26,8 @@ import {
   RENDER_SCALES,
   MOVE_SNAPS,
   ROTATE_SNAPS,
+  LABEL_MODES,
+  LABEL_TEXTS,
   QualityGovernor,
   loadQualitySettings,
   saveQualitySettings,
@@ -180,6 +183,10 @@ class Visualizer {
      */
     this.stats = null;
     this.drawsPanel = null;
+    /**
+     * Fixture labels over the view (not in showcase), built at init
+     */
+    this.fixtureLabels = null;
   }
 
   /**
@@ -201,6 +208,8 @@ class Visualizer {
       this.viewGizmo = new ViewGizmo(this.domElement.parentElement, (axis) => this.moves.view(axis));
       this.viewGizmo.update(this.camera);
       this.prepareStats();
+      this.fixtureLabels = new FixtureLabels(this.domElement.parentElement);
+      this.fixtureLabels.resize(this.width, this.height);
       this.applyDeviceSettings();
       this.startRender();
     }
@@ -564,6 +573,50 @@ class Visualizer {
   }
 
   /**
+   * Which fixtures get a label, as an index of LABEL_MODES (off, selected, all), kept on this
+   * device
+   *
+   * @type {Number}
+   */
+  set labels(index) {
+    if (LABEL_MODES[index] === undefined) return;
+    this.qualitySettings.labels = LABEL_MODES[index];
+    this.saveDeviceSettings();
+  }
+
+  get labels() {
+    const index = LABEL_MODES.indexOf(this.qualitySettings.labels);
+    return index < 0 ? 1 : index;
+  }
+
+  /**
+   * What a label says, as an index of LABEL_TEXTS (name, address, both), kept on this device
+   *
+   * @type {Number}
+   */
+  set labelText(index) {
+    if (LABEL_TEXTS[index] === undefined) return;
+    this.qualitySettings.labelText = LABEL_TEXTS[index];
+    this.saveDeviceSettings();
+  }
+
+  get labelText() {
+    return Math.max(0, LABEL_TEXTS.indexOf(this.qualitySettings.labelText));
+  }
+
+  /**
+   * Sets the fixture labels' texts (the view feeds them: names and addresses live in the show)
+   *
+   * @public
+   * @param {Array<{id: Number, name: String, address: String}>} texts One entry per fixture
+   */
+  setLabelTexts(texts) {
+    if (!this.fixtureLabels) return;
+    this.fixtureLabels.setTexts(texts);
+    this.invalidate();
+  }
+
+  /**
    * Stores the device settings and applies the gizmo steps and overlays (not the quality)
    *
    * @private
@@ -587,6 +640,11 @@ class Visualizer {
     }
     if (this.stats) this.stats.dom.style.display = this.showStats ? 'flex' : 'none';
     if (this.viewGizmo) this.viewGizmo.element.style.display = this.showViewGizmo ? '' : 'none';
+    if (this.fixtureLabels) {
+      this.fixtureLabels.mode = LABEL_MODES[this.labels];
+      this.fixtureLabels.text = LABEL_TEXTS[this.labelText];
+      this.fixtureLabels.setVisible(this.fixtureLabels.mode !== LABELS.OFF);
+    }
     this.invalidate();
   }
 
@@ -882,6 +940,7 @@ class Visualizer {
       this.camera.aspect = aspect;
       this.camera.updateProjectionMatrix();
       if (this.lighting) this.lighting.resize();
+      if (this.fixtureLabels) this.fixtureLabels.resize(width, height);
       this.invalidate();
     }
   }
@@ -940,6 +999,13 @@ class Visualizer {
     this.lighting.render();
     if (this.fixtureRenderer && this.fixtureRenderer.hasHighlight) {
       this.outline.render(this.renderer, SceneManager, this.camera);
+    }
+    if (this.fixtureLabels && this.fixtureLabels.mode !== LABELS.OFF && this.fixtureRenderer) {
+      this.fixtureLabels.render(
+        this.camera,
+        this.fixtureRenderer.instances,
+        this.fixtureRenderer.hasHighlight,
+      );
     }
     if (stats) {
       stats.end();

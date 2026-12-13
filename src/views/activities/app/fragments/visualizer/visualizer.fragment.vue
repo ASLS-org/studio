@@ -53,9 +53,11 @@
 <script>
 import { markRaw } from 'vue';
 import { matchShortcut } from '@/views/utils/platform';
+import { dmxAddress } from '@/views/utils/dmx';
 import Visualizer from '@/plugins/visualizer/visualizer';
 import EventBus from '@/plugins/eventbus';
 import Controls from '@/plugins/visualizer/controls';
+import { HOVERED_COLOR } from '@/plugins/visualizer/outline';
 
 export default {
   name: 'VisualizerFragment',
@@ -81,6 +83,19 @@ export default {
   },
   computed: {
     /**
+     * Each fixture's label texts: its name, and its universe's name and DMX address
+     *
+     * @type {Array<{id: Number, name: String, address: String}>}
+     */
+    labelTexts() {
+      const universes = new Map(this.$show.universePool.universes.map((u) => [u.id, u.name]));
+      return this.$show.fixturePool.fixtures.map((fixture) => ({
+        id: fixture.id,
+        name: fixture.name,
+        address: `${universes.get(fixture.universe) ?? ''} · ${dmxAddress(fixture.chStart)}`,
+      }));
+    },
+    /**
      * What the view highlights, as a comparable key (selection of the panel in view)
      *
      * @type {String}
@@ -105,6 +120,9 @@ export default {
     hoverKey() {
       this.applyHover();
     },
+    labelTexts(texts) {
+      this.$show.visualizerHandle?.setLabelTexts(texts);
+    },
   },
 
   async mounted() {
@@ -124,6 +142,7 @@ export default {
     this.$show.visualizerHandle.fixtureRenderer.setPatch(this.$show.patchSnapshot);
     this.warmed = this.$show.visualizerHandle.warmUp();
     this.applySelection();
+    this.$show.visualizerHandle.setLabelTexts(this.labelTexts);
     // Gizmo keys (T, R, H, Escape, Ctrl+Z) through the app's one key path
     this.removeGizmoKeys = this.$keyboard?.addShortcut(
       (e) => Controls.handlesKey(e),
@@ -169,6 +188,8 @@ export default {
       if (!renderer) return;
       if (this.patchFrame) this.flushPatchUpdate();
       this.$show.visualizerHandle.outline.setHoverColor(this.$view?.hoverColor);
+      const labels = this.$show.visualizerHandle.fixtureLabels;
+      if (labels) labels.hoverColor = (this.$view?.hoverColor || HOVERED_COLOR).slice(0, 7);
       renderer.setHover(this.$view?.hoverIds || null);
     },
     /**
