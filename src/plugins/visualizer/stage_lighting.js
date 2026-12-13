@@ -334,6 +334,7 @@ class StageLighting {
       uAmbient: this.ambient,
     };
     this.floorScene = null;
+    this.floorVisible = true;
     this.compositeScene = sceneOf(new THREE.Mesh(
       new THREE.PlaneGeometry(2, 2),
       new THREE.ShaderMaterial({
@@ -472,6 +473,29 @@ class StageLighting {
         fragmentShader: FLOOR_FRAGMENT,
       }),
     ));
+    this.floorScene.visible = this.floorVisible !== false;
+  }
+
+  /**
+   * Shows or hides the beams' light on the floor at Low (the floor decal); the deferred passes
+   * follow the floor mesh's own visibility
+   *
+   * @public
+   * @param {Boolean} visible Whether the floor shows
+   */
+  setFloorVisible(visible) {
+    this.floorVisible = visible;
+    if (this.floorScene) this.floorScene.visible = visible;
+  }
+
+  /**
+   * Floor tint the Low decal lights (the floor's shade)
+   *
+   * @public
+   * @param {THREE.Color} tint Floor albedo tint
+   */
+  setFloorTint(tint) {
+    this.floorUniforms.uFloorTint.value.copy(tint);
   }
 
   /**

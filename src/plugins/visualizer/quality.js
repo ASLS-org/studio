@@ -36,12 +36,30 @@ export const RESOLUTION_SCALES = [1, 0.75, 0.5, 0.35];
  */
 export const RENDER_SCALES = [0.5, 0.8, 1];
 
+/**
+ * Move steps of the gizmo, in metres (0: free)
+ *
+ * @constant {Array<Number>} MOVE_SNAPS
+ */
+export const MOVE_SNAPS = [0, 0.1, 0.25, 0.5, 1];
+
+/**
+ * Rotate steps of the gizmo, in degrees (0: free)
+ *
+ * @constant {Array<Number>} ROTATE_SNAPS
+ */
+export const ROTATE_SNAPS = [0, 5, 15, 45, 90];
+
 const STORAGE_KEY = 'asls.visualizer.quality';
 const DEFAULT_SETTINGS = {
   quality: QUALITY_SETTINGS.AUTO,
   scale: 1,
   guides: GUIDE_SETTINGS.AUTO,
   renderScale: 0.8,
+  moveSnap: 0.5,
+  rotateSnap: 0,
+  stats: false,
+  viewGizmo: true,
 };
 
 const LEVEL_ORDER = [
@@ -76,7 +94,8 @@ const SCALE_AFTER_RAISE = RESOLUTION_SCALES.length - 1;
  * Reads the quality settings stored on this device, with defaults for anything missing or invalid
  *
  * @public
- * @returns {Object} Settings: quality, scale, guides, renderScale
+ * @returns {Object} Settings: quality, scale, guides, renderScale, moveSnap, rotateSnap, stats,
+ * viewGizmo
  */
 export function loadQualitySettings() {
   let stored = null;
@@ -91,6 +110,10 @@ export function loadQualitySettings() {
     if (RESOLUTION_SCALES.includes(stored.scale)) settings.scale = stored.scale;
     if (Object.values(GUIDE_SETTINGS).includes(stored.guides)) settings.guides = stored.guides;
     if (RENDER_SCALES.includes(stored.renderScale)) settings.renderScale = stored.renderScale;
+    if (MOVE_SNAPS.includes(stored.moveSnap)) settings.moveSnap = stored.moveSnap;
+    if (ROTATE_SNAPS.includes(stored.rotateSnap)) settings.rotateSnap = stored.rotateSnap;
+    if (typeof stored.stats === 'boolean') settings.stats = stored.stats;
+    if (typeof stored.viewGizmo === 'boolean') settings.viewGizmo = stored.viewGizmo;
   }
   return settings;
 }
@@ -99,7 +122,7 @@ export function loadQualitySettings() {
  * Stores the quality settings on this device (ignored when storage is unavailable)
  *
  * @public
- * @param {Object} settings Settings: quality, scale, guides, renderScale
+ * @param {Object} settings Settings (see loadQualitySettings)
  */
 export function saveQualitySettings(settings) {
   try {

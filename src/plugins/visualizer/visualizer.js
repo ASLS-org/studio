@@ -7,6 +7,7 @@ import Stats from 'stats.js';
 import ModelInstancer from './model_instancer';
 import SceneManager from './scene_manager';
 import AnimationManager from './animation_manager';
+import History from '@/models/DMX/history';
 import Controls from './controls';
 import CameraMoves from './camera_moves';
 import ViewGizmo from './view_gizmo';
@@ -22,6 +23,8 @@ import {
   GUIDE_SETTINGS,
   RESOLUTION_SCALES,
   RENDER_SCALES,
+  MOVE_SNAPS,
+  ROTATE_SNAPS,
   QualityGovernor,
   loadQualitySettings,
   saveQualitySettings,
@@ -55,6 +58,11 @@ const DEFAULT_PREFERENCES = {
   HAZE_DENSITY: 50,
   EXPOSURE: 100,
   GLOBAL_BRIGHTNESS: 80,
+  GRID: true,
+  FLOOR: true,
+  FLOOR_SHADE: 100,
+  BACKGROUND: '#0C0D0A',
+  FOV: 50,
 };
 
 /**
@@ -107,6 +115,8 @@ class Visualizer {
    * @param {Object} [options.quality] Quality settings to use instead of the stored ones
    */
   constructor(domElement, options = {}) {
+    // Writes while the visualizer is being built are not undo steps
+    History.created(this);
     this.domElement = domElement;
     this.showcase = Boolean(options.showcase);
     this.renderer = null;
@@ -133,6 +143,16 @@ class Visualizer {
     this.floorMaterial = null;
     this._hazeDensity = DEFAULT_PREFERENCES.HAZE_DENSITY;
     this._exposure = DEFAULT_PREFERENCES.EXPOSURE;
+    // Stage look and camera, saved in the show (see showData)
+    this._grid = DEFAULT_PREFERENCES.GRID;
+    this._floor = DEFAULT_PREFERENCES.FLOOR;
+    this._floorShade = DEFAULT_PREFERENCES.FLOOR_SHADE;
+    this._background = DEFAULT_PREFERENCES.BACKGROUND;
+    this._fov = DEFAULT_PREFERENCES.FOV;
+    this._home = null;
+    this.gridHelper = null;
+    this.floorMesh = null;
+    this.floorAlbedo = null;
     /**
      * Whether something changed since the last drawn frame (render on demand)
      */
@@ -155,9 +175,11 @@ class Visualizer {
      * Outlines of selected and hovered bodies (see outline.js)
      */
     this.outline = Outline;
-    this.stats = new Stats();
-    this.stats.showPanel(0);
-    this.stats.dom.style.position = 'absolute';
+    /**
+     * Stats panel (frames per second, frame time, draw calls), built at init, shown when on
+     */
+    this.stats = null;
+    this.drawsPanel = null;
   }
 
   /**
@@ -178,6 +200,8 @@ class Visualizer {
       Controls.handle.addEventListener('change', this.invalidate);
       this.viewGizmo = new ViewGizmo(this.domElement.parentElement, (axis) => this.moves.view(axis));
       this.viewGizmo.update(this.camera);
+      this.prepareStats();
+      this.applyDeviceSettings();
       this.startRender();
     }
     this.main();
@@ -190,13 +214,28 @@ class Visualizer {
    * @type {Object}
    */
   set preferences(preferences) {
-    if (preferences) {
-      this.globalBrightness = preferences.globalBrightness;
-      this.exposure = preferences.exposure;
-      // Showfiles from before Haze (fog settings only) open with the default density: their beams
-      // always showed, fogging only added moving noise
-      this.hazeDensity = preferences.hazeDensity;
-    }
+    // A show without them (older showfiles) gets the defaults, not the last show's values
+    const saved = preferences || {};
+    this.globalBrightness = saved.globalBrightness;
+    this.exposure = saved.exposure;
+    // Showfiles from before Haze (fog settings only) open with the default density: their beams
+    // always showed, fogging only added moving noise
+    this.hazeDensity = saved.hazeDensity;
+    this.grid = saved.grid;
+    this.floor = saved.floor;
+    this.floorShade = saved.floorShade;
+    this.background = saved.background;
+    this.fov = saved.fov;
+    this.home = saved.home;
+  }
+
+  /**
+   * Name of the visualizer in undo step labels
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'visualizer';
   }
 
   /**
@@ -205,6 +244,7 @@ class Visualizer {
    * @type {Number}
    */
   set hazeDensity(value) {
+    if (History.on) History.record(this, 'hazeDensity');
     const density = Number.isFinite(value) ? value : DEFAULT_PREFERENCES.HAZE_DENSITY;
     this._hazeDensity = Math.min(Math.max(density, 0), 100);
     this.applyHaze();
@@ -221,6 +261,7 @@ class Visualizer {
    * @type {Number}
    */
   set exposure(value) {
+    if (History.on) History.record(this, 'exposure');
     const exposure = Number.isFinite(value) ? value : DEFAULT_PREFERENCES.EXPOSURE;
     this._exposure = Math.min(Math.max(exposure, 25), 400);
     if (this.lighting) this.lighting.setExposure(this._exposure / 100);
@@ -247,19 +288,16 @@ class Visualizer {
    * @type {Number}
    */
   set globalBrightness(value) {
-    this._globalBrightness = value ? value / 100 : DEFAULT_PREFERENCES.GLOBAL_BRIGHTNESS;
+    if (History.on) History.record(this, 'globalBrightness');
+    this._globalBrightness = (value || DEFAULT_PREFERENCES.GLOBAL_BRIGHTNESS) / 100;
     if (this.globalLightHandle) {
       this.globalLightHandle.intensity = this._globalBrightness * BODY_LIGHT.KEY;
     }
     if (this.skyLightHandle) {
       this.skyLightHandle.intensity = this._globalBrightness * BODY_LIGHT.SKY;
     }
-    if (this.floorMaterial) {
-      this.floorMaterial.color.copy(FLOOR_TINT)
-        .multiplyScalar(this._globalBrightness * FLOOR_AMBIENT);
-    }
     if (this.lighting) this.lighting.setAmbient(this._globalBrightness * FLOOR_AMBIENT);
-    this.invalidate();
+    this.applyFloor();
   }
 
   get globalBrightness() {
@@ -267,10 +305,141 @@ class Visualizer {
   }
 
   /**
-   * Global scene brightness
+   * Whether the floor grid shows (saved in the show)
+   *
+   * @type {Boolean}
+   */
+  set grid(value) {
+    if (History.on) History.record(this, 'grid');
+    this._grid = typeof value === 'boolean' ? value : DEFAULT_PREFERENCES.GRID;
+    if (this.gridHelper) this.gridHelper.visible = this._grid;
+    this.invalidate();
+  }
+
+  get grid() {
+    return this._grid;
+  }
+
+  /**
+   * Whether the floor shows, with the beams' light on it (saved in the show)
+   *
+   * @type {Boolean}
+   */
+  set floor(value) {
+    if (History.on) History.record(this, 'floor');
+    this._floor = typeof value === 'boolean' ? value : DEFAULT_PREFERENCES.FLOOR;
+    this.applyFloor();
+  }
+
+  get floor() {
+    return this._floor;
+  }
+
+  /**
+   * Floor shade, 0 to 100 (%) of its normal tint (saved in the show)
    *
    * @type {Number}
    */
+  set floorShade(value) {
+    if (History.on) History.record(this, 'floorShade');
+    const shade = Number.isFinite(value) ? value : DEFAULT_PREFERENCES.FLOOR_SHADE;
+    this._floorShade = Math.min(Math.max(Math.round(shade), 0), 100);
+    this.applyFloor();
+  }
+
+  get floorShade() {
+    return this._floorShade;
+  }
+
+  /**
+   * Background colour of the 3D view, `#rrggbb` (saved in the show)
+   *
+   * @type {String}
+   */
+  set background(value) {
+    if (History.on) History.record(this, 'background');
+    this._background = /^#[0-9a-f]{6}$/i.test(value) ? value : DEFAULT_PREFERENCES.BACKGROUND;
+    if (SceneManager.background) SceneManager.background.set(this._background);
+    this.invalidate();
+  }
+
+  get background() {
+    return this._background;
+  }
+
+  /**
+   * Camera field of view, 20 to 90 (°, vertical) (saved in the show)
+   *
+   * @type {Number}
+   */
+  set fov(value) {
+    if (History.on) History.record(this, 'fov');
+    const fov = Number.isFinite(value) ? value : DEFAULT_PREFERENCES.FOV;
+    this._fov = Math.min(Math.max(Math.round(fov), 20), 90);
+    if (this.camera) {
+      this.camera.fov = this._fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.invalidate();
+  }
+
+  get fov() {
+    return this._fov;
+  }
+
+  /**
+   * The show's own Home view, `{ position: [x, y, z], target: [x, y, z] }` in metres, or null for
+   * the default (the whole rig from the audience side) (saved in the show)
+   *
+   * @type {?Object}
+   */
+  set home(value) {
+    if (History.on) History.record(this, 'home');
+    const point = (list) => Array.isArray(list) && list.length === 3
+      && list.every((v) => Number.isFinite(v));
+    this._home = value && point(value.position) && point(value.target)
+      ? { position: [...value.position], target: [...value.target] }
+      : null;
+    if (this.moves) this.moves.homeView = this._home;
+  }
+
+  get home() {
+    return this._home;
+  }
+
+  /**
+   * Makes the current view the show's Home
+   *
+   * @public
+   */
+  setHomeFromView() {
+    const round = (v) => Math.round(v * 100) / 100;
+    this.home = {
+      position: this.camera.position.toArray().map(round),
+      target: this.controls.target.toArray().map(round),
+    };
+  }
+
+  /**
+   * Applies the floor's visibility and shade to the floor, its light receiver and the lighting
+   *
+   * @private
+   */
+  applyFloor() {
+    const shade = this._floorShade / 100;
+    if (this.floorMaterial) {
+      this.floorMaterial.color.copy(FLOOR_TINT)
+        .multiplyScalar(this._globalBrightness * FLOOR_AMBIENT * shade);
+    }
+    if (this.floorAlbedo) this.floorAlbedo.color.copy(FLOOR_TINT).multiplyScalar(shade);
+    if (this.floorMesh) this.floorMesh.visible = this._floor;
+    if (this.lighting) {
+      this.lighting.setFloorVisible(this._floor);
+      this.lighting.setFloorTint(this.floorAlbedo ? this.floorAlbedo.color : FLOOR_TINT);
+    }
+    this.invalidate();
+  }
+
   /**
    * Quality setting index (see QUALITY_OPTIONS): Auto, Guides, Low, Medium, High
    *
@@ -334,6 +503,119 @@ class Visualizer {
 
   get renderScale() {
     return RENDER_SCALES.indexOf(this.qualitySettings.renderScale);
+  }
+
+  /**
+   * Move step index of the gizmo (see MOVE_SNAPS), kept on this device
+   *
+   * @type {Number}
+   */
+  set moveSnap(index) {
+    if (MOVE_SNAPS[index] === undefined) return;
+    this.qualitySettings.moveSnap = MOVE_SNAPS[index];
+    this.saveDeviceSettings();
+  }
+
+  get moveSnap() {
+    return MOVE_SNAPS.indexOf(this.qualitySettings.moveSnap ?? 0.5);
+  }
+
+  /**
+   * Rotate step index of the gizmo (see ROTATE_SNAPS), kept on this device
+   *
+   * @type {Number}
+   */
+  set rotateSnap(index) {
+    if (ROTATE_SNAPS[index] === undefined) return;
+    this.qualitySettings.rotateSnap = ROTATE_SNAPS[index];
+    this.saveDeviceSettings();
+  }
+
+  get rotateSnap() {
+    return ROTATE_SNAPS.indexOf(this.qualitySettings.rotateSnap ?? 0);
+  }
+
+  /**
+   * Whether the stats panel shows in the view's corner, kept on this device
+   *
+   * @type {Boolean}
+   */
+  set showStats(value) {
+    this.qualitySettings.stats = Boolean(value);
+    this.saveDeviceSettings();
+  }
+
+  get showStats() {
+    return Boolean(this.qualitySettings.stats);
+  }
+
+  /**
+   * Whether the view gizmo shows, kept on this device (on unless turned off)
+   *
+   * @type {Boolean}
+   */
+  set showViewGizmo(value) {
+    this.qualitySettings.viewGizmo = Boolean(value);
+    this.saveDeviceSettings();
+  }
+
+  get showViewGizmo() {
+    return this.qualitySettings.viewGizmo !== false;
+  }
+
+  /**
+   * Stores the device settings and applies the gizmo steps and overlays (not the quality)
+   *
+   * @private
+   */
+  saveDeviceSettings() {
+    if (!this.showcase) saveQualitySettings(this.qualitySettings);
+    this.applyDeviceSettings();
+  }
+
+  /**
+   * Applies the gizmo steps and shows or hides the overlays
+   *
+   * @private
+   */
+  applyDeviceSettings() {
+    if (Controls.handle) {
+      const move = this.qualitySettings.moveSnap ?? 0.5;
+      const rotate = this.qualitySettings.rotateSnap ?? 0;
+      Controls.handle.translationSnap = move || null;
+      Controls.handle.rotationSnap = rotate ? THREE.MathUtils.degToRad(rotate) : null;
+    }
+    if (this.stats) this.stats.dom.style.display = this.showStats ? 'flex' : 'none';
+    if (this.viewGizmo) this.viewGizmo.element.style.display = this.showViewGizmo ? '' : 'none';
+    this.invalidate();
+  }
+
+  /**
+   * Builds the stats panel in the view's top-left corner: frames per second, frame time and
+   * draw calls of the drawn frames, side by side (hidden until turned on)
+   *
+   * @private
+   */
+  prepareStats() {
+    this.stats = new Stats();
+    this.drawsPanel = this.stats.addPanel(new Stats.Panel('DRAWS', '#ff8', '#221'));
+    Object.assign(this.stats.dom.style, {
+      position: 'absolute',
+      top: 'var(--space-4)',
+      left: 'var(--space-4)',
+      zIndex: 'auto',
+      pointerEvents: 'none',
+      gap: 'var(--space-2)',
+    });
+    // stats.js shows one panel at a time (a click switches): show frames per second, frame time
+    // and draw calls together (not the memory panel Chrome adds)
+    const shown = [this.stats.dom.children[0], this.stats.dom.children[1], this.drawsPanel.dom];
+    Array.from(this.stats.dom.children).forEach((panel) => {
+      panel.style.display = shown.includes(panel) ? 'block' : 'none';
+    });
+    this.domElement.parentElement.appendChild(this.stats.dom);
+    // Draw calls are counted over the whole frame (every pass), reset when a frame starts
+    this.renderer.info.autoReset = false;
   }
 
   /**
@@ -401,6 +683,12 @@ class Visualizer {
       hazeDensity: this.hazeDensity,
       exposure: this.exposure,
       globalBrightness: this.globalBrightness,
+      grid: this.grid,
+      floor: this.floor,
+      floorShade: this.floorShade,
+      background: this.background,
+      fov: this.fov,
+      home: this.home,
     };
   }
 
@@ -412,7 +700,6 @@ class Visualizer {
    */
   startRender() {
     if (!this.animation) {
-      this.stats.dom.style.display = 'initial';
       this.animation = AnimationManager.add(this.render.bind(this));
     }
   }
@@ -466,6 +753,8 @@ class Visualizer {
     const gridHelper = new InfiniteGridHelper(5, 100, new THREE.Color('white'), 100);
     gridHelper.rotateX(Math.PI / 2.0);
     gridHelper.position.setZ(-0.3);
+    gridHelper.visible = this._grid;
+    this.gridHelper = gridHelper;
     SceneManager.add(gridHelper);
 
     this.addFloor(texture);
@@ -485,8 +774,11 @@ class Visualizer {
     const floor_geometry = new THREE.BoxGeometry(FLOOR_SIZE, FLOOR_SIZE, 0.5, 1, 1, 1);
     const floor = new THREE.Mesh(floor_geometry, this.floorMaterial);
     floor.position.setZ(-0.25);
-    this.lighting.addReceiver(floor, new THREE.MeshBasicMaterial({ map: texture, color: FLOOR_TINT }));
+    this.floorMesh = floor;
+    this.floorAlbedo = new THREE.MeshBasicMaterial({ map: texture, color: FLOOR_TINT });
+    this.lighting.addReceiver(floor, this.floorAlbedo);
     this.lighting.setFloor(texture, FLOOR_SIZE, FLOOR_TINT);
+    this.applyFloor();
 
     this.globalLightHandle.target = floor;
 
@@ -542,7 +834,7 @@ class Visualizer {
     const width = this.domElement.offsetWidth;
     const height = this.domElement.clientHeight;
     const aspect = width / height;
-    this.camera = new THREE.PerspectiveCamera(50, aspect, 0.01, 1000);
+    this.camera = new THREE.PerspectiveCamera(this._fov, aspect, 0.01, 1000);
     this.camera.up.set(0, 0, 1);
     this.camera.position.y = 40;
     this.camera.position.z = 10;
@@ -566,6 +858,7 @@ class Visualizer {
       this.controls,
       () => this.fixtureRenderer && this.fixtureRenderer.instances,
     );
+    this.moves.homeView = this._home;
     AnimationManager.add(() => {
       this.moves.update();
       this.controls.update();
@@ -641,9 +934,16 @@ class Visualizer {
     }
     this.needsRender = false;
     const now = performance.now();
+    const stats = this.stats && this.showStats ? this.stats : null;
+    if (stats) stats.begin();
+    if (this.stats) this.renderer.info.reset();
     this.lighting.render();
     if (this.fixtureRenderer && this.fixtureRenderer.hasHighlight) {
       this.outline.render(this.renderer, SceneManager, this.camera);
+    }
+    if (stats) {
+      stats.end();
+      this.drawsPanel.update(this.renderer.info.render.calls, 2000);
     }
     const work = performance.now() - now;
     if (this.governor && this.lastFrameAt !== null
