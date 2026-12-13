@@ -63,6 +63,7 @@ Fixture pools, the patch bay, a popup's lists, an effect's channels.
 | Click an item's box, or the item, in a list with boxes | Tick or untick it; **Check All** ticks or unticks every item shown |
 | Drag an item by its grip (the dots at its far right: fixture pools, an effect's fixtures) | Move it; the other items slide apart where it will land. <kbd>Escape</kbd> cancels. Not while a search is typed |
 | Type in **Search items** | Show only the items whose name matches |
+| Double-click a fixture (patch bay, fixture pools) | Select it and frame it in the visualizer |
 
 ## Fields
 
@@ -106,6 +107,9 @@ Fixture pools, the patch bay, a popup's lists, an effect's channels.
 | Drag (left button) | Orbit around the stage |
 | Drag (right button) | Pan |
 | Scroll | Zoom |
+| Click an end of the view gizmo | Look from that side: Front, Back, Left, Right, Top or Below ([Moving around](/interface/visualizer/#moving-around)) |
+| <kbd>.</kbd> | Frame the selected fixtures (nothing selected: the whole rig) |
+| <kbd>Home</kbd> | Home: the whole rig from the audience side |
 | <kbd>T</kbd> | Transform controls: move ([Placing fixtures](/interface/visualizer/#placing-fixtures)) |
 | <kbd>R</kbd> | Transform controls: rotate |
 | <kbd>H</kbd> | Hide the transform controls (keep the outline) |

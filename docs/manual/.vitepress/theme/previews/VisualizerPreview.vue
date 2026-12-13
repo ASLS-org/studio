@@ -14,7 +14,6 @@ import * as THREE from 'three';
 import { withBase } from 'vitepress';
 import Visualizer from '@/plugins/visualizer/visualizer';
 import SceneManager from '@/plugins/visualizer/scene_manager';
-import Controls from '@/plugins/visualizer/controls';
 import { QUALITY_SETTINGS, GUIDE_SETTINGS } from '@/plugins/visualizer/quality';
 import EventBus from '@/plugins/eventbus';
 import { visualizerStandIn } from './host';
@@ -98,12 +97,8 @@ export default {
       return;
     }
     if (preferences) visualizer.preferences = preferences;
-    // Frame the whole stage, and keep it framed as the box resizes until the reader moves the view.
-    // Auto focus (Studio's visualizer toggle) is off: selecting a fixture would fly the camera to
-    // it and leave it there, and the reader should see the whole rig answer. A new visualizer
-    // turns it on and starts a focus flight that ends on this camera: stop it
-    visualizer.autoFocus = false;
-    cancelAnimationFrame(Controls.rafID);
+    // Frame the whole stage, and keep it framed as the box resizes until the reader moves the view
+    // (selecting never moves the camera)
     this.fit();
     if (visualizer.controls) {
       visualizer.controls.addEventListener('start', () => { this.framed = true; });

@@ -2,8 +2,8 @@
 
 Branch: `epic/visualizer-ux` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-11):** planned. Each unit has a proposal; specs, design and tasks are written
-when its unit starts.
+**Status (2026-12-11):** unit a archived; b, c and d proposed (specs, design and tasks are
+written when each unit starts).
 
 ## Goal
 
@@ -35,7 +35,7 @@ clearly, and the view's settings and performance are easy to find and change.
 
 | # | Change | Content | Status |
 |---|---|---|---|
-| a | `rework-visualizer-camera` | No auto-focus; clickable view gizmo; Home and Frame; record, auto-rotate and the origin axes removed (saved `autoRotate` ignored). Starts with a spike: three's `ViewHelper` is Y-up, the world Z-up | Proposed |
+| a | `rework-visualizer-camera` | No auto-focus; clickable view gizmo; Home and Frame; record, auto-rotate and the origin axes removed (saved `autoRotate` ignored). Spike settled in its design: an SVG gizmo and our own Z-up camera moves, not three's Y-up `ViewHelper`; the Home key goes Home | Archived (branch `feat/rework-visualizer-camera`, PR into `epic/visualizer-ux`) |
 | b | `rework-visualizer-highlight` | Screen-space outline for selection and hover; runtime hover in `$view` fed by fixture rows, universe rows and group headers | Proposed |
 | c | `rework-visualizer-settings` | Popup rebuilt; Quality, Haze & light, Stage, Camera (field of view, Set Home), Gizmo (snap steps), Overlays (stats, view gizmo) | Proposed |
 | d | `add-fixture-labels` | Fixture name or number over each fixture, switched in Overlays | Proposed |
@@ -51,7 +51,6 @@ clearly, and the view's settings and performance are easy to find and change.
 ## Open questions (settled when a unit is refined)
 
 - Labels: name, number or both (d).
-- Whether the Home key also goes Home, if no shortcut uses it (a).
 
 ## Candidates (not planned yet)
 

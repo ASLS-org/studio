@@ -83,6 +83,7 @@
                     :deletable="deletable"
                     @pointerdown="focusBody"
                     @click="(e) => clickRow(e, child)"
+                    @dblclick="activateRow(child)"
                     @delete="deleteRow(child)"
                     @toggle="toggleRow(child)"
                   />
@@ -115,6 +116,7 @@
           @pointerdown="focusBody"
           @handle="(e) => pressHandle(e, row)"
           @click="(e) => clickRow(e, row)"
+          @dblclick="activateRow(row)"
           @delete="deleteRow(row)"
           @toggle="toggleRow(row)"
         >
@@ -288,7 +290,10 @@ export default {
       default: 'Nothing to display',
     },
   },
-  emits: ['unfold', 'focused', 'highlight', 'toggle', 'select', 'selection', 'reorder', 'delete'],
+  emits: [
+    'unfold', 'focused', 'highlight', 'toggle', 'select', 'selection', 'reorder', 'delete',
+    'activate',
+  ],
   data() {
     return {
       searchString: '',
@@ -762,6 +767,16 @@ export default {
       } else {
         this.selectRow(row);
       }
+    },
+    /**
+     * Row double-click: reports the row's item as `activate` (e.g. a fixture row frames it in the
+     * 3D view); the clicks before it already selected the row
+     *
+     * @param {Object} row double-clicked row
+     */
+    activateRow(row) {
+      if (this.disabled || row.value.disabled) return;
+      this.$emit('activate', row.value);
     },
     /** Values of the checked rows: checked parents, else their checked sub-rows */
     checkedValues() {

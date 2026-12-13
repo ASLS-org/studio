@@ -63,7 +63,8 @@ views/
   its objects into `data`, never write a "selected" flag of your own. Each group and universe
   remembers its selection for the session (never saved). The router only has activities.
 - **Lists bound to a selection** use `uk-list`'s `selection` prop (ids) and `selection` event,
-  not `auto-select-first`. The 3D highlight follows `$view.highlight` (visualizer fragment):
+  not `auto-select-first`; a row's double-click is `activate` (fixture rows emit
+  `visualizer_frame`). The 3D highlight follows `$view.highlight` (visualizer fragment):
   don't call the visualizer to highlight; a popup choosing fixtures uses `previewFixtures(ids)`.
 - **Popups:** give each one a name with `modal(name, owner)` from `mixins/modal.mixin.js` as a
   computed `v-model`; owner = the panel it belongs to (closed on any panel change) or `'app'`.
