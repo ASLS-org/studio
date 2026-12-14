@@ -47,6 +47,9 @@ export const DEFAULT_MODE = 'program';
 /** Where the device keeps its mode (never in the show) */
 const MODE_STORAGE_KEY = 'asls.app.mode';
 
+/** Where the device keeps whether its console is locked */
+const CONSOLE_LOCK_KEY = 'asls.console.locked';
+
 /**
  * Finds an item by id in an array, without throwing
  *
@@ -91,6 +94,9 @@ export default class ViewState {
     this.show = show;
     /** The app's mode (`MODES` key): Program until the device's mode is restored */
     this.mode = DEFAULT_MODE;
+    /** Console: the page in view (its id), whether it is locked (kept on the device) */
+    this.consolePageId = 0;
+    this.consoleLocked = false;
     /** Panel asked for (the `panel` getter falls back when its target is gone) */
     this._panel = PANELS.UNIVERSE;
     /** @type {?Number} universe in view */
@@ -302,7 +308,8 @@ export default class ViewState {
   }
 
   /**
-   * Opens in the device's last mode (Program when it has none, or one without content)
+   * Opens in the device's last mode (Program when it has none, or one without content), with its
+   * console locked or not as it was
    *
    * @public
    */
@@ -314,6 +321,11 @@ export default class ViewState {
       key = null;
     }
     this.mode = railModes().some((mode) => mode.key === key) ? key : DEFAULT_MODE;
+    try {
+      this.consoleLocked = localStorage.getItem(CONSOLE_LOCK_KEY) === '1';
+    } catch (e) {
+      this.consoleLocked = false;
+    }
   }
 
   /* -------------------------------------------------------------------------------------- */
@@ -516,6 +528,47 @@ export default class ViewState {
     this.previewIds = null;
     this.hoverIds = null;
     this.hoverColor = null;
+    this.consolePageId = 0;
+  }
+
+  /* -------------------------------------------------------------------------------------- */
+  /* Console                                                                                 */
+  /* -------------------------------------------------------------------------------------- */
+
+  /**
+   * The console page in view: the one asked for, else the first
+   *
+   * @type {?Object}
+   */
+  get consolePage() {
+    const pages = this.show?.console?.pages || [];
+    return pages.find((p) => p.id === this.consolePageId) || pages[0] || null;
+  }
+
+  /**
+   * Shows a console page
+   *
+   * @public
+   * @param {Number} id
+   */
+  openConsolePage(id) {
+    this.consolePageId = Number(id);
+  }
+
+  /**
+   * Locks the console (its widgets only play: nothing moves, nothing is added) or unlocks it, and
+   * keeps it on the device
+   *
+   * @public
+   * @param {Boolean} locked
+   */
+  setConsoleLocked(locked) {
+    this.consoleLocked = !!locked;
+    try {
+      localStorage.setItem(CONSOLE_LOCK_KEY, this.consoleLocked ? '1' : '0');
+    } catch (e) {
+      // Storage full or blocked: the lock still applies for this session
+    }
   }
 
   /* -------------------------------------------------------------------------------------- */

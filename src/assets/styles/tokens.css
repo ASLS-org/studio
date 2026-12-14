@@ -130,6 +130,9 @@
     also exported by src/views/utils/geometry.js, which the code reads: change both together. **/
 :root {
   --chase-row-height: 26px; /* group pool chase rows: uikit.cue.container.vue, uikit.cue.vue */
+  --console-unit: 14px; /* console grid unit: CONSOLE_UNIT in views/utils/geometry.js */
+  --console-gap: 4px; /* between console widgets: CONSOLE_GAP */
+  --console-pad: 8px; /* around the console grid: CONSOLE_PAD */
   --select-option-height: 25px; /* uk-select options: computeOptionListStyle */
   --output-head-height: 30px; /* Outputs flow: a column's header (a widget header's height) */
   --output-column-width: 170px; /* Outputs flow: the universes and gateways columns */
