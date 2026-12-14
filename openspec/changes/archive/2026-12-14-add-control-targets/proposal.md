@@ -6,8 +6,8 @@ Epic: `openspec/epics/console.md`, unit 2.
 
 The console, the timeline and the parked controller mapping (`openspec/epics/control-mapping.md`)
 all need to point at the same things: a cue to play, a group's knob to move, the tempo to tap.
-Today each control is wired into its own widget, so nothing else can find or drive it. Building
-the list of targets once avoids three different ways to do the same thing.
+Today each control is wired into its own widget: nothing else can find or drive it. Building
+the list of targets once avoids three ways of doing one thing.
 
 ## What Changes
 
@@ -31,16 +31,18 @@ the list of targets once avoids three different ways to do the same thing.
   state, driven with the same rules as the app's own controls.
 
 ### Modified Capabilities
+- `showfile`: cues and chases save a permanent hidden id; older shows get one on load and open
+  saved.
 
 ## Impact
 
-- Showfile: none in this unit. Addresses come from what's already saved (ids, Master row
-  indexes); the design settles whether cues need a stable number.
+- Showfile: cues and chases save a hidden permanent id (`uid`), so a binding follows its cue or
+  chase (a chase dragged to another row keeps it). Backward compatible: older shows get one on
+  load and open saved.
 - Unsaved marker: none.
 - Live playback and timing: none. Targets call the existing play, stop and master paths; reading
   a target's state costs nothing per tick.
-- WSC output: none. The addresses follow WSC's naming (`lighting.cue.<id>`) so inbound control
-  can use them later.
+- WSC output: none (addresses follow WSC's `lighting.…` naming, for later).
 - Visualizer: none.
 - Web vs Electron: same.
 

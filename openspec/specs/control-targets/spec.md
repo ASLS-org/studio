@@ -1,0 +1,88 @@
+# control-targets Specification
+
+## Purpose
+
+The show's playback controls as one list of addressable targets (cues, chases, Master rows, the
+masters and the clock), each with a kind and a live state, driven with exactly the rules of the
+app's own controls. The console and, later, controller mapping and WSC control use it.
+
+## Requirements
+
+### Requirement: Every playback control is a target
+The show SHALL offer one list of control targets, rebuilt from the show whenever it is read:
+- every cue of every group, and every chase of every group (kind **trigger**);
+- every Master row that holds a chase in at least one group (kind **trigger**);
+- each group's knob (kind **level**, DMX 0–255), Isolate and Blackout (kind **toggle**);
+- the grand master (kind **level**, DMX 0–255) and DBO (kind **toggle**);
+- Play/Pause (kind **toggle**), Tap (kind **trigger**) and BPM (kind **level**, 20 to 300 BPM).
+Each target SHALL have an address, a name as the app shows it (a cue's or chase's name with its
+group's, "Master row 3", "Ring · Knob", "Grand master") and, for a group's targets, the group's
+colour. Fixture channels, the programmer and edit fields (fade times, cue settings) SHALL NOT be
+targets.
+
+#### Scenario: The demo's targets
+- **GIVEN** the demo show
+- **WHEN** the targets are listed
+- **THEN** every cue and chase of every group, every Master row with a chase, each group's knob,
+  Isolate and Blackout, the grand master, DBO, Play/Pause, Tap and BPM are listed once each
+
+### Requirement: Addresses last
+A target's address SHALL stay the same across save and load, renames, reordering (a chase
+dragged to another row keeps its address), and other targets being added or deleted. Addresses SHALL follow WSC's naming (`lighting.…`). An address
+whose object was deleted SHALL resolve to no target, without an error, and SHALL NOT come back to
+another object later.
+
+#### Scenario: Rename and reload
+- **GIVEN** cue Halo of group Ring at a given address
+- **WHEN** the operator renames it Glow, saves and reloads the show
+- **THEN** the same address resolves to Glow, named "Glow" with its group's name
+
+#### Scenario: A chase dragged to another row
+- **GIVEN** chase Sweep on row 2 of group Ring
+- **WHEN** the operator drags it to row 5
+- **THEN** Sweep's address still resolves to Sweep, and pressing it plays Sweep
+
+#### Scenario: Deleted cue
+- **GIVEN** the address of a cue
+- **WHEN** the cue is deleted
+- **THEN** the address resolves to no target, and a cue created next doesn't take it over
+
+### Requirement: Driving a target does what its control does
+Driving a target SHALL have exactly the effect of the app's own control, with the same rules
+(families, Mode, Quantize, the masters):
+- a cue: pressing it does what its play button does (plays it with its fades, stops it, or
+  releases what an ended chase item left); a Temporary cue plays while pressed and stops when
+  released;
+- a chase: pressing it starts or stops it as its cell's play button does, on its Quantize;
+- a Master row: pressing it does what the row's button does;
+- a level: setting it sets the knob, the grand master or the BPM to that value (clamped);
+- a toggle: pressing it flips it, as its button does;
+- Tap: pressing it taps the tempo, as **TAP TEMPO** does.
+The app's own controls SHALL show the change at once (a cue's row, a chase's cell, a knob, the
+toolbar). Driving the masters and playback SHALL NOT be an undo step and SHALL NOT mark the show
+unsaved; setting the BPM SHALL behave as the BPM field does.
+
+#### Scenario: Press a cue
+- **GIVEN** cue Halo of group Ring not playing
+- **WHEN** its target is pressed
+- **THEN** Halo plays with its Fade In, taking its families as its play button would, and its row
+  in the cue pool shows it playing
+
+#### Scenario: Hold a Temporary cue
+- **GIVEN** a Temporary cue
+- **WHEN** its target is pressed, then released
+- **THEN** the cue plays while pressed and stops at the release
+
+#### Scenario: Set a group's knob
+- **WHEN** the target of Ring's knob is set to 128
+- **THEN** Ring's knob shows 128, Ring's Intensity is sent at 128/255 of its value, and the show
+  isn't marked unsaved
+
+### Requirement: Targets show their live state
+Each target SHALL report its live state as the app shows it: for a trigger, whether its cue,
+chase or Master row plays; for a toggle, whether it's on; for a level, its value. Reading the
+state SHALL cost nothing per tick when nobody reads it.
+
+#### Scenario: A chase started from its cell
+- **WHEN** the operator starts chase Sweep from its cell in the group pool
+- **THEN** Sweep's target reports it playing

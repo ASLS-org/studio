@@ -2,7 +2,7 @@
 
 Branch: `epic/console` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-14):** unit 1 archived; units 2 and 3 proposed. Each unit refines its specs,
+**Status (2026-12-14):** units 1 and 2 archived; unit 3 proposed. Each unit refines its specs,
 design and tasks on its own branch, starting with screen mockups (sketch before building).
 
 ## Goal
@@ -29,6 +29,9 @@ the two foundations both modes share: a mode switch and one list of control targ
   channels would write into the programmer, which Clear empties.
 - **Edit and Play.** Widgets don't act in Edit, so nothing sits over a live control. Overlays on
   live controls are what parked the controller mapping.
+- **Bindings follow their cue or chase** (2026-12-14, in `add-control-targets`): a chase dragged
+  to another row keeps its pads. Cues and chases get a hidden permanent id; Master rows stay
+  positions.
 - **Saved with the show and undoable**, like any show edit. Playing a widget is never an undo
   step and never marks the show unsaved.
 
@@ -37,7 +40,7 @@ the two foundations both modes share: a mode switch and one list of control targ
 | # | Change | Content | Status |
 |---|---|---|---|
 | 1 | `add-app-modes` | A mode rail (Program, Console; Timeline later), a layout per mode, the visualizer in all; the mode per device; Alt+digit shortcuts | Archived (branch `feat/add-app-modes`, PR into `epic/console`) |
-| 2 | `add-control-targets` | The show's playback controls as addressable targets (kind, live state), driven by the app's own rules | Proposed |
+| 2 | `add-control-targets` | The show's playback controls as addressable targets (kind, live state), driven by the app's own rules; a permanent hidden id per cue and chase, so bindings follow them | Archived (branch `feat/add-control-targets`, stacked on 1) |
 | 3 | `add-console` | Pages of pads, buttons, faders and knobs on a grid, bound to targets; Edit and Play; saved and undoable | Proposed |
 
 ## Order and dependencies
@@ -50,8 +53,6 @@ the two foundations both modes share: a mode switch and one list of control targ
 
 ## Open questions (settled when a unit is refined)
 
-- Cue addresses: a cue's id, or a stable number the operator sets (as the parked
-  `add-wsc-addressing` planned).
 - The grid: fixed cell size or columns that follow the screen; how a page fits a smaller screen.
 - What a widget shows when its target is unbound, and whether Play hides unbound widgets.
 
