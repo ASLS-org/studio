@@ -2,7 +2,7 @@
 
 Branch: `epic/console` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-14):** units 1 and 2 archived; unit 3 proposed. Each unit refines its specs,
+**Status (2026-12-14):** units 1 to 3 archived; units 4 and 5 proposed. Each unit refines its specs,
 design and tasks on its own branch, starting with screen mockups (sketch before building).
 
 ## Goal
@@ -32,8 +32,22 @@ the two foundations both modes share: a mode switch and one list of control targ
 - **Bindings follow their cue or chase** (2026-12-14, in `add-control-targets`): a chase dragged
   to another row keeps its pads. Cues and chases get a hidden permanent id; Master rows stay
   positions.
+- **The console's look** (mockups approved 2026-12-14, `add-console`): square cells, dark tiles
+  with a coloured top edge, filled while live; EDIT/DONE in the header; a floating Widget panel
+  over the visualizer in Edit; Pad and Button merged into one kind (Toggle or Hold).
 - **Saved with the show and undoable**, like any show edit. Playing a widget is never an undo
   step and never marks the show unsaved.
+- **Three playback rules** (explored 2026-12-14 against grandMA, Eos, Hog, MagicQ, Titan and
+  Ableton's Session view, for `clarify-playback-rules`): last pressed wins; a chase or Master
+  row counts as pressed once, when pressed, so its steps and loops never take over from a later
+  press; a covered chase keeps running and shows again when the override stops. **Release** per
+  group and for the show. Operator-set priorities were rejected as a learning curve; greying out
+  incompatible widgets too: every control stays usable and its state (Off, On, Covered, Waiting)
+  says what it does, the same in the console, group pool and cue pool.
+- **Where it plays can override how** (`add-live-timing`): fade times come from the button or
+  chase item if set, else the live Fade master (in bars) if not at *Cue*, else the cue's own
+  fades. Buttons carry times only (curves stay the cue's, edited in Program); Hold buttons snap
+  by default; chase items keep their programmed fades.
 
 ## Units
 
@@ -41,11 +55,14 @@ the two foundations both modes share: a mode switch and one list of control targ
 |---|---|---|---|
 | 1 | `add-app-modes` | A mode rail (Program, Console; Timeline later), a layout per mode, the visualizer in all; the mode per device; Alt+digit shortcuts | Archived (branch `feat/add-app-modes`, PR into `epic/console`) |
 | 2 | `add-control-targets` | The show's playback controls as addressable targets (kind, live state), driven by the app's own rules; a permanent hidden id per cue and chase, so bindings follow them | Archived (branch `feat/add-control-targets`, stacked on 1) |
-| 3 | `add-console` | Pages of pads, buttons, faders and knobs on a grid, bound to targets; Edit and Play; saved and undoable | Proposed |
+| 3 | `add-console` | Pages of buttons (Toggle, Hold), faders and knobs on a grid of cells, bound to targets; unlocked editing (double-click to add, bar to move, corner to resize, popup with a target picker), Lock; saved and undoable; a demo page | Archived (branch `feat/add-console`, stacked on 2) |
+| 4 | `clarify-playback-rules` | Last pressed wins; chase steps aren't presses; letting go reveals the chase underneath; Release targets; Off / On / Covered / Waiting shown alike everywhere | Proposed |
+| 5 | `add-live-timing` | The timing ladder (button or item → Fade master → cue); a button's Fade; Fade master and Snap targets; Hold buttons snap | Proposed |
 
 ## Order and dependencies
 
-- 1 and 2 are independent; 3 needs both.
+- 1 and 2 are independent; 3 needs both; 4 needs 3 (Covered on buttons, after Waiting); 5 needs
+  4 (a release fades by the ladder).
 - The timeline epic needs unit 1 (its mode) and unit 2 (timelines become targets), so this epic
   goes into `develop` first.
 - Each unit runs lint and its own `app:check` scenarios; the full `app:check` and
@@ -53,8 +70,9 @@ the two foundations both modes share: a mode switch and one list of control targ
 
 ## Open questions (settled when a unit is refined)
 
-- The grid: fixed cell size or columns that follow the screen; how a page fits a smaller screen.
-- What a widget shows when its target is unbound, and whether Play hides unbound widgets.
+- Unit 4: how Covered looks on each surface (mockups first); whether a Master row's press
+  also releases hand-fired cues in the groups it starts.
+- Unit 5: the Fade master's steps and where it sits on the demo console.
 
 ## Candidates (not planned yet)
 
