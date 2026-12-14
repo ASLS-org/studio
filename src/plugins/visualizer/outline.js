@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { LIGHT_LAYERS } from './stage_lighting';
 
 /**
- * Outline of selected bodies (Blender-like orange)
+ * Outline of selected bodies (Blender-like orange; `--accent-selection` in tokens.css is the
+ * same colour)
  *
  * @constant {THREE.Color} SELECTED_COLOR
  */

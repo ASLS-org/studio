@@ -25,6 +25,8 @@ is open, nothing behind it reacts to keys.
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | Record what is on stage into scenes ([Recording from the stage](/programming/scenes#recording-from-the-stage)) |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Clear every value set by hand ([Playing a show](/programming/playback#the-programmer)) |
 | <kbd>Space</kbd> | Pause or resume the show ([Playing a show](/programming/playback#the-clock)) |
+| <kbd>Alt</kbd>+<kbd>1</kbd> (<kbd>⌥</kbd>+<kbd>1</kbd> on a Mac) | Switch to **Program** ([Modes](/getting-started/interface#modes)) |
+| <kbd>Alt</kbd>+<kbd>3</kbd> (<kbd>⌥</kbd>+<kbd>3</kbd> on a Mac) | Switch to **Console**. In Chrome on Linux, <kbd>Alt</kbd> with a number switches the browser's tabs instead: use the mode rail there |
 
 ## Popups
 

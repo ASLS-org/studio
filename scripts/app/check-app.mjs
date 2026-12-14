@@ -7846,6 +7846,167 @@ SCENARIOS.labels = async (page) => {
   await page.evaluate(() => localStorage.removeItem('asls.visualizer.quality'));
 };
 
+/** The mode rail: Program and Console, switched by a click or Alt+digit, keeping the show going */
+SCENARIOS.modes = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.removeItem('asls.app.mode');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const rail = () => page.evaluate(() => [...document.querySelectorAll('.mode_rail_cell')]
+    .map((cell) => ({ title: cell.title, lit: cell.classList.contains('selected') })));
+  const cells = await rail();
+  check(
+    'the rail shows Program then Console (Timeline has no content yet), Program lit',
+    cells.length === 2 && /^Program \(/.test(cells[0].title) && /^Console \(/.test(cells[1].title)
+      && cells[0].lit && !cells[1].lit,
+    cells,
+  );
+  // Group 0 open with two fixtures selected, one of its chases playing
+  const start = await page.evaluate(() => {
+    const { show } = window.__check;
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const group = show.groupPool.groups.find((g) => g.chasePool.chases.length);
+    $view.openGroup(group.id);
+    $view.selectFixtures(group.fixturePool.fixtures.slice(0, 2).map((f) => f.id));
+    const chase = group.chasePool.chases[0];
+    chase.cue(true);
+    return { group: group.id, chase: chase.id, fixtures: $view.fixtureIds };
+  });
+  await wait(1500);
+  const state = () => page.evaluate((s) => {
+    const { show } = window.__check;
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const group = show.groupPool.groups.find((g) => g.id === s.group);
+    const chase = group.chasePool.chases.find((c) => c.id === s.chase);
+    const visible = (sel) => !!document.querySelector(sel)?.offsetParent;
+    const canvas = document.querySelector('.visualizer canvas');
+    show.refreshSaveState();
+    return {
+      mode: $view.mode,
+      panel: $view.panel,
+      group: $view.group?.id,
+      fixtures: [...$view.fixtureIds],
+      highlight: [...$view.highlight.ids],
+      running: !!chase.state,
+      patchBay: visible('.patch_bay'),
+      modifier: visible('.modifier'),
+      console: visible('.console'),
+      canvas: canvas ? [canvas.clientWidth, canvas.clientHeight] : null,
+      saved: show.saveState,
+    };
+  }, start);
+  const before = await state();
+  // The visualizer's renderer and canvas, to compare after the switches
+  await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    window.__modes = { renderer: v.renderer, canvas: v.renderer.domElement };
+  });
+  const clickCell = async (index, label) => {
+    const box = await page.evaluate((i) => {
+      const r = document.querySelectorAll('.mode_rail_cell')[i].getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, index);
+    await page.evaluate((l) => window.__check.step(l), label);
+    await page.mouse.click(box.x, box.y);
+    await wait(600);
+  };
+  await probe(page, 'resetLongTasks');
+  await clickCell(1, 'Console');
+  const inConsole = await state();
+  check(
+    'a click on Console shows the console beside the visualizer, without the patch bay or the modifier strip',
+    inConsole.mode === 'console' && inConsole.console && !inConsole.patchBay && !inConsole.modifier
+      && (await rail())[1].lit,
+    inConsole,
+  );
+  check(
+    'the visualizer takes the full height at once (same canvas, new size)',
+    inConsole.canvas && before.canvas && inConsole.canvas[1] > before.canvas[1] + 100,
+    { before: before.canvas, console: inConsole.canvas },
+  );
+  check(
+    'switching keeps the chase playing, the panel and the selection; the highlight clears',
+    inConsole.running && inConsole.panel === before.panel && inConsole.group === before.group
+      && same(inConsole.fixtures, before.fixtures) && !inConsole.highlight.length,
+    inConsole,
+  );
+  // Alt+1 and Alt+3 (⌥1 and ⌥3 on a Mac): the key's place decides, whatever it types
+  await page.evaluate(() => window.__check.step('Alt+1'));
+  await page.keyboard.down('Alt');
+  await page.keyboard.press('Digit1');
+  await page.keyboard.up('Alt');
+  await wait(600);
+  const back = await state();
+  check(
+    'Alt+1 comes back to Program with the same panel, selection and highlight, the chase still playing',
+    back.mode === 'program' && back.patchBay && back.modifier && !back.console && back.running
+      && back.panel === before.panel && same(back.fixtures, before.fixtures)
+      && same(back.highlight, before.fixtures),
+    back,
+  );
+  await page.evaluate(() => window.__check.step('Alt+3'));
+  await page.keyboard.down('Alt');
+  await page.keyboard.press('Digit3');
+  await page.keyboard.up('Alt');
+  await wait(600);
+  check('Alt+3 switches to Console', (await state()).mode === 'console', await state());
+  // Two more round trips by click: a switch that blocks in two of them blocks for real
+  for (let cycle = 0; cycle < 2; cycle += 1) {
+    await clickCell(0, 'Program');
+    await clickCell(1, 'Console');
+  }
+  const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
+  const perStep = {};
+  blocks.forEach((b) => {
+    const step = b.replace(/^\d+ ms after /, '');
+    perStep[step] = (perStep[step] || 0) + 1;
+  });
+  const repeated = Object.entries(perStep).filter(([, n]) => n >= 2).map(([step]) => step);
+  check(
+    `no switch blocks the main thread over ${MAX_BLOCK_MS} ms`,
+    !repeated.length,
+    blocks.join('; ') || 'none',
+  );
+  if (blocks.length && !repeated.length) console.log(`  note: isolated slow tasks, not repeated: ${blocks.join('; ')}`);
+  const visualizer = await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    return {
+      renderer: v.renderer === window.__modes.renderer,
+      canvas: v.renderer.domElement === window.__modes.canvas && v.renderer.domElement.isConnected,
+      lost: v.renderer.getContext().isContextLost(),
+    };
+  });
+  check(
+    'the visualizer is never rebuilt: same renderer and canvas, WebGL context kept',
+    visualizer.renderer && visualizer.canvas && !visualizer.lost,
+    visualizer,
+  );
+  // The mode belongs to the device: it survives a reload, and the show stays saved
+  await restart(page);
+  const reloaded = await page.evaluate(() => {
+    const { show } = window.__check;
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    show.refreshSaveState();
+    return {
+      mode: $view.mode,
+      console: !!document.querySelector('.console')?.offsetParent,
+      saved: show.saveState,
+      stored: localStorage.getItem('asls.app.mode'),
+    };
+  });
+  check(
+    'after a reload Studio opens in Console (kept on the device), the show not marked unsaved',
+    reloaded.mode === 'console' && reloaded.console && reloaded.saved && reloaded.stored === 'console',
+    reloaded,
+  );
+  // Leave the device in Program for the scenarios that follow
+  await page.evaluate(() => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
+  });
+};
+
 /**
  * The real demo show (public/demo/showfiles/demo.showfile.json), not the test show: it opens
  * clean, holds what it demonstrates, and plays every cue and every Master row without an error

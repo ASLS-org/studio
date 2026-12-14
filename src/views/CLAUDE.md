@@ -4,12 +4,13 @@ Use skill `vue-ui-change` for any UI work. This file is the map.
 
 ```
 views/
-  view.state.js          ViewState ($view): panel in view, selection by id, memory, popups
+  view.state.js          ViewState ($view): mode, panel in view, selection by id, memory, popups
   keyboard.js            Keyboard ($keyboard): top popup → focused block → global shortcuts
   activities/            top-level screens
     app/app.activity.vue   main shell: loads localStorage or demo showfile, lays out fragments
     app/_popups/           app-level popups (splash, error, Recover Show at startup)
-    app/fragments/<area>/  toolbar, patch-bay, group-pool, visualizer, modifiers/{universe,group,chase}
+    app/fragments/<area>/  toolbar, rail (modes), patch-bay, group-pool, visualizer, console,
+                           modifiers/{universe,group,chase}
       _widgets/            widgets scoped to that fragment (modifiers/_widgets: shared by the
                            modifiers, e.g. the cells selector used by universe and scene views)
       _popups/             popups scoped to that fragment
@@ -54,6 +55,12 @@ views/
 - Live values (channel values, cue state/progress, chase playheads, DMX activity) are written by
   playback outside Vue: read them through `views/mixins/live.mixin.js` (`live(value)`), which
   refreshes with `$liveTicker` (25 Hz while playing; `$liveTicker.bump()` after edits).
+- **Modes** (`$view.mode`, `MODES` in `view.state.js`): Program, Console (Timeline later), chosen
+  on the rail (`fragments/rail/`, Alt+digit). The mode is the one `$view` value kept on the device
+  (`localStorage` `asls.app.mode`), never in the show. `app.activity.vue` keeps one layout tree:
+  the visualizer is never unmounted or moved (its WebGL state survives), Program's regions are
+  hidden with `v-show` inside `app.live.region.vue`, whose live widgets stop refreshing while
+  hidden. `$view.highlight` is empty outside Program.
 - **What's in view is `$view`'s** (`views/view.state.js`), the single source of truth for the
   panel (universe, group, chase), the selected cue, fixtures and cells, and the open popups.
   Navigate with its actions (`openUniverse`, `openGroup`, `openChase`, `openFixture`), select
