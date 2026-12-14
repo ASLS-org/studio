@@ -5,6 +5,7 @@ import Claims from './claims';
 import { FAMILY_KEYS, noFamilies } from './families';
 import { toRaw } from '../utils/reactivity';
 import History from './history';
+import newUid from '../utils/uid';
 /**
  * Cue types enumeration
  *
@@ -93,6 +94,8 @@ class Cue {
     if (!data.isStub) {
       History.created(this);
       this.id = data.id;
+      // Permanent: never changes and is never reused (a control target's address)
+      this.uid = data.uid || newUid();
       this.type = data.type;
       this.name = data.name || `Cue ${this.id}`;
       this.color = data.color;
@@ -413,6 +416,7 @@ class Cue {
   get showData() {
     return {
       id: this.id,
+      uid: this.uid,
       name: this.name,
       color: this.color,
       duration: this.duration,
@@ -622,6 +626,37 @@ class Cue {
     this.itemActive = false;
     this.fadeFactor = 1;
     if (this.itemOut) this.releaseItem();
+  }
+
+  /**
+   * What the cue's play button does: plays it with its fades, stops it, or, when an ended chase
+   * item left it on stage, lets that go. A Temporary cue isn't triggered: it is held
+   * (`hold` / `letGoHold`)
+   *
+   * @public
+   */
+  trigger() {
+    if (this.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY) return;
+    if (!this.state && this.holdsItem) this.releaseItem();
+    else this.cue(true);
+  }
+
+  /**
+   * A Temporary cue's press: plays it, unless it is already playing (a fading out cue plays again)
+   *
+   * @public
+   */
+  hold() {
+    if (this.animationId == null || this.releasing) this.cue(true);
+  }
+
+  /**
+   * A Temporary cue's release: stops it if it still plays
+   *
+   * @public
+   */
+  letGoHold() {
+    if (this.animationId != null) this.cue(false);
   }
 
   /**

@@ -11,7 +11,7 @@ import Master from './master.model';
 import GroupPool from './group.pool.model';
 import UniversePool from './universe.pool.model';
 import FixturePool from './fixture.pool.model';
-import Live from './live.model';
+import Live, { LIVE_STATES } from './live.model';
 import Claims from './claims';
 import Programmer from './programmer';
 import OutputPool from './output.pool.model';
@@ -215,6 +215,15 @@ class Show extends EventEmitter {
 
   get selectedOutputs() {
     return this._selectedOutputs;
+  }
+
+  /**
+   * What the toolbar's play state does: plays the show, or pauses it while it plays
+   *
+   * @public
+   */
+  togglePlay() {
+    this.state = this.state === LIVE_STATES.PLAYING ? LIVE_STATES.PAUSED : LIVE_STATES.PLAYING;
   }
 
   /**

@@ -4,6 +4,7 @@ import { reactive, toRaw } from '../utils/reactivity';
 import CueItemPool from './cue.item.pool.model';
 import Cue from './cue.model';
 import History from './history';
+import newUid from '../utils/uid';
 
 /**
  * Default chase duration in bars
@@ -77,6 +78,8 @@ class Chase {
   constructor(data = {}) {
     History.created(this);
     this.id = data.id;
+    // Permanent: never changes and is never reused, also when the chase moves to another row
+    this.uid = data.uid || newUid();
     this.quantize = data.quantize ?? DEFAULT_CHASE_DATA.QUANTIZE;
     this.onEnd = () => {};
     this.name = data.name || `Chase ${this.id}`;
@@ -250,6 +253,7 @@ class Chase {
   get showData() {
     return {
       id: this.id,
+      uid: this.uid,
       name: this.name,
       color: this.color,
       duration: this.duration,

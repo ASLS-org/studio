@@ -253,7 +253,11 @@ class Group {
           ? (f) => f === family || f < 0 || !used[f]
           : (f) => f === family;
         const id = i === 0 ? cueData.id : nextId++;
-        return this.addCue({ ...whole.familyData(keeps), id, family: FAMILY_KEYS[family] });
+        // The first part is the cue (its permanent id, if saved); the others are new cues
+        const uid = i === 0 ? cueData.uid : undefined;
+        return this.addCue({
+          ...whole.familyData(keeps), id, uid, family: FAMILY_KEYS[family],
+        });
       }));
     });
     return parts;
@@ -305,6 +309,16 @@ class Group {
     } catch (err) {
       console.log(err);
     }
+  }
+
+  /**
+   * What a chase cell's play button does: starts the chase (on its Quantize), or stops it
+   *
+   * @public
+   * @param {Object} chase handle to one of the group's chases
+   */
+  toggleChase(chase) {
+    if (chase) this.cueChase(chase, !chase.state);
   }
 
   /**

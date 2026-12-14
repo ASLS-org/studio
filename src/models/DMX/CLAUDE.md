@@ -20,6 +20,7 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 │                aim.js: pan/tilt in degrees, aiming at a spot or a direction as the
 │                visualizer draws it (OFL +pan one way, GDTF the other; invert and swap)
 ├─ master       Master: chase "rows" across all groups; grand master, DBO, group factors
+├─ targets.js   control targets: the playback controls by address (console, later mapping)
 ├─ outputPool   OutputPool → WscGateway (plugins/wsc.connection.js) + DmxRoute (route.model.js)
 └─ Live         live.model.js: singleton clock, BPM, tap tempo, animation pool
 ```
@@ -215,6 +216,17 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   the whole result, then unpatches and patches), never by writing `chStart`. Loading
   skips universe/group references to missing fixtures and reports the count.
   `Show.deleteFixture` finds the universe by membership and never stops halfway.
+  Cues and chases also have a permanent `uid` (`models/utils/uid.js`, saved; made in the
+  constructor when the data has none; never changed or reused: a chase's `id` is its row and
+  changes when dragged). A copy of a cue's data for a new cue (`familyData`) must drop the `uid`.
+- **Control targets (targets.js):** the show's playback controls (cues, chases, Master rows,
+  group knob, Isolate, Blackout, grand master, DBO, Play/Pause, Tap, BPM) by address
+  (`lighting.cue.<uid>`, `lighting.chase.<uid>`, `lighting.group.<id>.level`,
+  `lighting.master.row.<n>`, `lighting.bpm`…), derived from the show on each read (no registry).
+  `press` / `release` / `set` drive them through the same model methods as the app's buttons
+  (`Cue.trigger`, `hold` / `letGoHold`, `Group.toggleChase`, `Master.cueRow`, `Show.togglePlay`,
+  `tapTempo`): put a button's rule in the model, never in its widget. `Targets.onDrive` bumps the
+  live ticker (set in `main.js`).
 
 ## Known debt (don't copy these patterns)
 
