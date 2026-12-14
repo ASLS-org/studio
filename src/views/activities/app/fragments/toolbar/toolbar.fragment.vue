@@ -556,11 +556,7 @@ export default {
      * Toggle between show's play & pause states
      */
     playPauseShow() {
-      if (this.$show.state !== 1) {
-        this.$show.state = 1;
-      } else {
-        this.$show.state = 2;
-      }
+      this.$show.togglePlay();
       this.state = this.$show.state;
     },
     /**

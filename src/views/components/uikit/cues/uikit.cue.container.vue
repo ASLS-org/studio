@@ -426,9 +426,7 @@ export default {
      * @param {Object} chase Handle to the chase to be triggered
      */
     toggle(chase) {
-      if (chase) {
-        this.group.cueChase(chase, !chase.state);
-      }
+      this.group.toggleChase(chase);
     },
     /**
      * Toggles whole master row of chases state ON/OFF
