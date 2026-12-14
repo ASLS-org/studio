@@ -2,7 +2,7 @@
 
 Branch: `epic/console` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-14):** planned. Proposals written for units 1 to 3. Each unit refines its specs,
+**Status (2026-12-14):** unit 1 archived; units 2 and 3 proposed. Each unit refines its specs,
 design and tasks on its own branch, starting with screen mockups (sketch before building).
 
 ## Goal
@@ -13,9 +13,13 @@ the two foundations both modes share: a mode switch and one list of control targ
 
 ## Decisions (explored 2026-12-14, with the user)
 
-- **Whole-screen modes.** The toolbar switches between **Program** (today's screen), **Timeline**
-  and **Console**. The visualizer is in all three. A timeline panel in the modifier strip was
-  rejected: the strip is too short and the console needs a screen anyway.
+- **Whole-screen modes:** **Program** (today's screen), **Timeline** and **Console**, with the
+  visualizer in all three. A timeline panel in the modifier strip was rejected: the strip
+  is too short, and the console needs a screen anyway.
+- **A mode rail down the left edge** (settled 2026-12-14 from mockups, in `add-app-modes`): one
+  icon per mode, with the current one lit. A switch in the toolbar was rejected as too crowded,
+  and so were icons beside the show name. A mode shows on the rail only once it has content, so
+  Timeline joins with `add-timelines`. Shortcuts: Alt+1, Alt+2, Alt+3.
 - **One list of control targets** for the console, the timeline (timelines become targets) and
   the parked controller mapping (`openspec/epics/control-mapping.md`), which resumes on top of
   it.
@@ -32,7 +36,7 @@ the two foundations both modes share: a mode switch and one list of control targ
 
 | # | Change | Content | Status |
 |---|---|---|---|
-| 1 | `add-app-modes` | Mode switch in the toolbar (Program, Timeline, Console), a layout per mode, the visualizer in all; mode per device; a shortcut | Proposed |
+| 1 | `add-app-modes` | A mode rail (Program, Console; Timeline later), a layout per mode, the visualizer in all; the mode per device; Alt+digit shortcuts | Archived (branch `feat/add-app-modes`, PR into `epic/console`) |
 | 2 | `add-control-targets` | The show's playback controls as addressable targets (kind, live state), driven by the app's own rules | Proposed |
 | 3 | `add-console` | Pages of pads, buttons, faders and knobs on a grid, bound to targets; Edit and Play; saved and undoable | Proposed |
 
@@ -46,7 +50,6 @@ the two foundations both modes share: a mode switch and one list of control targ
 
 ## Open questions (settled when a unit is refined)
 
-- The mode shortcut: check it against the browser's own (Chrome on a Mac takes some ⌘⇧ keys).
 - Cue addresses: a cue's id, or a stable number the operator sets (as the parked
   `add-wsc-addressing` planned).
 - The grid: fixed cell size or columns that follow the screen; how a page fits a smaller screen.
