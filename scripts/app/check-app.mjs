@@ -8013,10 +8013,17 @@ SCENARIOS.modes = async (page) => {
  * does
  */
 SCENARIOS.targets = async (page) => {
+  // The demo as an older show: no permanent ids, no console
   await page.evaluate(async () => {
     localStorage.removeItem('asls.app.mode');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    const data = await res.json();
+    delete data.console;
+    data.groups.forEach((g) => [...(g.cues || []), ...(g.chases || [])].forEach((i) => {
+      // eslint-disable-next-line no-param-reassign
+      delete i.uid;
+    }));
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
   });
   await restart(page);
   const TARGETS = '/src/models/DMX/targets.js';
@@ -8271,6 +8278,551 @@ SCENARIOS.targets = async (page) => {
     return active;
   }, TARGETS);
   check('a chase started from its cell reads as playing', fromCell, fromCell);
+};
+
+/**
+ * The console (Console mode): the demo's pages, widgets driving their targets, and, unlocked,
+ * widgets selected, added, moved, resized and deleted (each one undo step); locked, nothing moves.
+ * Saved with the show
+ */
+SCENARIOS.console = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'console');
+    localStorage.removeItem('asls.console.locked');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const UNIT = 14;
+  const opened = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    show.state = 1;
+    return {
+      saved: show.saveState,
+      pages: show.console.pages.map((p) => `${p.name}:${p.widgets.length}`),
+      tiles: document.querySelectorAll('.console_widget').length,
+      tabs: [...document.querySelectorAll('.console_page')].map((t) => t.textContent.trim()),
+    };
+  });
+  check(
+    'the demo opens saved in Console with its Main and Sections pages as tabs, Main\'s widgets on the grid',
+    opened.saved && same(opened.pages, ['Main:25', 'Sections:6']) && opened.tiles === 25
+      && same(opened.tabs, ['Main', 'Sections']),
+    opened,
+  );
+  const tile = (text) => page.evaluate((t) => {
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => {
+        // Its own label, or its target's path ending with the name
+        const shown = e.querySelector('.console_widget_label').textContent.trim();
+        return shown === t || shown.endsWith(`› ${t}`);
+      });
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const grip = el.querySelector('.console_widget_grip')?.getBoundingClientRect();
+    return {
+      x: r.x + r.width / 2,
+      y: r.y + r.height / 2,
+      right: r.right,
+      bottom: r.bottom,
+      grip: grip ? { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 } : null,
+      lit: el.classList.contains('lit'),
+      selected: el.classList.contains('selected'),
+    };
+  }, text);
+  const liveCue = (name) => page.evaluate((n) => {
+    const live = window.__check.show.groupPool.groups.find((x) => x.name === 'Live');
+    const c = live.cuePool.cues.find((x) => x.name === n);
+    return !!(c.state || c.chaseActive);
+  }, name);
+  // Buttons: Toggle and Hold
+  let t = await tile('Red Out');
+  await page.mouse.click(t.x, t.y);
+  await wait(400);
+  const toggleOn = { plays: await liveCue('Red Out'), lit: (await tile('Red Out')).lit };
+  await page.mouse.click(t.x, t.y);
+  await wait(400);
+  const toggleOff = { plays: await liveCue('Red Out'), lit: (await tile('Red Out')).lit };
+  check(
+    'a Toggle button plays its cue and lights, a second press stops it',
+    toggleOn.plays && toggleOn.lit && !toggleOff.plays && !toggleOff.lit,
+    { toggleOn, toggleOff },
+  );
+  t = await tile('Strobe All');
+  await page.mouse.move(t.x, t.y);
+  await page.mouse.down();
+  await wait(400);
+  const held = await liveCue('Strobe All');
+  await page.mouse.up();
+  await wait(400);
+  check('a Hold button plays its cue while pressed and stops at the release', held && !(await liveCue('Strobe All')), held);
+  // Legends: what a button plays, and Hold (alone on a narrow Hold button)
+  const legends = await page.evaluate(() => {
+    const of = (text) => {
+      const el = [...document.querySelectorAll('.console_widget')]
+        .find((e) => e.querySelector('.console_widget_label').textContent.trim().endsWith(text));
+      const line = el?.querySelector('.console_widget_line');
+      return line ? [...line.children].filter((c) => getComputedStyle(c).display !== 'none')
+        .map((c) => c.textContent.trim()).join(' ') : null;
+    };
+    return { cue: of('Red Out'), hold: of('Strobe All'), row: of('Master row 1') };
+  });
+  check(
+    'button legends say what they play (SCENE, ROW), a narrow Hold button says HOLD',
+    legends.cue === 'Scene' && legends.row === 'Row' && legends.hold === 'Hold',
+    legends,
+  );
+  // A Master row waiting for its chases' Quantize: lit, its LED blinking until they begin
+  const slow = await page.evaluate(() => {
+    const { show } = window.__check;
+    const before = { bpm: show.bpm, quantize: [] };
+    show.bpm = 30;
+    show.groupPool.groups.forEach((g) => g.chasePool.chases.forEach((c) => {
+      // eslint-disable-next-line no-underscore-dangle
+      before.quantize.push([c, c._quantize]);
+      // eslint-disable-next-line no-underscore-dangle, no-param-reassign
+      c._quantize = 4;
+    }));
+    window.__slow = before;
+    return before.bpm;
+  });
+  t = await tile('Master row 2');
+  await page.mouse.click(t.x, t.y);
+  const leds = [];
+  for (let i = 0; i < 6; i += 1) {
+    await wait(130);
+    leds.push(await page.evaluate(() => {
+      const el = document.querySelector('.console_widget.waiting .console_widget_led');
+      return el ? getComputedStyle(el).backgroundColor : null;
+    }));
+  }
+  await page.waitForFunction(() => !document.querySelector('.console_widget.waiting'), { timeout: 12000 })
+    .catch(() => {});
+  const begun = { lit: (await tile('Master row 2')).lit, waiting: await page.evaluate(() => !!document.querySelector('.console_widget.waiting')) };
+  await page.mouse.click(t.x, t.y);
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    show.bpm = window.__slow.bpm;
+    // eslint-disable-next-line no-underscore-dangle, no-param-reassign
+    window.__slow.quantize.forEach(([c, q]) => { c._quantize = q; });
+  });
+  await wait(300);
+  check(
+    'a Master row waiting for its Quantize blinks its LED, then stays lit once it begins',
+    leds.every(Boolean) && new Set(leds).size === 2 && begun.lit && !begun.waiting,
+    { slow, leds, begun },
+  );
+  // A fader, dragged anywhere on it, drives its group's knob and follows it back; a knob is
+  // dragged up and down, and scrolled
+  const ringFader = await page.evaluate(() => {
+    const el = [...document.querySelectorAll('.console_widget.fader')]
+      .find((e) => /(^|› )Ring$/.test(e.querySelector('.console_widget_label').textContent.trim()));
+    const r = el.getBoundingClientRect();
+    const track = el.querySelector('.console_widget_fader').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, track: track.height };
+  });
+  await page.mouse.move(ringFader.x, ringFader.y);
+  await page.mouse.down();
+  await page.mouse.move(ringFader.x, ringFader.y + ringFader.track / 2, { steps: 6 });
+  await page.mouse.up();
+  await wait(300);
+  const fader = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const ring = show.groupPool.groups.find((x) => x.name === 'Ring');
+    const set = ring.master;
+    ring.master = 255;
+    await new Promise((r) => { setTimeout(r, 200); });
+    const el = [...document.querySelectorAll('.console_widget.fader')]
+      .find((e) => /(^|› )Ring$/.test(e.querySelector('.console_widget_label').textContent.trim()));
+    show.refreshSaveState();
+    return {
+      set, follows: Number(el.querySelector('input[type=range]').value), saved: show.saveState,
+    };
+  });
+  check(
+    'a fader dragged down half its track sets its group\'s knob to about half, follows the knob back, and the show stays saved',
+    Math.abs(fader.set - 128) <= 16 && fader.follows === 255 && fader.saved,
+    fader,
+  );
+  t = await page.evaluate(() => {
+    const r = document.querySelector('.console_widget.knob').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const bpmBefore = await page.evaluate(() => window.__check.show.bpm);
+  await page.mouse.move(t.x, t.y);
+  await page.mouse.down();
+  await page.mouse.move(t.x, t.y - 32, { steps: 4 });
+  await page.mouse.up();
+  await wait(300);
+  const dragged = await page.evaluate(() => window.__check.show.bpm);
+  await page.mouse.wheel({ deltaY: -100 });
+  await wait(300);
+  const scrolled = await page.evaluate(() => window.__check.show.bpm);
+  await page.evaluate((b) => { window.__check.show.bpm = b; }, bpmBefore);
+  check(
+    'the BPM knob follows a drag up (160 px sweep its range) and the wheel',
+    Math.abs(dragged - (bpmBefore + 56)) <= 6 && scrolled > dragged,
+    { bpmBefore, dragged, scrolled },
+  );
+  const label = () => page.evaluate(async () => {
+    const History = (await window.__check.module('/src/models/DMX/history.js')).default;
+    return History.undoStack[History.undoStack.length - 1]?.label || null;
+  });
+  // Unlocked: a right click opens the widget's popup (Cancel changes nothing), a press still plays
+  const popupShown = () => page.evaluate(() => !!document.querySelector('.console_panel')?.offsetParent);
+  const pressPopup = (text) => page.evaluate((txt) => {
+    const b = [...document.querySelectorAll('.popup .uikit_button')]
+      .find((x) => x.offsetParent && x.textContent.trim().toLowerCase() === txt);
+    b.click();
+  }, text);
+  const typeLabel = async (text) => {
+    const input = await page.$('.console_panel_text input');
+    await input.click({ clickCount: 3 });
+    await page.keyboard.type(text);
+  };
+  const widgetsNow = () => page.evaluate(() => window.__check.show.console.pages[0].widgets
+    .map((w) => w.showData));
+  const unlockedAtStart = await page.evaluate(() => !document.querySelector('#app').__vue_app__.config.globalProperties.$view.consoleLocked);
+  const widgetsBefore = await widgetsNow();
+  t = await tile('Red Out');
+  await page.mouse.click(t.x, t.y, { button: 'right' });
+  await wait(300);
+  const opened1 = { popup: await popupShown(), selected: (await tile('Red Out')).selected };
+  await typeLabel('Changed');
+  await pressPopup('cancel');
+  // The popup closes with its transition (slower on a loaded machine)
+  await page.waitForFunction(() => !document.querySelector('.console_panel')?.offsetParent, { timeout: 5000 })
+    .catch(() => {});
+  const popupAfterCancel = await popupShown();
+  const widgetsAfter = await widgetsNow();
+  const changedWidgets = widgetsAfter
+    .filter((w, i) => JSON.stringify(w) !== JSON.stringify(widgetsBefore[i]));
+  const cancelled = !popupAfterCancel && !changedWidgets.length
+    && widgetsAfter.length === widgetsBefore.length;
+  await page.mouse.click(t.x, t.y);
+  await wait(300);
+  const stillPlays = await liveCue('Red Out');
+  await page.mouse.click(t.x, t.y);
+  await wait(300);
+  check(
+    'unlocked: a right click opens the widget\'s popup (outlined), Cancel changes nothing, a press still plays it',
+    unlockedAtStart && opened1.popup && opened1.selected && cancelled && stillPlays,
+    {
+      unlockedAtStart, opened1, popupAfterCancel, changedWidgets, stillPlays,
+    },
+  );
+  // A click on its top bar opens it too; OK applies the changes as one step "Edit Widget"
+  const redOut = await tile('Red Out');
+  await page.mouse.move(redOut.x, redOut.y);
+  await wait(150);
+  const head = await page.evaluate(() => {
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => /(^|› )Red Out$/.test(e.querySelector('.console_widget_label').textContent.trim()));
+    const r = el.querySelector('.console_widget_bar').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  await page.mouse.click(head.x, head.y);
+  await wait(300);
+  const opened2 = await popupShown();
+  const playedFromBand = await liveCue('Red Out');
+  await typeLabel('Red');
+  await pressPopup('ok');
+  await wait(300);
+  const edited = { label: !!(await tile('Red')), step: await label() };
+  check(
+    'a click on its top bar opens the popup without playing; OK applies the new label as one step "Edit Widget"',
+    opened2 && !playedFromBand && edited.label && edited.step === 'Edit Widget',
+    { opened2, playedFromBand, edited },
+  );
+  // A double-click on the grid opens "New widget": Escape adds nothing; Create adds an unbound
+  // button centred where the double-click was
+  const count = () => page.evaluate(() => document.querySelectorAll('.console_widget').length);
+  const n0 = await count();
+  const point = await page.evaluate((unit) => {
+    const r = document.querySelector('.console_body').getBoundingClientRect();
+    return { x: r.x + 8 + unit * 10, y: r.y + 8 + unit * 50 };
+  }, UNIT);
+  await page.mouse.move(point.x, point.y);
+  await wait(200);
+  const ghost = await page.evaluate(() => {
+    const el = document.querySelector('.console_ghost');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  check(
+    'unlocked, the empty grid under the pointer shows where a new button would go, centred on the pointer',
+    ghost && Math.abs(ghost.x - point.x) <= UNIT && Math.abs(ghost.y - point.y) <= UNIT,
+    { ghost, point },
+  );
+  await page.mouse.click(point.x, point.y, { clickCount: 2 });
+  await wait(300);
+  const newPopup = await page.evaluate(() => [...document.querySelectorAll('.popup .header h3')]
+    .some((h) => h.offsetParent && h.textContent.trim() === 'New widget'));
+  await page.keyboard.press('Escape');
+  await wait(300);
+  const afterEscape = await count();
+  await page.mouse.click(point.x, point.y, { clickCount: 2 });
+  await wait(300);
+  await pressPopup('create');
+  await wait(300);
+  const created = await page.evaluate(() => {
+    const ws = window.__check.show.console.pages[0].widgets;
+    const w = ws[ws.length - 1];
+    return {
+      kind: w.kind, target: w.target, col: w.col, row: w.row,
+    };
+  });
+  const createdLabel = await label();
+  check(
+    'a double-click on the grid opens "New widget"; Escape adds nothing; Create adds an unbound button centred there ("Add Widget")',
+    newPopup && afterEscape === n0 && (await count()) === n0 + 1 && created.kind === 'button'
+      && created.target === null && createdLabel === 'Add Widget'
+      && created.col === 7 && created.row === 47,
+    {
+      newPopup, afterEscape, created, createdLabel,
+    },
+  );
+  const atSpot = created;
+  // Move by the grip (on the grid's 14 px step), refused onto another, resized from the corner
+  const lastTile = () => page.evaluate(() => {
+    const els = [...document.querySelectorAll('.console_widget')];
+    const el = els[els.length - 1];
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const dragPart = async (part, dx, dy) => {
+    const c = await lastTile();
+    await page.mouse.move(c.x, c.y);
+    await wait(150);
+    const at = await page.evaluate((sel) => {
+      const els = [...document.querySelectorAll('.console_widget')];
+      const r = els[els.length - 1].querySelector(sel).getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, part);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + dx, at.y + dy, { steps: 5 });
+    await page.mouse.up();
+    await wait(300);
+  };
+  const last = () => page.evaluate(() => {
+    const ws = window.__check.show.console.pages[0].widgets;
+    const w = ws[ws.length - 1];
+    return {
+      col: w.col, row: w.row, w: w.w, h: w.h,
+    };
+  });
+  await dragPart('.console_widget_bar', UNIT * 6, 0);
+  const moved = await last();
+  const movedLabel = await label();
+  await dragPart('.console_widget_bar', -UNIT * 13, -UNIT * 47);
+  const stayed = await last();
+  await dragPart('.console_widget_corner', UNIT * 6, 0);
+  const resized = await last();
+  check(
+    'its top bar moves it on the 14 px grid ("Move Widget"), never onto another; the corner resizes it ("Resize Widget")',
+    moved.col === atSpot.col + 6 && movedLabel === 'Move Widget' && stayed.col === moved.col
+      && stayed.row === atSpot.row && resized.w === 12 && (await label()) === 'Resize Widget',
+    {
+      atSpot, moved, movedLabel, stayed, resized,
+    },
+  );
+  // Its delete icon deletes it ("Delete Widget"), Undo brings it back
+  const before2 = await count();
+  const lastAt = await lastTile();
+  await page.mouse.move(lastAt.x, lastAt.y);
+  await wait(150);
+  await page.evaluate(() => {
+    const els = [...document.querySelectorAll('.console_widget')];
+    els[els.length - 1].querySelector('.console_widget_delete').click();
+  });
+  await wait(300);
+  const deletedLabel = await label();
+  const afterDeleteIcon = await count();
+  await page.evaluate(async () => {
+    const History = (await window.__check.module('/src/models/DMX/history.js')).default;
+    History.undo();
+  });
+  await wait(300);
+  check(
+    'a widget\'s delete icon deletes it ("Delete Widget"), Undo brings it back',
+    afterDeleteIcon === before2 - 1 && deletedLabel === 'Delete Widget'
+      && (await count()) === before2,
+    { before2, afterDeleteIcon, deletedLabel },
+  );
+  // The target picker: by section and category, a double-click picks; the field shows the path
+  await page.mouse.click(t.x, t.y, { button: 'right' });
+  await wait(300);
+  await page.click('.console_panel_target');
+  await wait(400);
+  const clickRowText = (list, text) => page.evaluate((sel, txt) => {
+    const row = [...document.querySelectorAll(`${sel} .uikit_list_item`)]
+      .find((r) => r.textContent.trim() === txt || r.textContent.includes(txt));
+    row.click();
+  }, list, text);
+  const tree = await page.evaluate(() => [...document.querySelectorAll('.target_picker_tree .uikit_list_item')]
+    .map((r) => r.textContent.trim()));
+  await clickRowText('.target_picker_tree', 'Ring');
+  await wait(300);
+  await clickRowText('.target_picker_tree', 'Cues · Colour');
+  await wait(300);
+  const colours = await page.evaluate(() => [...document.querySelectorAll('.target_picker_items .uikit_list_item')]
+    .map((r) => r.textContent.trim()));
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll('.target_picker_items .uikit_list_item')]
+      .find((r) => r.textContent.trim() === 'Cold');
+    row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  });
+  // The picker closes with its transition (slower on a loaded machine)
+  await page.waitForFunction(() => !document.querySelector('.target_picker')?.offsetParent, { timeout: 5000 })
+    .catch(() => {});
+  const picked = await page.evaluate(() => ({
+    picker: !!document.querySelector('.target_picker')?.offsetParent,
+    field: document.querySelector('.console_panel_target .uikit_select_textbox').textContent.trim(),
+  }));
+  await pressPopup('cancel');
+  await wait(300);
+  check(
+    'the target picker lists All targets, Show and the groups; a group\'s Cues · Colour lists its colour cues; a double-click picks one and the field shows its path',
+    tree[0] === 'All targets' && tree.includes('Show') && tree.includes('Ring')
+      && colours.includes('Cold') && !colours.includes('Full') && !picked.picker
+      && picked.field === 'Ring › Cues · Colour › Cold',
+    {
+      tree, colours, picked,
+    },
+  );
+  // Unbound, then bound to a cue that gets deleted: Unbound again, and Undo binds it back
+  const unbound = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const History = (await window.__check.module('/src/models/DMX/history.js')).default;
+    const w = $view.consolePage.widgets.find((x) => x.target === null);
+    const live = show.groupPool.groups.find((x) => x.name === 'Live');
+    const cue = live.cuePool.cues.find((x) => x.name === 'Dim');
+    const before = document.querySelectorAll('.console_widget.unbound').length;
+    History.step('Widget Target', () => { w.target = `lighting.cue.${cue.uid}`; });
+    await new Promise((r) => { setTimeout(r, 100); });
+    const bound = document.querySelectorAll('.console_widget.unbound').length;
+    History.step('Delete Cue', () => live.deleteCue(cue));
+    await new Promise((r) => { setTimeout(r, 100); });
+    const afterDelete = document.querySelectorAll('.console_widget.unbound').length;
+    History.undo();
+    await new Promise((r) => { setTimeout(r, 100); });
+    return {
+      before, bound, afterDelete, afterUndo: document.querySelectorAll('.console_widget.unbound').length,
+    };
+  });
+  check(
+    'a widget whose cue is deleted shows Unbound, and Undo binds it again',
+    unbound.bound === unbound.before - 1 && unbound.afterDelete === unbound.bound + 2
+      && unbound.afterUndo === unbound.bound,
+    unbound,
+  );
+  // Pages: add page, rename by double-click, delete from the current tab after a confirmation
+  await page.click('.console_add_page');
+  await wait(300);
+  const pagesAdded = await page.evaluate(() => window.__check.show.console.pages
+    .map((p) => p.name));
+  const tabs = await page.$$('.console_page');
+  await tabs[tabs.length - 1].click({ clickCount: 2 });
+  await wait(300);
+  await page.keyboard.type('Encore');
+  await page.keyboard.press('Enter');
+  await wait(300);
+  const renamed = await page.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$view.consolePage.name);
+  const renamedLabel = await label();
+  await page.click('.console_page.selected .console_page_delete');
+  await wait(400);
+  await page.evaluate(() => {
+    [...document.querySelectorAll('.popup_ok')].find((b) => b.offsetParent).click();
+  });
+  await wait(400);
+  const afterDelete = await page.evaluate(() => ({
+    pages: window.__check.show.console.pages.map((p) => p.name),
+    layers: document.querySelector('#app').__vue_app__.config.globalProperties.$view.layers.length,
+  }));
+  const lastStays = await page.evaluate(async () => {
+    const Console = (await window.__check.module('/src/models/DMX/console.model.js')).default;
+    const c = new Console();
+    return c.deletePage(c.pages[0]) === false && c.pages.length === 1;
+  });
+  check(
+    'add page adds one, a double-click on its tab renames it ("Rename Page"), its tab\'s delete removes it after a confirmation, the last can\'t go',
+    pagesAdded.length === 3 && renamed === 'Encore' && renamedLabel === 'Rename Page'
+      && same(afterDelete.pages, ['Main', 'Sections']) && afterDelete.layers === 0 && lastStays,
+    {
+      pagesAdded, renamed, renamedLabel, afterDelete, lastStays,
+    },
+  );
+  // Lock: nothing to move or add, no selection; buttons still play; kept on the device
+  await page.click('.console_lock');
+  await wait(300);
+  t = await tile('Red');
+  await page.mouse.click(t.x, t.y, { button: 'right' });
+  await wait(200);
+  const locked = await page.evaluate(() => ({
+    grips: document.querySelectorAll('.console_widget_grip').length,
+    corners: document.querySelectorAll('.console_widget_corner, .console_widget_delete').length,
+    add: !!document.querySelector('.console_add_page'),
+    panel: !!document.querySelector('.console_panel')?.offsetParent,
+    selected: document.querySelectorAll('.console_widget.selected').length,
+    lock: document.querySelector('.console_lock').textContent.trim().toLowerCase(),
+  }));
+  await page.mouse.click(t.x, t.y);
+  await wait(300);
+  const lockedPlays = await liveCue('Red Out');
+  await page.mouse.click(t.x, t.y);
+  check(
+    'locked: no corners, delete icons or add page, a right click opens nothing, buttons still play',
+    locked.grips === 0 && locked.corners === 0 && !locked.add && !locked.panel
+      && locked.selected === 0 && locked.lock === 'locked' && lockedPlays,
+    { locked, lockedPlays },
+  );
+  // Saved with the show (edits mark it unsaved), the lock kept on the device
+  const before = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    const unsaved = !show.saveState;
+    show.persistLocally();
+    return { unsaved, data: JSON.stringify(show.console.showData) };
+  });
+  await restart(page);
+  const after = await page.evaluate(() => ({
+    data: JSON.stringify(window.__check.show.console.showData),
+    locked: document.querySelector('#app').__vue_app__.config.globalProperties.$view.consoleLocked,
+  }));
+  check(
+    'console edits mark the show unsaved; after a save and reload the console is the same, and still locked',
+    before.unsaved && after.data === before.data && after.locked,
+    { unsaved: before.unsaved, locked: after.locked },
+  );
+  // Playing from the console doesn't block while the demo plays
+  await page.evaluate(() => {
+    window.__check.show.state = 1;
+    window.__check.show.master.cueRow(1);
+  });
+  await wait(1500);
+  await probe(page, 'resetLongTasks');
+  for (const name of ['Red', 'Red', 'Master row 2', 'Master row 2', 'DBO', 'DBO']) {
+    const at = await tile(name);
+    await page.evaluate((n) => window.__check.step(n), name);
+    await page.mouse.click(at.x, at.y);
+    await wait(300);
+  }
+  const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
+  const perStep = {};
+  blocks.forEach((b) => {
+    const step = b.replace(/^\d+ ms after /, '');
+    perStep[step] = (perStep[step] || 0) + 1;
+  });
+  const repeated = Object.entries(perStep).filter(([, n]) => n >= 2).map(([step]) => step);
+  check(`no console press blocks the main thread over ${MAX_BLOCK_MS} ms while the demo plays`, !repeated.length, blocks.join('; ') || 'none');
+  await page.evaluate(() => {
+    localStorage.setItem('asls.app.mode', 'program');
+    localStorage.removeItem('asls.console.locked');
+  });
 };
 
 /**
