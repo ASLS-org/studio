@@ -110,6 +110,17 @@ class Chase {
   }
 
   /**
+   * Whether the chase is started but not playing yet: waiting for its Quantize, or for the
+   * transport to play (its first update sets `deltaStart`). Playback state, never saved
+   *
+   * @readonly
+   * @type {Boolean}
+   */
+  get waiting() {
+    return !!this.state && this.deltaStart == null;
+  }
+
+  /**
    * Chase duration in bars
    *
    * @type {Number}

@@ -1,5 +1,5 @@
 import { LIVE_STATES } from './live.model';
-import { CUE_TRIGGER_STYLES } from './cue.model';
+import { CUE_TRIGGER_STYLES, CUE_TYPES } from './cue.model';
 
 /**
  * Control targets: the show's playback controls (cues, chases, Master rows, the masters and the
@@ -23,6 +23,22 @@ export const TARGET_KINDS = {
   TRIGGER: 'trigger',
   TOGGLE: 'toggle',
   LEVEL: 'level',
+};
+
+/**
+ * Where a target sits, for pickers: the show's clock, masters and Master rows; a group's master
+ * (knob, Isolate, Blackout), chases and cues (by family)
+ *
+ * @constant {Object} TARGET_CATEGORIES
+ * @enum {String}
+ */
+export const TARGET_CATEGORIES = {
+  CLOCK: 'clock',
+  MASTERS: 'masters',
+  ROWS: 'rows',
+  MASTER: 'master',
+  CHASES: 'chases',
+  CUES: 'cues',
 };
 
 /** A master's range, DMX */
@@ -85,7 +101,7 @@ function findByUid(show, kind, uid) {
  * @returns {Object}
  */
 const target = (address, name, kind, extra = {}) => ({
-  address, name, kind, color: null, ...extra,
+  address, name, kind, color: null, label: name, group: null, groupId: null, ...extra,
 });
 
 /**
@@ -97,22 +113,32 @@ const target = (address, name, kind, extra = {}) => ({
 function groupTargets(group) {
   const color = group.color || null;
   const g = `${PREFIX}.group.${group.id}`;
+  const own = (label, category) => ({
+    color, label, group: group.name, groupId: group.id, category,
+  });
   return [
     ...group.cuePool.cues.map((cue) => target(
       `${PREFIX}.cue.${cue.uid}`,
       `${cue.name} · ${group.name}`,
       TARGET_KINDS.TRIGGER,
-      { color, temporary: cue.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY },
+      {
+        ...own(cue.name, TARGET_CATEGORIES.CUES),
+        family: cue.family,
+        scene: cue.type === CUE_TYPES.SCENE,
+        temporary: cue.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY,
+      },
     )),
     ...group.chasePool.chases.map((chase) => target(
       `${PREFIX}.chase.${chase.uid}`,
       `${chase.name} · ${group.name}`,
       TARGET_KINDS.TRIGGER,
-      { color },
+      own(chase.name, TARGET_CATEGORIES.CHASES),
     )),
-    target(`${g}.level`, `${group.name} · Knob`, TARGET_KINDS.LEVEL, { color, ...LEVEL_RANGE }),
-    target(`${g}.isolate`, `${group.name} · Isolate`, TARGET_KINDS.TOGGLE, { color }),
-    target(`${g}.blackout`, `${group.name} · Blackout`, TARGET_KINDS.TOGGLE, { color }),
+    target(`${g}.level`, `${group.name} · Knob`, TARGET_KINDS.LEVEL, {
+      ...own('Knob', TARGET_CATEGORIES.MASTER), ...LEVEL_RANGE,
+    }),
+    target(`${g}.isolate`, `${group.name} · Isolate`, TARGET_KINDS.TOGGLE, own('Isolate', TARGET_CATEGORIES.MASTER)),
+    target(`${g}.blackout`, `${group.name} · Blackout`, TARGET_KINDS.TOGGLE, own('Blackout', TARGET_CATEGORIES.MASTER)),
   ];
 }
 
@@ -122,8 +148,10 @@ function groupTargets(group) {
  *
  * @public
  * @param {Object} show the show (reactive, as the app has it)
- * @returns {Array<Object>} targets: address, name, kind, color (a group's), and for levels min
- *   and max; a Temporary cue's `temporary` is true (pressed, it plays until released)
+ * @returns {Array<Object>} targets: address, name, kind, color (a group's), label (the name
+ *   without the group: "Halo", "Isolate"), group and groupId (its group's, or null), category
+ *   (`TARGET_CATEGORIES`), a cue's family and `scene` (a scene, else an effect), and for levels
+ *   min and max; a Temporary cue's `temporary` is true (pressed, it plays until released)
  */
 function list(show) {
   return [
@@ -132,12 +160,21 @@ function list(show) {
       `${PREFIX}.master.row.${row}`,
       `Master row ${row}`,
       TARGET_KINDS.TRIGGER,
+      { category: TARGET_CATEGORIES.ROWS },
     )),
-    target(`${PREFIX}.master.level`, 'Grand master', TARGET_KINDS.LEVEL, LEVEL_RANGE),
-    target(`${PREFIX}.master.blackout`, 'DBO', TARGET_KINDS.TOGGLE),
-    target(`${PREFIX}.play`, 'Play/Pause', TARGET_KINDS.TOGGLE),
-    target(`${PREFIX}.tap`, 'Tap', TARGET_KINDS.TRIGGER),
-    target(`${PREFIX}.bpm`, 'BPM', TARGET_KINDS.LEVEL, BPM_RANGE),
+    target(`${PREFIX}.master.level`, 'Grand master', TARGET_KINDS.LEVEL, {
+      ...LEVEL_RANGE, category: TARGET_CATEGORIES.MASTERS,
+    }),
+    target(`${PREFIX}.master.blackout`, 'DBO', TARGET_KINDS.TOGGLE, {
+      category: TARGET_CATEGORIES.MASTERS,
+    }),
+    target(`${PREFIX}.play`, 'Play/Pause', TARGET_KINDS.TOGGLE, {
+      category: TARGET_CATEGORIES.CLOCK,
+    }),
+    target(`${PREFIX}.tap`, 'Tap', TARGET_KINDS.TRIGGER, { category: TARGET_CATEGORIES.CLOCK }),
+    target(`${PREFIX}.bpm`, 'BPM', TARGET_KINDS.LEVEL, {
+      ...BPM_RANGE, category: TARGET_CATEGORIES.CLOCK,
+    }),
   ];
 }
 
@@ -269,24 +306,34 @@ const Targets = {
 
   /**
    * A target's live state, as the app shows it: `active` (a cue, chase or Master row playing, a
-   * toggle on) and `value` (a level). Read at the reader's pace, never per tick
+   * toggle on), `value` (a level) and `waiting` (a chase or Master row started but not playing
+   * yet: its Quantize, or the transport, hasn't come). Read at the reader's pace, never per tick
    *
    * @public
    * @param {Object} show
    * @param {String} address
-   * @returns {?{active: Boolean, value: ?Number}} null when the address doesn't resolve
+   * @returns {?{active: Boolean, value: ?Number, waiting: Boolean}} null when the address doesn't
+   *   resolve
    */
   read(show, address) {
     const at = locate(show, address);
     if (!at) return null;
-    const state = (active, value = null) => ({ active: !!active, value });
+    const state = (active, value = null, waiting = false) => ({ active: !!active, value, waiting });
     switch (at.part) {
       case 'cue': {
         const cue = at.item;
         return state(cue.state || cue.chaseActive || cue.holdsItem);
       }
-      case 'chase': return state(at.item.state);
-      case 'row': return state(show.master.playingRow === at.row);
+      case 'chase': return state(at.item.state, null, at.item.waiting);
+      case 'row': {
+        // Waiting while every chase of the row that was started still waits to begin
+        const playing = show.master.playingRow === at.row;
+        const started = show.groupPool.groups
+          .map((g) => g.chasePool.chases.find((c) => c.id === at.row && c.state))
+          .filter(Boolean);
+        const waiting = started.length > 0 && started.every((c) => c.waiting);
+        return state(playing, null, playing && waiting);
+      }
       case 'group.level': return state(at.group.master > 0, at.group.master);
       case 'group.isolate': return state(at.group.solo);
       case 'group.blackout': return state(at.group.disabled);

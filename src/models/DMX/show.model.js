@@ -16,6 +16,7 @@ import Claims from './claims';
 import Programmer from './programmer';
 import OutputPool from './output.pool.model';
 import PalettePool from './palette.pool.model';
+import Console from './console.model';
 import Palettes from './palettes';
 import ShowStore from './show.store';
 import History from './history';
@@ -67,6 +68,8 @@ class Show extends EventEmitter {
     this.master = new Master(this.groupPool, this.fixturePool);
     this.outputPool = new OutputPool();
     this.palettePool = new PalettePool();
+    // The show's console: pages of widgets bound to control targets (targets.js)
+    this.console = new Console();
     this.universePool.sink = this.outputPool;
     this.universePool.master = this.master;
     this.running = false;
@@ -115,6 +118,7 @@ class Show extends EventEmitter {
       universes: this.universePool.universes.map((u) => u.showData),
       groups: this.groupPool.groups.map((g) => g.showData),
       palettes: this.palettePool.showData,
+      console: this.console.showData,
       visualizer: this.visualizerHandle.showData,
       outputs: this.outputPool.showData,
       routes: this.outputPool.routesData,
@@ -494,6 +498,7 @@ class Show extends EventEmitter {
   clearShowData() {
     this.groupPool.clearAll();
     this.palettePool.clearAll();
+    this.console.reset();
     // The cleared show's claims on the stage and its programmer go with it
     Claims.reset();
     Programmer.reset();
@@ -637,6 +642,8 @@ class Show extends EventEmitter {
     this.prepareGroups(showData);
 
     this.preparePalettes(showData);
+    // After the groups: widgets are bound to their cues and chases (an older show has none)
+    this.console.load(showData.console);
 
     this.loading.message = 'Loading outputs';
     this.loading.percentage = 90;
