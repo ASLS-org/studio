@@ -63,6 +63,7 @@
                 empty-text="Nothing moved yet"
                 no-highlight
                 @selection="selectFromList"
+                @hover="hoverRow"
               />
             </div>
           </div>
@@ -112,6 +113,7 @@
 import PopupMixin from '@/views/mixins/popup.mixin';
 import EventBus from '@/plugins/eventbus';
 import { dmxAddress } from '@/views/utils/dmx';
+import { hoverRow } from '@/views/utils/hover';
 import UniverseMap from '../_widgets/universe.modifier.map.vue';
 import UniverseMessage from '../_widgets/universe.modifier.message.vue';
 
@@ -398,6 +400,15 @@ export default {
     if (this.state) this.$view.previewFixtures(null);
   },
   methods: {
+    /**
+     * Outlines in the 3D view the fixtures a hovered row stands for
+     *
+     * @public
+     * @param {?Object} item listable data of the hovered row, or null
+     */
+    hoverRow(item) {
+      hoverRow(this.$view, this.$show, item);
+    },
     /**
      * Starts a draft from the current patch, showing the fixture's universe with it selected
      *

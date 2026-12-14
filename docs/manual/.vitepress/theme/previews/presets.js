@@ -686,13 +686,13 @@ const PRESETS = {
     ],
   },
   'visualizer-settings': {
-    // Preferences → Visualizer beside the stage: haze, brightness, exposure and quality act on
-    // the rig as they change (quality settings are this browser's; they never reach Studio)
+    // Preferences → Visualizer beside the stage: every section acts on the rig as it changes
+    // (device settings are this browser's; they never reach Studio). Studio's size: 534 × 309
     title: 'Visualizer settings',
-    width: 424,
-    height: 520,
-    componentWidth: 424,
-    componentHeight: 520,
+    width: 534,
+    height: 309,
+    componentWidth: 534,
+    componentHeight: 309,
     stage: true,
     popupInBox: true,
     component: VisualizerSettings,

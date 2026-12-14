@@ -10,6 +10,8 @@
           ? 'var(--secondary-light)'
           : group.color + (selected ? '' : 'C0')
       }"
+      @pointerenter="$emit('header-hover', true)"
+      @pointerleave="$emit('header-hover', false)"
     >
       <div
         v-if="!master"
@@ -237,7 +239,7 @@ export default {
       default: null,
     },
   },
-  emits: ['scrolled', 'poolsize', 'select-chase'],
+  emits: ['scrolled', 'poolsize', 'select-chase', 'header-hover'],
   data() {
     return {
       /**

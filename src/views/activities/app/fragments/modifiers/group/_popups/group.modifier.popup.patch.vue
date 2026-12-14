@@ -19,6 +19,7 @@
         no-highlight
         auto-select-first
         @toggle="selectFixtures"
+        @hover="hoverRow"
       />
     </uk-flex>
   </uk-popup>
@@ -26,6 +27,7 @@
 
 <script>
 import PopupMixin from '@/views/mixins/popup.mixin';
+import { hoverRow } from '@/views/utils/hover';
 
 export default {
   name: 'UkPopupGroupPatch',
@@ -72,6 +74,15 @@ export default {
     this.init();
   },
   methods: {
+    /**
+     * Outlines in the 3D view the fixtures a hovered row stands for
+     *
+     * @public
+     * @param {?Object} item listable data of the hovered row, or null
+     */
+    hoverRow(item) {
+      hoverRow(this.$view, this.$show, item);
+    },
     /**
      * Init popup. Fetch available fixture list by comparing available show fixtures
      * with fixtures that are already present in the group. fixtures that are already

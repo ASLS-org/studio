@@ -13,8 +13,8 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, demo (rows, colours and demo open the real demo show, the others the test
- *            show)
+ *            colours, camera, outline, demo (rows, colours, camera, outline and demo open the
+ *            real demo show, the others the test show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -568,8 +568,9 @@ const SCENARIOS = {
     }
     // UI that clips its content never scrolls. In a smaller window, panels and rows clip (the
     // container of the patch bay and the group pool, the colour picker's channel rows): rest on
-    // each element that holds other elements and is cut, near one of its children
-    await page.setViewport({ width: 1100, height: 700 });
+    // each element that holds other elements and is cut, near one of its children. 900 px: the
+    // 3D view shrinks with its panel, so at 1100 px every panel still fits
+    await page.setViewport({ width: 900, height: 600 });
     await wait(500);
     // points whose element is within 3 levels of a cut UI element (where hovering could reach it)
     const uiPoints = await page.evaluate(() => {
@@ -6992,6 +6993,857 @@ SCENARIOS.colours = async (page) => {
       && repaint.haloAfter === repaint.halo,
     repaint,
   );
+};
+
+/**
+ * Camera (the real demo show): the camera moves only when asked. It opens at Home (from the
+ * audience, above); selecting, switching panels, typing in a field and older shows saved with
+ * auto-rotate leave it still; the view gizmo turns it to Front and Top; the period key and a
+ * double-clicked fixture row frame fixtures; Home goes back
+ */
+SCENARIOS.camera = async (page) => {
+  const openDemo = async (edit) => {
+    await page.evaluate(async (code) => {
+      const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+      const data = await res.json();
+      // eslint-disable-next-line no-new-func
+      if (code) new Function('data', code)(data);
+      localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+    }, edit || '');
+    await page.reload({ waitUntil: 'networkidle2' });
+    await page.waitForFunction(() => {
+      const show = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show;
+      return show?.ready && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent);
+    }, { timeout: BOOT_MS, polling: 250 });
+    await wait(1500);
+    await page.evaluate(installProbes);
+  };
+  // The camera: where it is, where it looks from (unit vector), how far, and the view's up
+  const camera = () => page.evaluate(() => {
+    const vh = window.__check.show.visualizerHandle;
+    const from = vh.camera.position.clone().sub(vh.controls.target);
+    const distance = from.length();
+    from.normalize();
+    const up = vh.camera.up.clone().set(0, 1, 0).applyQuaternion(vh.camera.quaternion);
+    const round = (v) => Math.round(v * 1000) / 1000;
+    return {
+      position: vh.camera.position.toArray().map(round),
+      from: from.toArray().map(round),
+      distance: round(distance),
+      up: up.toArray().map(round),
+    };
+  });
+  const settled = () => page.waitForFunction(
+    () => !window.__check.show.visualizerHandle.moves.moving,
+    { timeout: 10000, polling: 100 },
+  );
+  const inView = (ids) => page.evaluate((list) => {
+    const vh = window.__check.show.visualizerHandle;
+    return list.every((id) => {
+      const { x, y, z } = vh.fixtureRenderer.instances.get(id).model.position;
+      const p = vh.camera.position.clone().set(x, y, z).project(vh.camera);
+      return Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && p.z < 1;
+    });
+  }, ids);
+  const near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.02);
+  const key = (k) => page.evaluate((name) => document.body.dispatchEvent(
+    new KeyboardEvent('keydown', { key: name, bubbles: true }),
+  ), k);
+  const pick = async (axis) => {
+    await page.evaluate((a) => document.querySelector(`.view_gizmo [data-axis="${a}"]`)
+      .dispatchEvent(new MouseEvent('click', { bubbles: true })), axis);
+    await wait(100);
+    await settled();
+  };
+
+  await openDemo();
+  const start = await camera();
+  check(
+    'the view opens at Home: the rig from the audience side (-Y), from above',
+    start.from[1] < -0.7 && start.from[2] > 0.4,
+    start,
+  );
+  const header = await page.evaluate(() => [...document.querySelectorAll('.visualizer .header .uikit_button')]
+    .map((b) => b.textContent.trim().toLowerCase()));
+  check(
+    'the visualizer header offers Home, Frame and Hide only (no record, auto-rotate or auto-focus)',
+    same(header, ['home', 'frame', 'hide']),
+    header,
+  );
+
+  // Selecting, switching panels and typing leave the camera still
+  const picked = await page.evaluate(() => {
+    const { show } = window.__check;
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const universe = show.universePool.universes[0];
+    $view.openUniverse(universe.id);
+    const ids = universe.fixturePool.fixtures.slice(0, 2).map((f) => f.id);
+    $view.selectFixtures(ids);
+    return ids;
+  });
+  await wait(1200);
+  const selected = await camera();
+  await page.evaluate(() => {
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    $view.openGroup(window.__check.show.groupPool.groups[0].id);
+  });
+  await wait(1200);
+  const switched = await camera();
+  await page.evaluate(() => {
+    const field = [...document.querySelectorAll('input')]
+      .find((i) => i.offsetParent && !i.disabled && !i.readOnly);
+    field.focus();
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: '.', bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+  });
+  await wait(1200);
+  const typed = await camera();
+  await page.evaluate(() => document.activeElement?.blur());
+  check(
+    'selecting fixtures, opening a group and typing "." or Home in a field leave the camera where '
+      + 'it is',
+    same(selected.position, start.position) && same(switched.position, start.position)
+      && same(typed.position, start.position),
+    {
+      start: start.position,
+      selected: selected.position,
+      switched: switched.position,
+      typed: typed.position,
+    },
+  );
+
+  // The view gizmo: Front, then Top
+  await pick('negY');
+  const front = await camera();
+  await pick('posZ');
+  const top = await camera();
+  check(
+    'the view gizmo\'s -Y end turns the camera to Front (from the audience, up still up) and its +Z '
+      + 'end to Top (straight down, the back of the stage at the top), at the same distance',
+    near(front.from, [0, -1, 0]) && near(front.up, [0, 0, 1])
+      && near(top.from, [0, 0, 1]) && near(top.up, [0, 1, 0])
+      && Math.abs(front.distance - start.distance) < 0.05
+      && Math.abs(top.distance - start.distance) < 0.05,
+    { front, top },
+  );
+  const name = await page.evaluate(() => {
+    const end = document.querySelector('.view_gizmo [data-axis="negY"]');
+    end.dispatchEvent(new PointerEvent('pointerenter'));
+    const text = document.querySelector('.view_gizmo > text');
+    const shown = text.getAttribute('visibility') === 'visible' ? text.textContent : '';
+    end.dispatchEvent(new PointerEvent('pointerleave'));
+    return shown;
+  });
+  check('hovering the gizmo\'s -Y end names it Front', name === 'Front', { name });
+
+  // Period frames the selection, along the current direction
+  await pick('negY');
+  await page.evaluate((ids) => {
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    $view.openUniverse(window.__check.show.universePool.universes[0].id);
+    $view.selectFixtures(ids);
+  }, picked);
+  await wait(800);
+  await key('.');
+  await wait(100);
+  await settled();
+  const framed = await camera();
+  check(
+    'the period key frames the two selected fixtures: both in view, closer, from the same '
+      + 'direction',
+    (await inView(picked)) && framed.distance < start.distance && near(framed.from, [0, -1, 0]),
+    { framed, picked },
+  );
+
+  // Home key, then a double-clicked fixture row
+  await key('Home');
+  await wait(100);
+  await settled();
+  const home = await camera();
+  check('the Home key goes back to Home', near(home.from, start.from), { home: home.from, start: start.from });
+  const row = await page.$('.patch_bay .uikit_sublist_body:nth-of-type(3)');
+  await row.click({ clickCount: 2 });
+  await wait(300);
+  await settled();
+  const ids = await page.evaluate(() => [...document.querySelector('#app').__vue_app__
+    .config.globalProperties.$view.highlight.ids].map(Number));
+  const rowFramed = await camera();
+  check(
+    'double-clicking a fixture row in the patch bay selects that fixture and frames it',
+    ids.length === 1 && (await inView(ids)) && rowFramed.distance < 3,
+    { ids, distance: rowFramed.distance },
+  );
+
+  // An older show saved with auto-rotate on opens still and saved
+  await openDemo('data.visualizer = { ...(data.visualizer || {}), autoRotate: true };');
+  const first = await camera();
+  await wait(1500);
+  const later = await camera();
+  const saved = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return show.isSaved;
+  });
+  check(
+    'a show saved with auto-rotate on opens with the camera still, and is not marked unsaved',
+    same(first.position, later.position) && saved,
+    { first: first.position, later: later.position, saved },
+  );
+};
+
+/**
+ * Outline (the real demo show): a selected fixture gets an orange outline of constant width and
+ * no fill, fainter where another fixture hides it; a hovered row outlines its fixtures in its
+ * universe's or group's colour, under the selection's; nothing highlighted draws no outline.
+ * Pixels are read right after a render (software WebGL)
+ */
+SCENARIOS.outline = async (page) => {
+  await page.evaluate(async () => {
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => {
+    const show = document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show;
+    return show?.ready && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent);
+  }, { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+  // Low quality: software WebGL starts at Guides, which draws no outline (checked at the end)
+  await page.evaluate(() => { window.__check.show.visualizerHandle.quality = 2; });
+  await wait(500);
+  await page.evaluate(() => {
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    window.__outlineView = $view;
+    // Counts the outline's pixels in a box around a fixture: orange (selection), the hover colour,
+    // the brightest orange, and whether the fixture's centre is orange (a fill)
+    window.__outlinePixels = (id, half = 60) => {
+      const v = window.__check.show.visualizerHandle;
+      v.needsRender = true;
+      v.render(performance.now());
+      const gl = v.renderer.getContext();
+      const w = gl.drawingBufferWidth;
+      const h = gl.drawingBufferHeight;
+      const { x, y, z } = v.fixtureRenderer.instances.get(id).model.position;
+      const p = v.camera.position.clone().set(x, y, z).project(v.camera);
+      const cx = Math.round(((p.x + 1) / 2) * w);
+      const cy = Math.round(((p.y + 1) / 2) * h);
+      const x0 = Math.max(0, cx - half);
+      const y0 = Math.max(0, cy - half);
+      const bw = Math.min(w, cx + half) - x0;
+      const bh = Math.min(h, cy + half) - y0;
+      const data = new Uint8Array(bw * bh * 4);
+      gl.readPixels(x0, y0, bw, bh, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      // Faint orange too: an outline at 35 % over the dark stage
+      const orange = (r, g, b) => r > 40 && r > g * 1.3 && g > b * 1.4;
+      const violet = (r, g, b) => b > 90 && b > g * 1.4 && r > g * 1.2;
+      let selected = 0;
+      let hovered = 0;
+      let bright = 0;
+      const rows = [];
+      for (let j = 0; j < bh; j++) {
+        let run = '';
+        for (let i = 0; i < bw; i++) {
+          const k = (j * bw + i) * 4;
+          const [r, g, b] = [data[k], data[k + 1], data[k + 2]];
+          const isOrange = orange(r, g, b);
+          if (isOrange) {
+            selected += 1;
+            bright += r;
+          }
+          if (violet(r, g, b)) hovered += 1;
+          run += isOrange ? 'o' : '.';
+        }
+        rows.push(run);
+      }
+      // The outline's width: the most common length of the orange runs along the rows (a side of
+      // the outline crossed; its top and bottom make longer runs)
+      const counts = {};
+      rows.forEach((run) => (run.match(/o+/g) || []).forEach((r) => {
+        counts[r.length] = (counts[r.length] || 0) + 1;
+      }));
+      const width = Number(Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || 0);
+      const k = ((cy - y0) * bw + (cx - x0)) * 4;
+      const fill = orange(data[k], data[k + 1], data[k + 2]);
+      return {
+        selected, hovered, mean: selected ? bright / selected : 0, width, fill,
+      };
+    };
+  });
+  const pixels = (id, half) => page.evaluate((f, h) => window.__outlinePixels(f, h), id, half);
+  const settled = () => page.waitForFunction(
+    () => !window.__check.show.visualizerHandle.moves.moving,
+    { timeout: 10000, polling: 100 },
+  );
+  const ring = await page.evaluate(() => {
+    const { show } = window.__check;
+    const group = show.groupPool.groups.find((g) => g.name === 'Ring');
+    return group.fixturePool.fixtures.map((f) => f.id);
+  });
+  const [first, second] = ring;
+  // Select one fixture and frame it
+  await page.evaluate((id) => {
+    const { show } = window.__check;
+    const universe = show.universePool.universes
+      .find((u) => u.fixturePool.fixtures.some((f) => f.id === id));
+    window.__outlineView.openUniverse(universe.id);
+    window.__outlineView.selectFixtures([id]);
+    show.visualizerHandle.moves.frame([id]);
+  }, first);
+  await wait(200);
+  await settled();
+  // 8 m from the fixture, then 24 m
+  const distance = (metres) => page.evaluate((d) => {
+    const v = window.__check.show.visualizerHandle;
+    const from = v.camera.position.clone().sub(v.controls.target).normalize();
+    v.camera.position.copy(v.controls.target).addScaledVector(from, d);
+    v.controls.update();
+  }, metres);
+  await distance(8);
+  const near = await pixels(first, 120);
+  check(
+    'a selected fixture is ringed in orange, with no fill over its body',
+    near.selected > 20 && !near.fill,
+    near,
+  );
+  await distance(24);
+  const far = await pixels(first, 40);
+  check(
+    'the outline keeps its width from 8 m to 24 m away (2 px, 1 more for the smooth edge)',
+    far.selected > 4 && near.width >= 2 && near.width <= 4 && far.width >= 2 && far.width <= 4,
+    { near: near.width, far: far.width },
+  );
+
+  // Hidden: the camera on the line through two ring fixtures, the selected one behind
+  const hidden = await page.evaluate(([front, back]) => {
+    const v = window.__check.show.visualizerHandle;
+    const at = (id) => {
+      const { x, y, z } = v.fixtureRenderer.instances.get(id).model.position;
+      return v.camera.position.clone().set(x, y, z);
+    };
+    const a = at(front);
+    const b = at(back);
+    const along = a.clone().sub(b).normalize();
+    v.moves.stop();
+    v.controls.target.copy(b);
+    v.camera.position.copy(a).addScaledVector(along, 3);
+    v.controls.update();
+    window.__outlineView.selectFixtures([back]);
+    return true;
+  }, [second, first]);
+  await wait(300);
+  const behind = await pixels(first);
+  await page.evaluate((id) => window.__outlineView.selectFixtures([id]), second);
+  await wait(300);
+  const inFront = await pixels(second);
+  check(
+    'a selected fixture hidden behind another shows a fainter outline than one in plain view '
+      + '(full only where it peeks out)',
+    hidden && behind.selected > 0 && inFront.selected > 0 && behind.mean < inFront.mean * 0.8,
+    { behind: Math.round(behind.mean), inFront: Math.round(inFront.mean) },
+  );
+
+  // Hover: a patch bay fixture row (its universe's colour), then the Ring header (Ring's colour)
+  await page.evaluate((id) => {
+    window.__outlineView.selectFixtures([id]);
+    window.__check.show.visualizerHandle.moves.home(0);
+  }, first);
+  await wait(300);
+  const rowId = await page.evaluate(() => {
+    const row = document.querySelectorAll('.patch_bay .uikit_sublist_body')[5];
+    row.dispatchEvent(new PointerEvent('pointerenter'));
+    return [...window.__outlineView.hoverIds];
+  });
+  await wait(300);
+  const rowHover = await pixels(rowId[0], 40);
+  const colour = await page.evaluate(() => window.__outlineView.hoverColor);
+  await page.evaluate(() => document.querySelectorAll('.patch_bay .uikit_sublist_body')[5]
+    .dispatchEvent(new PointerEvent('pointerleave')));
+  await wait(300);
+  const rowLeft = await pixels(rowId[0], 40);
+  const rowUniverseColour = await page.evaluate((id) => window.__check.show.universePool.universes
+    .find((u) => u.fixturePool.fixtures.some((f) => f.id === id)).color, rowId[0]);
+  const stillSelected = await page.evaluate(() => [...window.__outlineView.highlight.ids]);
+  check(
+    'hovering a patch bay fixture row outlines that fixture in its universe\'s colour, and leaving '
+      + 'the row takes it away; the selection is unchanged',
+    rowId.length === 1 && rowHover.hovered > 4 && rowLeft.hovered === 0
+      && colour === rowUniverseColour && stillSelected.length === 1,
+    {
+      rowId, rowHover: rowHover.hovered, rowLeft: rowLeft.hovered, colour, stillSelected,
+    },
+  );
+  await page.evaluate(() => document.querySelector(
+    '.group_pool .uikit_cue_container:not(.master) .uikit_cue_container_header',
+  ).dispatchEvent(new PointerEvent('pointerenter')));
+  await wait(300);
+  const group = await page.evaluate(() => ({
+    ids: window.__outlineView.hoverIds ? window.__outlineView.hoverIds.length : 0,
+    color: window.__outlineView.hoverColor,
+    ringColor: window.__check.show.groupPool.groups.find((g) => g.name === 'Ring').color,
+  }));
+  const selectedUnderHover = await pixels(first, 40);
+  const otherUnderHover = await pixels(second, 40);
+  await page.evaluate(() => document.querySelector(
+    '.group_pool .uikit_cue_container:not(.master) .uikit_cue_container_header',
+  ).dispatchEvent(new PointerEvent('pointerleave')));
+  check(
+    'hovering the Ring header outlines its fixtures in Ring\'s colour, and the selected one stays '
+      + 'orange',
+    group.ids === ring.length && group.color === group.ringColor
+      && otherUnderHover.hovered > 4 && selectedUnderHover.selected > 4,
+    { group, other: otherUnderHover.hovered, selected: selectedUnderHover.selected },
+  );
+
+  // Nothing highlighted (a chase's panel has no fixtures): no outline
+  await page.evaluate(() => {
+    const ringGroup = window.__check.show.groupPool.groups.find((g) => g.name === 'Ring');
+    window.__outlineView.openChase(ringGroup.id, ringGroup.chasePool.chases[0].id);
+  });
+  await wait(300);
+  const none = await pixels(first, 40);
+  check(
+    'with nothing selected or hovered, no outline is drawn',
+    none.selected === 0 && none.hovered === 0,
+    none,
+  );
+
+  // Guides (software rendering): no outline, the label shows the selection; Low brings it back
+  await page.evaluate((id) => {
+    const { show } = window.__check;
+    const universe = show.universePool.universes
+      .find((u) => u.fixturePool.fixtures.some((f) => f.id === id));
+    window.__outlineView.openUniverse(universe.id);
+    window.__outlineView.selectFixtures([id]);
+    show.visualizerHandle.quality = 1;
+  }, first);
+  await wait(500);
+  const guides = await pixels(first, 40);
+  const label = await page.evaluate((id) => {
+    const { records } = window.__check.show.visualizerHandle.fixtureLabels;
+    const record = records.find((r) => r.id === id);
+    return { alpha: record.alpha, color: record.color };
+  }, first);
+  await page.evaluate(() => { window.__check.show.visualizerHandle.quality = 2; });
+  await wait(500);
+  const low = await pixels(first, 40);
+  await page.evaluate(() => { window.__check.show.visualizerHandle.quality = 0; });
+  check(
+    'at Guides quality the selected fixture has no outline and its label shows in orange; at Low '
+      + 'the outline is back',
+    guides.selected === 0 && label.alpha === 1 && label.color === '#F08A24' && low.selected > 4,
+    { guides: guides.selected, label, low: low.selected },
+  );
+};
+
+/**
+ * Visualizer settings (the real demo show): the popup's sections; the stage look and the camera
+ * saved with the show and undoable, Cancel putting them back; Set Home and Reset Home; snapping,
+ * stats and the view gizmo kept on the device across a reload; the canvas following its panel.
+ * An older show (the demo has none of the new keys) opens saved with the defaults
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.settings = async (page) => {
+  const openDemo = async () => {
+    await page.evaluate(async () => {
+      const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+      localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    });
+    await restart(page);
+  };
+  const state = () => page.evaluate(() => {
+    const { show } = window.__check;
+    const v = show.visualizerHandle;
+    show.refreshSaveState();
+    return {
+      saved: show.isSaved,
+      grid: v.grid,
+      gridShown: v.gridHelper.visible,
+      floor: v.floor,
+      floorShade: v.floorShade,
+      background: v.background,
+      sceneBackground: `#${v.gridHelper.parent.background.getHexString().toUpperCase()}`,
+      fov: v.fov,
+      cameraFov: v.camera.fov,
+      home: v.home,
+      saves: Object.keys(v.showData),
+    };
+  });
+  const popup = {
+    // Clicked in place: the click helper's mouse park at the top left would hover File open
+    open: async () => {
+      for (const [selector, text] of [['.menus .header_menu', 'Preferences'], ['.menu_list .uikit_list_item', 'Visualizer']]) {
+        const box = await page.evaluate((sel, t) => {
+          const el = [...document.querySelectorAll(sel)]
+            .find((e) => e.offsetParent && e.textContent.trim().startsWith(t));
+          const r = el.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        }, selector, text);
+        await page.mouse.click(box.x, box.y);
+        await wait(SETTLE_MS);
+      }
+      await wait(400);
+    },
+    title: () => page.evaluate(() => [...document.querySelectorAll('.popup h3')]
+      .filter((h) => h.offsetParent).map((h) => h.textContent.trim()).pop() || null),
+    section: async (name) => {
+      await click(page, '.visualizer_settings_sections .uikit_list_item', name);
+      return page.evaluate(() => ({
+        title: document.querySelector('.visualizer_settings_heading_title')?.textContent.trim(),
+        rows: [...document.querySelectorAll('.visualizer_settings_row_label')]
+          .map((e) => e.textContent.trim()),
+      }));
+    },
+    // A value set as its control would (selects and colours take typed or listed values)
+    set: (key, value) => page.evaluate((k, val) => {
+      let c = document.querySelector('.visualizer_settings').__vueParentComponent;
+      while (c && c.type.name !== 'VisualizerPopup') c = c.parent;
+      c.proxy.set(k, val);
+    }, key, value),
+    button: (label) => click(page, '.popup .popup_validation .uikit_button', new RegExp(`^${label}$`, 'i')),
+  };
+  const camera = () => page.evaluate(() => {
+    const vh = window.__check.show.visualizerHandle;
+    const from = vh.camera.position.clone().sub(vh.controls.target);
+    from.normalize();
+    const round = (n) => Math.round(n * 100) / 100;
+    return { position: vh.camera.position.toArray().map(round), from: from.toArray().map(round) };
+  });
+  const settled = () => page.waitForFunction(
+    () => !window.__check.show.visualizerHandle.moves.moving,
+    { timeout: 10000, polling: 100 },
+  );
+  const homeKey = async () => {
+    await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })));
+    await wait(100);
+    await settled();
+  };
+  const near = (a, b, tolerance = 0.05) => a.every((n, i) => Math.abs(n - b[i]) < tolerance);
+
+  await openDemo();
+  const start = await state();
+  check(
+    'a show saved before these settings opens saved, with the grid and floor on, the floor at '
+      + '100 %, the dark background, a 50° lens and no Home of its own',
+    start.saved && start.grid && start.gridShown && start.floor && start.floorShade === 100
+      && start.background === '#0C0D0A' && start.fov === 50 && start.cameraFov === 50
+      && start.home === null,
+    start,
+  );
+
+  // Preferences → Visualizer: one page per section
+  await popup.open();
+  const title = await popup.title();
+  const pages = {};
+  for (const name of ['Quality', 'Haze & light', 'Stage', 'Camera', 'Gizmo', 'Overlays']) {
+    pages[name] = await popup.section(name);
+  }
+  check(
+    'Preferences → Visualizer opens "Visualizer settings" with six sections, each with its own '
+      + 'page',
+    title === 'Visualizer settings'
+      && Object.entries(pages).every(([name, p]) => p.title === name && p.rows.length > 0)
+      && same(pages.Stage.rows, ['Grid', 'Floor', 'Floor shade %', 'Background'])
+      && same(pages.Overlays.rows, ['Stats', 'View gizmo', 'Labels', 'Label text']),
+    { title, pages },
+  );
+
+  // Stage: grid off with its checkbox, a background; saved with the show, the grid undoable
+  await popup.section('Stage');
+  await click(page, '.visualizer_settings_grid .uikit_checkbox_tickbox');
+  await popup.set('background', '#102040');
+  const stage = await state();
+  await popup.button('ok');
+  check(
+    'the Grid checkbox hides the grid and a Background colour fills the view: both saved with '
+      + 'the show, which is marked unsaved',
+    !stage.grid && !stage.gridShown && stage.sceneBackground === '#102040' && !stage.saved
+      && ['grid', 'background', 'fov', 'home'].every((k) => stage.saves.includes(k)),
+    stage,
+  );
+  await page.evaluate(async () => {
+    const History = (await window.__check.module('/src/models/DMX/history.js')).default;
+    History.undo();
+    History.undo();
+  });
+  const undone = await state();
+  check(
+    'Undo brings the background then the grid back, and the show is saved again',
+    undone.grid && undone.gridShown && undone.background === '#0C0D0A' && undone.saved,
+    undone,
+  );
+
+  // Cancel puts back what the popup opened with
+  await popup.open();
+  await popup.section('Camera');
+  await popup.set('fov', 35);
+  const narrowed = await state();
+  await popup.button('cancel');
+  const cancelled = await state();
+  check(
+    'a 35° field of view narrows the lens at once; Cancel puts back 50° and the saved show',
+    narrowed.cameraFov === 35 && cancelled.fov === 50 && cancelled.cameraFov === 50
+      && cancelled.saved,
+    { narrowed: narrowed.cameraFov, cancelled },
+  );
+
+  // Set Home from the view, then Reset Home
+  const defaultHome = await camera();
+  await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    v.camera.position.set(3, -12, 6);
+    v.controls.target.set(1, 0, 4);
+    v.controls.update();
+  });
+  await popup.open();
+  await popup.section('Camera');
+  await click(page, '.visualizer_settings_homeButtons .uikit_button', /^set from view$/i);
+  await popup.button('ok');
+  await page.evaluate(() => window.__check.show.visualizerHandle.moves.view('posZ'));
+  await wait(100);
+  await settled();
+  await homeKey();
+  const ownHome = await camera();
+  const homeSaved = await state();
+  await popup.open();
+  await popup.section('Camera');
+  await click(page, '.visualizer_settings_homeButtons .uikit_button', /^reset$/i);
+  await popup.button('ok');
+  await page.evaluate(() => window.__check.show.visualizerHandle.moves.view('posZ'));
+  await wait(100);
+  await settled();
+  await homeKey();
+  const reset = await camera();
+  check(
+    'Set From View makes the view on screen the show\'s Home (saved with it): Home flies back '
+      + 'there; Reset goes back to the rig from the audience',
+    near(ownHome.position, [3, -12, 6]) && !!homeSaved.home && !homeSaved.saved
+      && near(reset.from, defaultHome.from),
+    {
+      ownHome, home: homeSaved.home, reset: reset.from, defaultHome: defaultHome.from,
+    },
+  );
+
+  // Gizmo steps, stats and view gizmo: on this device, kept over a reload, never in the show
+  await popup.open();
+  await popup.section('Gizmo');
+  await popup.set('moveSnap', 4);
+  await popup.set('rotateSnap', 2);
+  await popup.section('Overlays');
+  await click(page, '.visualizer_settings_showStats .uikit_checkbox_tickbox');
+  await click(page, '.visualizer_settings_showViewGizmo .uikit_checkbox_tickbox');
+  await popup.button('ok');
+  const devices = () => page.evaluate(async () => {
+    const Controls = (await window.__check.module('/src/plugins/visualizer/controls.js')).default;
+    const { show } = window.__check;
+    const v = show.visualizerHandle;
+    show.refreshSaveState();
+    const panel = v.domElement.parentElement;
+    return {
+      translationSnap: Controls.handle.translationSnap,
+      rotationDegrees: Math.round((Controls.handle.rotationSnap * 180) / Math.PI),
+      stats: v.stats.dom.style.display !== 'none' && v.stats.dom.parentElement === panel,
+      gizmo: v.viewGizmo.element.style.display !== 'none',
+      inShow: Object.keys(v.showData).filter((k) => /snap|stats|gizmo/i.test(k)),
+    };
+  });
+  const set = await devices();
+  await restart(page);
+  const reloaded = await devices();
+  const reloadedSaved = (await state()).saved;
+  check(
+    'a 1 m move step and 15° rotate step snap the fixture gizmo; Stats shows over the view and '
+      + 'the view gizmo hides; all kept on this device over a reload, none in the show',
+    set.translationSnap === 1 && set.rotationDegrees === 15 && set.stats && !set.gizmo
+      && same(reloaded, set) && !set.inShow.length && reloadedSaved,
+    { set, reloaded, reloadedSaved },
+  );
+
+  // The canvas follows its panel when the window changes size
+  const sizes = [];
+  for (const [width, height] of [[1200, 800], [1600, 1000]]) {
+    await page.setViewport({ width, height });
+    await wait(800);
+    sizes.push(await page.evaluate(() => {
+      const canvas = document.querySelector('#visualizer').getBoundingClientRect();
+      const panel = document.querySelector('#visualizer').parentElement.getBoundingClientRect();
+      return [Math.round(canvas.width), Math.round(canvas.height),
+        Math.round(panel.width), Math.round(panel.height)];
+    }));
+  }
+  check(
+    'the 3D view fills its panel when the window shrinks and grows again',
+    sizes.every(([cw, ch, sw, sh]) => cw === sw && ch === sh) && sizes[0][0] < sizes[1][0],
+    sizes,
+  );
+
+  // Back to the device defaults for the next scenarios
+  await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    v.moveSnap = 3;
+    v.rotateSnap = 0;
+    v.showStats = false;
+    v.showViewGizmo = true;
+  });
+};
+
+/**
+ * Fixture labels (the real demo show): by default only the selected and hovered fixtures are
+ * labelled, in the outline's colours, under their fixture; All labels every fixture in view,
+ * fading overlaps but never the selection's; Address reads "<universe> · <address>"; renames and
+ * repatches show at once; the settings are kept on the device, never in the show; drawing them
+ * stays cheap
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.labels = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.removeItem('asls.visualizer.quality');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  // Ring 2 and Ring 3 of the first universe (Beams)
+  const ids = await page.evaluate(() => {
+    const { show } = window.__check;
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const universe = show.universePool.universes[0];
+    $view.openUniverse(universe.id);
+    const byName = (n) => universe.fixturePool.fixtures.find((f) => f.name === n).id;
+    return { ring2: byName('Ring 2'), ring3: byName('Ring 3'), ring6: byName('Ring 6') };
+  });
+  // After the next drawn frame (labels are drawn with the 3D view)
+  const labels = async () => {
+    await page.waitForFunction(
+      () => !window.__check.show.visualizerHandle.needsRender,
+      { timeout: 10000, polling: 50 },
+    );
+    return page.evaluate(() => {
+      const { show } = window.__check;
+      const v = show.visualizerHandle;
+      show.refreshSaveState();
+      const point = v.camera.position.clone();
+      const records = v.fixtureLabels.records.map((r) => {
+        const instance = v.fixtureRenderer.instances.get(r.id);
+        instance.model._dummy.getWorldPosition(point);
+        point.project(v.camera);
+        const inView = point.z < 1 && Math.abs(point.x) <= 1 && Math.abs(point.y) <= 1;
+        return {
+          id: r.id,
+          name: r.name,
+          address: r.address,
+          alpha: r.alpha,
+          color: r.color,
+          inView,
+          dx: Math.abs(r.x - ((point.x + 1) / 2) * v.width),
+          dy: r.y - ((1 - point.y) / 2) * v.height,
+        };
+      });
+      return {
+        saved: show.isSaved,
+        inShow: Object.keys(v.showData).filter((k) => /label/i.test(k)),
+        shown: v.fixtureLabels.canvas.style.display !== 'none',
+        drawn: records.filter((r) => r.alpha > 0),
+        records,
+      };
+    });
+  };
+  const select = (list) => page.evaluate((l) => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.selectFixtures(l);
+  }, list);
+  const hover = (list, color) => page.evaluate((l, c) => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.hoverFixtures(l, c);
+  }, list, color);
+  const setting = (key, index) => page.evaluate((k, i) => {
+    window.__check.show.visualizerHandle[k] = i;
+  }, key, index);
+  const named = (state, id) => state.records.find((r) => r.id === id);
+  const byNumber = (a, b) => a - b;
+
+  // Default: Selected, Name
+  await select([ids.ring3]);
+  await hover([ids.ring6], '#A45BC9');
+  await wait(800);
+  const start = await labels();
+  const ring3 = named(start, ids.ring3);
+  const ring6 = named(start, ids.ring6);
+  check(
+    'by default only the selected and hovered fixtures are labelled, by name: the selected in '
+      + 'orange, the hovered in its row\'s colour, each just under its fixture',
+    same(start.drawn.map((r) => r.id).sort(byNumber), [ids.ring3, ids.ring6].sort(byNumber))
+      && ring3.color === '#F08A24' && ring6.color === '#A45BC9'
+      && [ring3, ring6].every((r) => r.alpha === 1 && r.dx < 1 && r.dy > 0 && r.dy < 20),
+    { drawn: start.drawn.map((r) => [r.name, r.color, Math.round(r.dx), Math.round(r.dy)]) },
+  );
+  await hover([], null);
+
+  // All: every fixture in view, overlaps faded, the selection drawn in full
+  await setting('labels', 2);
+  await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    v.camera.position.multiplyScalar(2.5);
+    v.controls.update();
+  });
+  await wait(800);
+  const all = await labels();
+  const inView = all.records.filter((r) => r.inView);
+  const faded = all.records.filter((r) => r.alpha > 0 && r.alpha < 1);
+  check(
+    'Labels on All: every fixture in view is labelled, those overlapping fainter, the selected '
+      + 'one drawn in full in orange; the show stays saved and keeps no label setting',
+    inView.length > 10 && inView.every((r) => r.alpha > 0) && faded.length > 0
+      && named(all, ids.ring3).alpha === 1 && named(all, ids.ring3).color === '#F08A24'
+      && all.saved && !all.inShow.length,
+    {
+      inView: inView.length, faded: faded.length, ring3: named(all, ids.ring3), saved: all.saved,
+    },
+  );
+
+  // Address, a rename and a repatch
+  await setting('labelText', 1);
+  const before = named(await labels(), ids.ring2).address;
+  await page.evaluate((id) => {
+    const { show } = window.__check;
+    const fixture = show.fixturePool.getFromId(id);
+    fixture.name = 'SR Wash';
+    show.universePool.repatch([{ fixture, universe: fixture.universe, chStart: 400 }]);
+  }, ids.ring2);
+  await wait(800);
+  const after = named(await labels(), ids.ring2);
+  check(
+    'Address reads the universe and DMX address ("Beams · 17"); renaming and repatching the '
+      + 'fixture change its label at once',
+    before === 'Beams · 17' && after.name === 'SR Wash' && after.address === 'Beams · 401',
+    { before, after: [after.name, after.address] },
+  );
+
+  // Kept on the device over a reload; Off draws nothing
+  await setting('labelText', 2);
+  await restart(page);
+  const reloaded = await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    return [v.labels, v.labelText, v.fixtureLabels.mode, v.fixtureLabels.text];
+  });
+  await setting('labels', 0);
+  await wait(500);
+  const off = await labels();
+  check(
+    'All and Both are kept on this device over a reload; Off hides the labels',
+    same(reloaded, [2, 2, 'all', 'both']) && !off.shown && off.drawn.length === 0,
+    { reloaded, off: { shown: off.shown, drawn: off.drawn.length } },
+  );
+
+  // Cost of a frame's labels, every fixture labelled
+  await setting('labels', 2);
+  const ms = await page.evaluate(() => {
+    const v = window.__check.show.visualizerHandle;
+    const t0 = performance.now();
+    for (let i = 0; i < 50; i += 1) {
+      v.fixtureLabels.render(v.camera, v.fixtureRenderer.instances, true);
+    }
+    return (performance.now() - t0) / 50;
+  });
+  check('labelling every fixture takes under 2 ms a frame', ms < 2, `${ms.toFixed(2)} ms`);
+  await page.evaluate(() => localStorage.removeItem('asls.visualizer.quality'));
 };
 
 /**

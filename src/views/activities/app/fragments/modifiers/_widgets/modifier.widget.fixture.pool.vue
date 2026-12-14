@@ -14,6 +14,8 @@
       :items="pool.listable"
       :selection="selection"
       @selection="emitSelection"
+      @activate="frameFixture"
+      @hover="hoverRow"
       @delete="deleteFixtures"
       @focused="setFocus"
       @reorder="reorderFixtures"
@@ -29,6 +31,9 @@
  * should be looked into.
  * @todo find a way to either improve or remove this component
  */
+import EventBus from '@/plugins/eventbus';
+import { hoverRow } from '@/views/utils/hover';
+
 export default {
   name: 'ModifierWidgetFixturePool',
   compatConfig: {
@@ -74,6 +79,15 @@ export default {
   },
   methods: {
     /**
+     * Outlines in the 3D view the fixtures a hovered row stands for
+     *
+     * @public
+     * @param {?Object} item listable data of the hovered row, or null
+     */
+    hoverRow(item) {
+      hoverRow(this.$view, this.$show, item, this.$view.panel === 'universe' ? null : this.$view.group?.color);
+    },
+    /**
      * Forwards the selection the operator made: fixture ids, main one first
      *
      * @public
@@ -81,6 +95,15 @@ export default {
      */
     emitSelection(items) {
       this.$emit('selection', items.map((item) => item.id));
+    },
+    /**
+     * Frames a double-clicked fixture in the 3D view
+     *
+     * @public
+     * @param {Object} item listable data of the row
+     */
+    frameFixture(item) {
+      if (item) EventBus.emit('visualizer_frame', [Number(item.id)]);
     },
     /**
      * Forwards fixture deletion event

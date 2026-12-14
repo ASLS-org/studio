@@ -6,7 +6,7 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 
 | Module | Role |
 |---|---|
-| `visualizer.js` | renderer, camera, orbit controls, render-on-demand loop, haze/brightness preferences, quality settings |
+| `visualizer.js` | renderer, camera, orbit controls, render-on-demand loop, show settings (haze, light, stage, camera, Home), device settings, Stats (FPS, MS, DRAWS) |
 | `scene_manager.js` | singleton `THREE.Scene` |
 | `animation_manager.js` | singleton rAF loop for render-side animations (separate from `Live`) |
 | `model_instancer.js` | GLTF/Draco preloading from `public/visualizer/models/model_list.json` (the moving head model whose base, yoke and head parts `fixture_meshes.js` uses); exports the shared `dracoLoader` |
@@ -21,9 +21,12 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 | `beam_shading.js` | GLSL shared by every beam pass (beam state reads, gobo lookup, light falloff), cone hull geometry, `ACCUM` |
 | `air_beams.js` | beams in the haze: cone cut at the lens (hull widened in the vertex shader), inverse-square falloff from the apex behind the lens, soft knee per beam; closed form over 4 pieces (Low; Medium adds a soft gobo averaged over the pieces by their light, open beams untouched) or raymarch with the gobo (High), uniform haze, 1/2 or full buffer, depth-aware upsample |
 | `bloom.js` | lens glow sprites (Low and up) and bloom from the air buffer and lens glows (Medium, High); a lens glares only from inside its beam's field (fading over `GLARE_FADE` past it to a dim side glow), growing with log2 of its light output; the bright-pass thresholds the brightest channel and scales the colour (per channel would shift hue) |
-| `quality.js` | quality settings in `localStorage` (never in `showData`): level, lighting scale, guides, render scale (pixel ratio, default 0.8); starting level from the device, `QualityGovernor` for Auto |
+| `quality.js` | device settings in `localStorage` (never in `showData`): level, lighting scale, guides, render scale (pixel ratio, default 0.8), gizmo steps (`MOVE_SNAPS`, `ROTATE_SNAPS`), stats and view gizmo shown; starting level from the device, `QualityGovernor` for Auto |
 | `controls.js` | TransformControls (translate/rotate) for fixture placement. `Visualizer.warmUp()` draws one frame with a fixture selected at boot, so the gizmo and selection box programs never compile mid-show |
-| `instance_highlight.js` | selection outline |
+| `outline.js` | screen-space outlines, after the lighting, only while `FixtureRenderer.hasHighlight` and never at Guides (it stalls software rendering when an effect starts; labels show the selection there): each body pool's `highlight` attribute (`selected + 2 × hovered`) drives a mask companion in the outline's own scene; bodies' depth, silhouettes and visible parts into a 4× multisampled target, then an anti-aliased edge composite (selected 2 px orange on top, hovered 1.5 px in `setHoverColor`, 35 % where hidden) |
+| `camera_moves.js` | the camera's only moves besides orbit, pan and zoom: views of the view gizmo, Home (audience side, 3/4 from above), Frame (fixtures' bounds along the current direction); one swing around the target, stepped before `controls.update()`, stopped by OrbitControls' `start` |
+| `view_gizmo.js` | the world axes as an SVG over the canvas's top-right corner (not in showcase), redrawn when the camera turns; ends named on hover, clicked for a view. Not three's `ViewHelper`: it is Y-up |
+| `fixture_labels.js` | fixture labels on a 2D canvas over the view (not in showcase), drawn after the 3D frame on drawn frames only: Selected (selected and hovered fixtures) or All, Name / Address / Both; ordered selected → hovered → nearest, overlaps faded; texts from `setLabelTexts`, widths measured then; preallocated, nothing per frame while off or nothing highlighted |
 | `grid.js` | infinite grid helper |
 | `orbitcontrol.zup.patch.js` | vendored OrbitControls patched for Z-up. Don't edit or lint it |
 
@@ -43,6 +46,15 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 - Gizmo keys (T, R, H, Escape; a move applies on release, Ctrl+Z is Undo) are
   `Controls.handlesKey` / `handleKey`, registered by the visualizer fragment with
   `$keyboard.addShortcut`: no `window` listener.
+- The camera moves only when asked: the operator's orbit, pan or zoom, or `Visualizer.moves`
+  (`view`, `home`, `frame`), called by the view gizmo, the header (Home, Frame, the `.` and Home
+  keys) and `visualizer_frame` (a double-clicked fixture row). Selection, gizmo drags and panel
+  switches never move it; Studio opens at Home once (`homeOnStart`). No `AxesHelper`.
+- Label texts (name, "Universe · address") come from `visualizer.fragment.vue`'s `labelTexts`
+  computed → `Visualizer.setLabelTexts`: the renderer never reads names from models.
+- Highlights are `FixtureRenderer.setSelection(ids, gizmo)` (from `$view.highlight`) and
+  `setHover(ids)` (from `$view.hoverIds`, colour `$view.hoverColor`), re-applied after a patch
+  rebuild; `GeometryFixture.highlighted` / `hovered` write each body piece's state.
 - Per-frame code (`update(t)`, setters called each tick) must not allocate: reuse vectors, colours
   and materials. Dispose geometries, materials and textures when removing instances.
 - Render on demand: `Visualizer.render()` draws only when `needsRender` is set (DMX change, camera
@@ -65,11 +77,16 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 - Many files are `/* eslint-disable */`. Don't spread that: new modules lint clean, and imports from
   `three/examples/jsm/*` keep the explicit `.js` extension (lint override is in `.eslintrc.js`).
 - `new Visualizer(canvas, { showcase: true, quality })` is the user manual's hero mode: no
-  grid, axes, Stats, orbit or transform controls, a plain matte floor, no render loop of its own
+  grid, view gizmo, Stats, orbit or transform controls, a plain matte floor, no render loop of its own
   (the caller calls `render(t)`), and quality settings neither read from nor written to
   `localStorage`. The app never passes options; keep the default path unchanged.
-- `hazeDensity` and `exposure` are in the visualizer `showData` (older showfiles without them open
-  at 50 and 100; their `globalFogging*` keys are ignored). Quality settings are not.
+- Show settings live in the visualizer `showData`: `hazeDensity`, `globalBrightness`, `exposure`,
+  `grid`, `floor`, `floorShade`, `background`, `fov`, `home` (`{position, target}` or null for
+  the default Home). Keys missing from older showfiles take their defaults (haze 50, exposure 100;
+  `globalFogging*` ignored). Their setters call `History.record` (`historyName` 'visualizer'),
+  and the Visualizer is `History.created` in its constructor. Device settings (quality, gizmo
+  steps, `showStats`, `showViewGizmo`, `labels`, `labelText`) go through `saveDeviceSettings` → `applyDeviceSettings`,
+  never into `showData`. Stats draw only while shown (`renderer.info` reset per drawn frame).
 - `visualizer.render` wraps every fixture class's `update(t, beamState)` in one
   `beamState.begin()` / `end()`. A new fixture class writes its rows there and exposes `_dummy`,
   `position` / `rotation` (radians) and `highlighted` for `Controls` and `FixtureRenderer`.

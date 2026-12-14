@@ -47,6 +47,8 @@
             :disabled="disabled"
             :data-key="row.key"
             @click="unfold(row)"
+            @pointerenter="hoverRow(row)"
+            @pointerleave="hoverRow(null)"
           />
           <Transition
             name="uikit-unfold"
@@ -83,6 +85,9 @@
                     :deletable="deletable"
                     @pointerdown="focusBody"
                     @click="(e) => clickRow(e, child)"
+                    @dblclick="activateRow(child)"
+                    @pointerenter="hoverRow(child)"
+                    @pointerleave="hoverRow(null)"
                     @delete="deleteRow(child)"
                     @toggle="toggleRow(child)"
                   />
@@ -115,6 +120,9 @@
           @pointerdown="focusBody"
           @handle="(e) => pressHandle(e, row)"
           @click="(e) => clickRow(e, row)"
+          @dblclick="activateRow(row)"
+          @pointerenter="hoverRow(row)"
+          @pointerleave="hoverRow(null)"
           @delete="deleteRow(row)"
           @toggle="toggleRow(row)"
         >
@@ -288,7 +296,10 @@ export default {
       default: 'Nothing to display',
     },
   },
-  emits: ['unfold', 'focused', 'highlight', 'toggle', 'select', 'selection', 'reorder', 'delete'],
+  emits: [
+    'unfold', 'focused', 'highlight', 'toggle', 'select', 'selection', 'reorder', 'delete',
+    'activate', 'hover',
+  ],
   data() {
     return {
       searchString: '',
@@ -413,6 +424,8 @@ export default {
   created() {
     // Last seen keys and `active` values, to carry state over edits (not reactive)
     this.lastKeys = null;
+    // Whether a row is hovered (reported as `hover`; cleared on unmount)
+    this.hovered = false;
     this.lastActive = {};
     this.reconcile(this.items);
     if (this.selection) this.applySelection(this.selection);
@@ -421,6 +434,7 @@ export default {
     if (this.items?.length) this.maybeAutoSelectFirst();
   },
   beforeUnmount() {
+    if (this.hovered) this.hoverRow(null);
     this.stopDragListeners();
   },
   unmounted() {
@@ -762,6 +776,26 @@ export default {
       } else {
         this.selectRow(row);
       }
+    },
+    /**
+     * Row double-click: reports the row's item as `activate` (e.g. a fixture row frames it in the
+     * 3D view); the clicks before it already selected the row
+     *
+     * @param {Object} row double-clicked row
+     */
+    activateRow(row) {
+      if (this.disabled || row.value.disabled) return;
+      this.$emit('activate', row.value);
+    },
+    /**
+     * Row hover: reports the row's item as `hover`, `null` once the pointer left it (or the list
+     * went away), e.g. for the 3D view to outline the fixtures it stands for
+     *
+     * @param {?Object} row hovered row, or null
+     */
+    hoverRow(row) {
+      this.hovered = Boolean(row);
+      this.$emit('hover', row ? row.value : null);
     },
     /** Values of the checked rows: checked parents, else their checked sub-rows */
     checkedValues() {

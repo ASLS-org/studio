@@ -25,13 +25,26 @@ from operator edits, and whether the show is playing, paused or stopped.
 ### Requirement: Selection highlights fixtures in the view
 The system SHALL highlight in the 3D view exactly the fixtures selected in the panel in view
 (the universe fixture pool, the group's fixture pool, or the scene's fixtures), and SHALL attach
-the move/rotate gizmo to them when the selection asks for it. When the panel in view changes,
-or a selected fixture is deleted, the highlight and the gizmo SHALL follow at once: no fixture
-SHALL stay highlighted from a panel that is no longer in view.
+the move/rotate gizmo to them when the selection asks for it. The highlight SHALL be an orange
+outline around each selected fixture's body, 2 px wide on screen at any distance, with smooth
+edges and no fill over the body; where another body hides it, the outline SHALL still show,
+fainter. At Guides quality no outline SHALL be drawn: the selected fixtures show through their
+labels and the gizmo. When the panel in view changes, or a selected fixture is deleted, the highlight and the
+gizmo SHALL follow at once: no fixture SHALL stay highlighted from a panel that is no longer in
+view.
 
 #### Scenario: Select two fixtures
 - **WHEN** the operator selects two fixtures in the universe fixture pool
-- **THEN** both are highlighted in the 3D view and the gizmo is attached to them
+- **THEN** both are outlined in orange in the 3D view and the gizmo is attached to them
+
+#### Scenario: Same width near and far
+- **GIVEN** a selected fixture
+- **WHEN** the operator zooms out until it is a few pixels tall
+- **THEN** its outline is still 2 px wide
+
+#### Scenario: Hidden behind another fixture
+- **GIVEN** a selected fixture behind another fixture from the camera's point of view
+- **THEN** its outline shows through the front fixture, fainter than where it is in plain view
 
 #### Scenario: Switch from a universe to a group
 - **GIVEN** fixture 3 selected in universe 0, and group 1 whose remembered selection is
@@ -43,6 +56,11 @@ SHALL stay highlighted from a panel that is no longer in view.
 - **GIVEN** fixtures 3 and 5 selected and highlighted
 - **WHEN** the operator deletes fixture 3
 - **THEN** only fixture 5 stays highlighted
+
+#### Scenario: Guides quality
+- **GIVEN** the quality at Guides and labels on Selected
+- **WHEN** the operator selects fixture 3
+- **THEN** fixture 3 has no outline, its label shows in orange, and the gizmo attaches to it
 
 ### Requirement: Placement edits stay in sync
 The system SHALL apply a fixture move or rotation made with the gizmo to the fixture's saved
@@ -576,3 +594,220 @@ tungsten or coloured lens SHALL pale toward white when very bright, never shift 
 #### Scenario: Tungsten ring seen into the lenses
 - **GIVEN** a ring of Sharpys at full on CTO, seen looking into their lenses
 - **THEN** their lens glows and bloom are warm white or amber, never orange-red
+
+### Requirement: The camera moves only when asked
+The 3D view's camera SHALL move only when the operator orbits, pans or zooms it, or asks for a
+view (the view gizmo, Home, Frame). Selecting fixtures, dragging them with the gizmo, typing a
+position, switching panels and opening another show SHALL leave the camera where it is. When
+Studio starts, the view SHALL open at Home (see Home and Frame), once the show's fixtures are in
+place.
+
+#### Scenario: Select fixtures
+- **GIVEN** the camera looking at the whole rig
+- **WHEN** the operator selects fixture 3 in the universe fixture pool, then opens a group
+- **THEN** the camera has not moved
+
+#### Scenario: Drag with the gizmo
+- **WHEN** the operator drags a selected fixture 2 m along X with the gizmo
+- **THEN** the fixture moves and the camera stays still during and after the drag
+
+#### Scenario: Start
+- **WHEN** Studio starts with the demo show
+- **THEN** the view shows the whole rig from the audience side
+
+### Requirement: View gizmo
+The 3D view SHALL show the world axes in a corner, turning with the camera, with a positive and
+a negative end per axis (X left to right as the audience sees it, Y from the audience to the
+back, Z up). Clicking an end SHALL turn the camera, in about half a second, to look along that
+axis at the point it looks at, from the same distance. Hovering an end SHALL name its view: +Z
+**Top**, −Z **Below**, −Y **Front**, +Y **Back**, −X **Left**, +X **Right**.
+
+#### Scenario: Front view
+- **WHEN** the operator clicks the gizmo's −Y end
+- **THEN** the camera looks at the stage from the audience, level, at the same distance, with
+  up still up
+
+#### Scenario: Top view
+- **WHEN** the operator clicks the gizmo's +Z end
+- **THEN** the camera looks straight down, with the back of the stage at the top of the view
+
+#### Scenario: Name on hover
+- **WHEN** the pointer rests on the gizmo's −Y end
+- **THEN** it reads **Front**
+
+#### Scenario: No axes on the floor
+- **WHEN** the operator looks at the stage origin
+- **THEN** no axes are drawn there
+
+### Requirement: Home
+The visualizer header SHALL offer **Home**, **Frame** and **Hide**. **Home** (also the Home key)
+SHALL move the camera, in about half a second, to the show's own Home when it has one (set in the
+visualizer settings), else to look at the whole rig from the audience side, three quarters from
+above; an empty stage SHALL be seen from that side at a default distance. An orbit, pan or zoom by
+the operator SHALL stop the move.
+
+#### Scenario: Home
+- **WHEN** the operator clicks **Home**
+- **THEN** the camera looks at the whole rig from the audience side, from above
+
+#### Scenario: A show's own Home
+- **GIVEN** a show whose Home was set from a view of the front truss
+- **WHEN** the operator clicks **Home**
+- **THEN** the camera goes back to that view
+
+### Requirement: Frame
+**Frame** (also the period key, and a double-click on a fixture row in the patch bay or a
+fixture pool) SHALL move the camera, in about half a second and keeping its direction, so that
+the selected fixtures (the double-clicked one) fill the view; with nothing selected it SHALL
+frame the whole rig. An orbit, pan or zoom SHALL stop the move. The period and Home keys SHALL
+not act while the operator types in a field or a popup is open.
+
+#### Scenario: Frame the selection
+- **GIVEN** fixtures 5 and 6 selected, far from the camera
+- **WHEN** the operator presses the period key
+- **THEN** the camera moves toward them along its current direction until both fill the view
+
+#### Scenario: Double-click a fixture row
+- **WHEN** the operator double-clicks fixture 7 in the patch bay
+- **THEN** fixture 7 is selected and framed
+
+#### Scenario: Typing in a field
+- **WHEN** the operator types "1.5" in the position tool's X field
+- **THEN** the camera doesn't move
+
+### Requirement: No recording or auto-rotate
+The visualizer SHALL offer no video recording and no auto-rotation. A show saved with
+auto-rotate on SHALL open with the camera still and SHALL not be marked unsaved for it.
+
+#### Scenario: Older show with auto-rotate
+- **GIVEN** a show saved with auto-rotate on
+- **WHEN** the operator opens it
+- **THEN** the camera doesn't turn, and the show is not marked unsaved
+
+### Requirement: Hovered rows outline their fixtures
+While the pointer rests on a row that stands for fixtures (a fixture row, a universe row, or a
+group's header in the group pool), the 3D view SHALL outline those fixtures, 1.5 px wide, in the
+row's group or universe colour and under the selection's outline, without changing the
+selection, until the pointer leaves the row or the row goes away. At Guides quality no outline
+SHALL be drawn: hovered fixtures show through their labels.
+
+#### Scenario: Every fixture list
+- **WHEN** the pointer rests on a fixture row in the patch bay, a universe's or group's fixture
+  pool, a scene's or effect's fixture list, or a popup listing fixtures
+- **THEN** that fixture is outlined; a row inside a group's views uses the group's colour, any
+  other its universe's
+
+#### Scenario: Hover a fixture in the patch bay
+- **WHEN** the pointer rests on fixture 7's row in the patch bay
+- **THEN** fixture 7 is outlined in its universe's colour, and the selection is unchanged
+
+#### Scenario: Hover a group
+- **WHEN** the pointer rests on the Ring group's header in the group pool
+- **THEN** every fixture of Ring is outlined in Ring's colour, and a selected one stays orange
+
+#### Scenario: Leave the row
+- **GIVEN** fixture 7 outlined by hover
+- **WHEN** the pointer leaves its row
+- **THEN** fixture 7's hover outline goes, and a selection outline it had stays
+
+### Requirement: Visualizer settings popup
+The visualizer settings (Preferences, Ctrl+Shift+V) SHALL open as a popup laid out like Arrange
+and Outputs: a list of sections on the left (Quality, Haze & light, Stage, Camera, Gizmo,
+Overlays) and the chosen section's page on the right, a heading (icon, name, one line saying
+what it holds and whether it is saved in the show or kept on this device) then one row per
+setting. Cancel SHALL put back every value the popup opened with.
+
+#### Scenario: Pick a section
+- **WHEN** the operator opens the visualizer settings and clicks **Stage**
+- **THEN** the page shows the grid, floor, floor shade and background settings
+
+#### Scenario: Cancel
+- **GIVEN** the popup open, the operator set the background to red and the move step to 1 m
+- **WHEN** the operator presses Cancel
+- **THEN** the background and the move step are back to what they were
+
+### Requirement: Stage look and camera are saved in the show
+The Stage section SHALL offer the grid (on or off), the floor (on or off), the floor's shade
+(0-100 %) and the background colour; the Camera section the field of view (20-90°) and **Set
+Home from this view** / **Reset Home**. They SHALL be saved in the show, mark it unsaved when
+changed and be undoable, as the haze, brightness and exposure. Hiding the floor SHALL hide the
+beams' light on it too.
+
+#### Scenario: Background colour
+- **WHEN** the operator sets the background to dark blue and saves the show
+- **THEN** the 3D view's background is dark blue, and still is after reopening the show
+
+#### Scenario: Undo a stage change
+- **WHEN** the operator turns the grid off, then presses Undo
+- **THEN** the grid shows again
+
+#### Scenario: Older show
+- **WHEN** the operator opens a show saved before these settings existed
+- **THEN** it shows the grid and the floor at 100 %, today's background, 50° and the default
+  Home, and the show is not marked unsaved
+
+### Requirement: Gizmo snapping and overlays are per device
+The Gizmo section SHALL offer the move step (off, 0.1, 0.25, 0.5 or 1 m, default 0.5 m) and the
+rotate step (off, 5°, 15°, 45° or 90°, default off) of the move and rotate gizmo; the Overlays
+section the stats panel (off by default) and the view gizmo (on by default). The stats panel
+SHALL show, in a corner of the 3D view, its frames per second, frame time and draw calls per
+frame. These settings SHALL be kept on the device across reloads, like the quality, and never
+saved in the show.
+
+#### Scenario: Rotate in 15° steps
+- **GIVEN** the rotate step at 15°
+- **WHEN** the operator turns a fixture with the gizmo (R)
+- **THEN** its rotation moves in 15° steps
+
+#### Scenario: Stats
+- **WHEN** the operator turns the stats panel on
+- **THEN** a corner of the 3D view shows frames per second, frame time and draw calls, and they
+  are still shown after a reload
+
+#### Scenario: Hide the view gizmo
+- **WHEN** the operator turns the view gizmo off
+- **THEN** the axes in the corner of the 3D view go, and the show is not marked unsaved
+
+### Requirement: Fixture labels
+The Overlays section SHALL offer **Labels** (Off, Selected (default): selected and hovered
+fixtures only, or All) and **Label text** (Name (default), Address: universe name and DMX
+address 1-512, or Both: the name over the address), kept on the device, never in the show. The
+3D view SHALL draw those fixtures' labels beside them, keeping their size on screen, following
+the fixture, renames and repatches at once, and skipping fixtures behind the camera or off
+screen.
+
+#### Scenario: By default
+- **GIVEN** Ring 3 selected and the pointer on Ring 6's row
+- **THEN** only Ring 3 and Ring 6 show their names beside them
+
+#### Scenario: All
+- **WHEN** the operator sets Labels to All
+- **THEN** each fixture in view shows its name beside it, and the show is not marked unsaved
+
+#### Scenario: Address
+- **GIVEN** Ring 2 patched at address 17 of the Beams universe, and selected
+- **WHEN** Label text is set to Address
+- **THEN** Ring 2's label reads "Beams · 17"
+
+#### Scenario: Rename
+- **GIVEN** Ring 2 selected
+- **WHEN** the operator renames Ring 2 to "SR Wash"
+- **THEN** its label reads "SR Wash"
+
+#### Scenario: Kept on the device
+- **WHEN** the operator sets Labels to All and Label text to Both, and reloads Studio
+- **THEN** labels show the name over the address, on any show opened on this computer
+
+### Requirement: Labels stay readable on a large rig
+Where labels would overlap on screen, the selected, then hovered, then nearest fixtures' labels
+SHALL be drawn in full and the others faded. A selected fixture's label SHALL be drawn in the
+selection's orange and a hovered one's in the hover colour, so they stand out from the rest.
+
+#### Scenario: Crowded truss
+- **GIVEN** Labels on All and twelve fixtures side by side, seen from far away
+- **WHEN** their labels would overlap
+- **THEN** some labels are drawn in full and the ones they would cover are faded
+
+#### Scenario: Selected fixture
+- **GIVEN** Labels on All and Ring 3 selected among overlapping labels
+- **THEN** Ring 3's label is drawn in full, in orange
