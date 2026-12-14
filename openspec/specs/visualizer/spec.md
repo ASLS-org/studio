@@ -28,7 +28,8 @@ The system SHALL highlight in the 3D view exactly the fixtures selected in the p
 the move/rotate gizmo to them when the selection asks for it. The highlight SHALL be an orange
 outline around each selected fixture's body, 2 px wide on screen at any distance, with smooth
 edges and no fill over the body; where another body hides it, the outline SHALL still show,
-fainter. When the panel in view changes, or a selected fixture is deleted, the highlight and the
+fainter. At Guides quality no outline SHALL be drawn: the selected fixtures show through their
+labels and the gizmo. When the panel in view changes, or a selected fixture is deleted, the highlight and the
 gizmo SHALL follow at once: no fixture SHALL stay highlighted from a panel that is no longer in
 view.
 
@@ -55,6 +56,11 @@ view.
 - **GIVEN** fixtures 3 and 5 selected and highlighted
 - **WHEN** the operator deletes fixture 3
 - **THEN** only fixture 5 stays highlighted
+
+#### Scenario: Guides quality
+- **GIVEN** the quality at Guides and labels on Selected
+- **WHEN** the operator selects fixture 3
+- **THEN** fixture 3 has no outline, its label shows in orange, and the gizmo attaches to it
 
 ### Requirement: Placement edits stay in sync
 The system SHALL apply a fixture move or rotation made with the gizmo to the fixture's saved
@@ -682,7 +688,8 @@ auto-rotate on SHALL open with the camera still and SHALL not be marked unsaved 
 While the pointer rests on a row that stands for fixtures (a fixture row, a universe row, or a
 group's header in the group pool), the 3D view SHALL outline those fixtures, 1.5 px wide, in the
 row's group or universe colour and under the selection's outline, without changing the
-selection, until the pointer leaves the row or the row goes away.
+selection, until the pointer leaves the row or the row goes away. At Guides quality no outline
+SHALL be drawn: hovered fixtures show through their labels.
 
 #### Scenario: Every fixture list
 - **WHEN** the pointer rests on a fixture row in the patch bay, a universe's or group's fixture

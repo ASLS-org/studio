@@ -997,7 +997,10 @@ class Visualizer {
     if (stats) stats.begin();
     if (this.stats) this.renderer.info.reset();
     this.lighting.render();
-    if (this.fixtureRenderer && this.fixtureRenderer.hasHighlight) {
+    // No outline at Guides (software rendering): it stalls the software renderer when an effect
+    // starts. Labels show the selection there
+    if (this.fixtureRenderer && this.fixtureRenderer.hasHighlight
+      && this.lighting.level !== QUALITY_LEVELS.GUIDES) {
       this.outline.render(this.renderer, SceneManager, this.camera);
     }
     if (this.fixtureLabels && this.fixtureLabels.mode !== LABELS.OFF && this.fixtureRenderer) {

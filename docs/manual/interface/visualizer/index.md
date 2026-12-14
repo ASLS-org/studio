@@ -76,6 +76,9 @@ Rest the pointer on a row to see where its fixtures are without selecting them: 
 in the patch bay, or a group's header in the group pool. Their outline takes the colour of the
 group or universe; selected fixtures stay orange.
 
+At **guides** [quality](#quality) there is no outline: selected and hovered fixtures show by
+their [labels](#labels) instead, which are on for them by default.
+
 Watch them on the demo rig: *MAC Aura 2* is selected in the patch bay, then each mode in turn. In
 Studio, or the <ResourceLink to="demo">live demo</ResourceLink>, drag an arrow to move it along
 the truss.
@@ -192,7 +195,7 @@ Quality belongs to the computer you're on: the same show can run at **high** on 
 
 | Level | What you see |
 | --- | --- |
-| guides | The stage unlit, with beam guides, and no beams in the air. For computers without a usable graphics card. |
+| guides | The stage unlit, with beam guides, and no beams in the air; no outline (labels show the selection). For computers without a usable graphics card. |
 | low | Light on the floor, plain beams in the air and lens glow. Beams aren't hidden behind fixtures. |
 | medium | Light on every lit surface at reduced resolution; beams in the air softened by their gobo; bloom. |
 | high | Light on every lit surface at full resolution; gobo shafts in the beams; bloom. The manual's previews run at high. |
