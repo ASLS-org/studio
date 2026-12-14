@@ -21,6 +21,9 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 │                visualizer draws it (OFL +pan one way, GDTF the other; invert and swap)
 ├─ master       Master: chase "rows" across all groups; grand master, DBO, group factors
 ├─ targets.js   control targets: the playback controls by address (console, later mapping)
+├─ console      Console (console.model.js) → ConsolePage → ConsoleWidget (kind, target address,
+│                mode, label, colour, cell rect); saved, undoable; placement checks (fits,
+│                nearestFree)
 ├─ outputPool   OutputPool → WscGateway (plugins/wsc.connection.js) + DmxRoute (route.model.js)
 └─ Live         live.model.js: singleton clock, BPM, tap tempo, animation pool
 ```
@@ -226,7 +229,8 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   `press` / `release` / `set` drive them through the same model methods as the app's buttons
   (`Cue.trigger`, `hold` / `letGoHold`, `Group.toggleChase`, `Master.cueRow`, `Show.togglePlay`,
   `tapTempo`): put a button's rule in the model, never in its widget. `Targets.onDrive` bumps the
-  live ticker (set in `main.js`).
+  live ticker (set in `main.js`). `read` gives `active`, `value` and `waiting` (a chase or Master
+  row pressed before its Quantize or the transport: `Chase.waiting`, runtime only).
 
 ## Known debt (don't copy these patterns)
 

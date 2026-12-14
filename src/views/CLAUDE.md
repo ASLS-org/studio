@@ -43,7 +43,8 @@ views/
                          edited, one undo step); channel.source.js (what drives a channel: parked,
                          programmer, cue, kept, rest, with its colour); chase.outcome.js
                          (who holds what along a chase's timeline); outputs.js (gateway and route states for
-                         the Outputs views)
+                         the Outputs views); target.tree.js and target.preview.js (control
+                         targets by place, their paths, kinds and previews: the console)
 ```
 
 ## Ground rules
@@ -130,6 +131,13 @@ views/
   (`outputs.page.vue`, `outputs.row.vue`, `outputs.side.*`). Each list keeps its marked row
   (`{universe, gateway, route}`, the popup's own, not `$view`'s): a route is added from the marked
   universe through the marked gateway.
+- **The console** (`fragments/console/`): pages of widgets on a grid of `CONSOLE_UNIT` cells
+  (`utils/geometry.js`), bound to control targets (`models/DMX/targets.js`) and showing their
+  state through the live mixin (`Targets.read`). `$view` holds the page in view and the lock
+  (`consolePageId`, `consoleLocked`, kept on the device); layout edits go through
+  `models/DMX/console.model.js` in `History.step`s, playing goes through `Targets` and is never
+  an undo step. A widget's Target field is an `external` `uk-select-input` opening the target
+  picker popup.
 - The patch bay lists top-level media items (DMX universes; other media types later, added
   through its **New** popup, `popup.media.vue`), each unfolding to its fixtures.
 - `uk-popup` opens in the injected `popupHost` element when one is provided (the manual's

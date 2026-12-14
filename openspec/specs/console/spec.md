@@ -1,0 +1,131 @@
+# console Specification
+
+## Purpose
+
+The show's console: pages of buttons, faders and knobs on a grid, each bound to a control target,
+played at any time and laid out while unlocked, to run a show live from one surface.
+
+## Requirements
+
+### Requirement: Pages of widgets on a grid
+Console mode SHALL show the console beside the visualizer. Its header SHALL show the pages as
+tabs side by side (an icon and the name, the current one lit with an orange bottom edge, as the
+mode rail's cells), and on its right **add page** (while unlocked) and the **lock** toggle. The
+current page SHALL be a 14 px grid on the dark background, with a dot at each grid corner
+(clearer while unlocked), on which widgets snap, with a small gap around each; widgets SHALL
+never overlap. A page larger than the area SHALL scroll. A show SHALL always have at least one
+page.
+
+#### Scenario: Switch page
+- **GIVEN** a console with pages Main and Sections
+- **WHEN** the operator clicks the Sections tab
+- **THEN** the grid shows Sections' widgets and the Sections tab is lit
+
+### Requirement: Three kinds of widget
+A widget SHALL be one of:
+- a **Button** (84 px square when added), bound to a trigger or toggle target, in mode **Toggle**
+  (each press acts once) or **Hold** (it acts while pressed and acts back when released);
+- a **Fader** (84 by 252 px) or a **Knob** (168 px square), bound to a level target.
+Each widget SHALL be a square-cornered tile showing, on one line each, where its target is
+("Live › Colour") and its label, then a short line at the bottom (a level's value). The colour
+SHALL default to the target's group colour, else a neutral one; the label to the target's name
+without its group.
+
+#### Scenario: Hold
+- **GIVEN** a Button in Hold mode bound to cue Strobe All
+- **WHEN** the operator presses it and releases it
+- **THEN** Strobe All plays while the button is pressed and stops at the release
+
+### Requirement: A Button is a keycap
+A Button SHALL be a keycap in a hole, shaded as the knobs' and faders' caps, the same at any
+size: a tiny preview of what it drives left of its label (a cue's picture, a chase's colour, else an icon), an
+LED, and a legend at the bottom saying what it plays (**Scene**, **Effect**, **Chase**, **Row**)
+and **Hold** in Hold mode (Hold alone where both don't fit). While its target is live (a cue,
+chase or Master row playing, a toggle on), and while held, the keycap SHALL drop into its hole
+and its LED light in its colour; while its target is started but waits to begin (a chase's
+Quantize, or the transport), the LED SHALL blink.
+
+#### Scenario: A cue's button lights while the cue plays
+- **GIVEN** a Button bound to cue Halo of group Ring
+- **WHEN** Halo is started from the cue pool
+- **THEN** the button drops in and its LED lights in Ring's colour, and both come back when Halo
+  stops
+
+#### Scenario: A Master row waits for its Quantize
+- **GIVEN** a Button bound to Master row 2, whose chases have a Quantize of one bar
+- **WHEN** the operator presses it mid-bar while the show plays
+- **THEN** the button drops in and its LED blinks until the bar ends, then stays lit while the
+  row plays
+
+#### Scenario: Legends
+- **GIVEN** Buttons bound to a scene, an effect, a chase and a Master row
+- **THEN** their legends read SCENE, EFFECT, CHASE and ROW
+
+
+### Requirement: Widgets drive their targets
+Whether the console is locked or not, pressing a Button SHALL press its target (and, in Hold,
+release it at the release), and a Fader or Knob SHALL set its target when dragged anywhere on it,
+up and down (a fader by its track's height, a knob 160 px for its range), or with the wheel, as
+the target's own control would, with mouse or touch. A Fader or Knob SHALL follow its target when
+the level changes elsewhere. Playing widgets SHALL NOT mark the show unsaved or add undo steps.
+
+#### Scenario: A fader and the group pool's knob
+- **GIVEN** a Fader bound to Ring's knob, at full
+- **WHEN** the operator drags it down half its track
+- **THEN** Ring's knob in the group pool shows about 128, and moving that knob back to full moves
+  the fader to the top
+
+### Requirement: Unlocked, the console is laid out
+The console SHALL be unlocked unless the operator locks it with the **lock** toggle (lit and
+named **locked**); the lock SHALL be kept on the device. While unlocked:
+- under the pointer, each widget SHALL show a bar along its top edge that moves it on the grid
+  (a click on the bar opens its settings), with a delete icon at its right end that
+  deletes it, and a corner that resizes it on the grid; a widget SHALL never go onto another; a
+  right click SHALL also open its settings;
+- a widget's settings, and a new widget's, SHALL open in a popup (**Widget**, **New widget**) with
+  its **Kind**, **Target**, **Mode** (Buttons, a select: Toggle or Hold), **Label** (its
+  placeholder the target's name) and **Colour** (the target's, a palette colour, or a custom one).
+  The Target field SHALL show the target's path ("Ring › Cues · Colour › White") and open a
+  **Choose target** popup: on the left All targets, Show (Clock, Masters, Master rows) and each
+  group (Master, Chases, and Cues by family), only places holding targets the kind can drive; on
+  the right that place's targets, searchable; a double-click or OK picks one. Nothing SHALL change
+  until **OK** (**Create**); **Cancel**, Escape or closing SHALL drop the changes;
+- the empty grid under the pointer SHALL show, in orange, where a new button would go, centred
+  on the pointer; a double-click there SHALL open the popup for a new widget, placed at the free
+  place nearest the double-click;
+- a double-click on a tab SHALL rename its page (the name selected, so typing replaces it), and the
+  current tab's delete icon SHALL delete its page after a confirmation (never the last page).
+While locked, nothing SHALL move, be added or be opened. Every edit SHALL mark the show unsaved
+and be one undo step, named after it (Add Widget, Edit Widget, Move Widget, Delete Page…).
+
+#### Scenario: Add and bind a button
+- **GIVEN** the console unlocked
+- **WHEN** the operator double-clicks the empty grid, picks target "Halo" in Choose target and
+  clicks Create
+- **THEN** a Halo button in Ring's colour sits where the double-click was, and Undo takes it away
+
+#### Scenario: Cancel
+- **GIVEN** a widget's popup open, its label changed
+- **WHEN** the operator clicks Cancel
+- **THEN** the widget is as it was and no undo step was added
+
+#### Scenario: No overlap
+- **GIVEN** two widgets
+- **WHEN** the operator drags one by its top bar onto the other
+- **THEN** it stays where it was
+
+#### Scenario: Locked
+- **GIVEN** the console locked
+- **WHEN** the operator right-clicks a button, then presses it
+- **THEN** nothing opens, and the button plays its cue
+
+### Requirement: Unbound widgets
+A widget whose target no longer resolves (its cue, chase or group deleted), or that has none yet,
+SHALL stay in place with a dashed edge and the label "Unbound", and SHALL do nothing when pressed.
+Undoing a delete SHALL bind it again.
+
+#### Scenario: Delete a bound cue
+- **GIVEN** a Button bound to cue Dim
+- **WHEN** Dim is deleted
+- **THEN** the button shows "Unbound" and pressing it does nothing; Undo brings Dim back and the
+  button acts again
