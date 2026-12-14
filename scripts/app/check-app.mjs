@@ -568,8 +568,9 @@ const SCENARIOS = {
     }
     // UI that clips its content never scrolls. In a smaller window, panels and rows clip (the
     // container of the patch bay and the group pool, the colour picker's channel rows): rest on
-    // each element that holds other elements and is cut, near one of its children
-    await page.setViewport({ width: 1100, height: 700 });
+    // each element that holds other elements and is cut, near one of its children. 900 px: the
+    // 3D view shrinks with its panel, so at 1100 px every panel still fits
+    await page.setViewport({ width: 900, height: 600 });
     await wait(500);
     // points whose element is within 3 levels of a cut UI element (where hovering could reach it)
     const uiPoints = await page.evaluate(() => {
@@ -7208,6 +7209,9 @@ SCENARIOS.outline = async (page) => {
   }, { timeout: BOOT_MS, polling: 250 });
   await wait(1500);
   await page.evaluate(installProbes);
+  // Low quality: software WebGL starts at Guides, which draws no outline (checked at the end)
+  await page.evaluate(() => { window.__check.show.visualizerHandle.quality = 2; });
+  await wait(500);
   await page.evaluate(() => {
     const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
     window.__outlineView = $view;
@@ -7402,6 +7406,33 @@ SCENARIOS.outline = async (page) => {
     'with nothing selected or hovered, no outline is drawn',
     none.selected === 0 && none.hovered === 0,
     none,
+  );
+
+  // Guides (software rendering): no outline, the label shows the selection; Low brings it back
+  await page.evaluate((id) => {
+    const { show } = window.__check;
+    const universe = show.universePool.universes
+      .find((u) => u.fixturePool.fixtures.some((f) => f.id === id));
+    window.__outlineView.openUniverse(universe.id);
+    window.__outlineView.selectFixtures([id]);
+    show.visualizerHandle.quality = 1;
+  }, first);
+  await wait(500);
+  const guides = await pixels(first, 40);
+  const label = await page.evaluate((id) => {
+    const { records } = window.__check.show.visualizerHandle.fixtureLabels;
+    const record = records.find((r) => r.id === id);
+    return { alpha: record.alpha, color: record.color };
+  }, first);
+  await page.evaluate(() => { window.__check.show.visualizerHandle.quality = 2; });
+  await wait(500);
+  const low = await pixels(first, 40);
+  await page.evaluate(() => { window.__check.show.visualizerHandle.quality = 0; });
+  check(
+    'at Guides quality the selected fixture has no outline and its label shows in orange; at Low '
+      + 'the outline is back',
+    guides.selected === 0 && label.alpha === 1 && label.color === '#F08A24' && low.selected > 4,
+    { guides: guides.selected, label, low: low.selected },
   );
 };
 
