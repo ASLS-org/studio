@@ -36,6 +36,9 @@
   /* A status that needs attention (a gateway skipping frames). Not in the colour palette: it
      stays apart from gold (connecting) and red (lost), which --accent-orange doesn't */
   --accent-amber: #E8943A;
+  /* The selection's orange: the 3D view's outline and labels (outline.js SELECTED_HEX, keep
+     them equal) and the current mode on the rail */
+  --accent-selection: #F08A24;
 
   /* Content on a coloured surface (cue tiles, chase cells): the same in both themes, since the
      colour under it is the cue's or the chase's own */

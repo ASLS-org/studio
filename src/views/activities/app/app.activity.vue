@@ -4,25 +4,53 @@
     class="app_activity"
   >
     <toolbar />
-    <uk-flex
-      class="top_fragments"
-      :style="{ '--patch-bay-width': `${patchBayWidth}px` }"
-    >
-      <uk-flex class="top_fragment_left">
-        <patch-bay />
-        <!-- The patch bay's right border: drag it to widen it (up to twice its width) -->
+    <uk-flex class="app_body">
+      <!-- The modes (Program, Console…): one icon each, down the left edge -->
+      <mode-rail />
+      <uk-flex
+        ref="modeArea"
+        col
+        class="mode_area"
+      >
+        <!-- The visualizer stays in this row in every mode: never unmounted or moved, so its
+             WebGL state survives a switch. Program's regions are hidden, not unmounted -->
+        <uk-flex
+          class="top_fragments"
+          :class="{ full: !program }"
+          :style="{ '--patch-bay-width': `${patchBayWidth}px` }"
+        >
+          <app-live-region :shown="program">
+            <uk-flex
+              v-show="program"
+              class="top_fragment_left"
+            >
+              <patch-bay />
+              <!-- The patch bay's right border: drag it to widen it (up to twice its width) -->
+              <uk-resize-handle
+                class="patch_bay_resize"
+                axis="x"
+                @resize="patchBayWidth = $event"
+              />
+              <group-pool />
+            </uk-flex>
+          </app-live-region>
+          <console-fragment
+            v-if="$view.mode === 'console'"
+            class="console_area"
+          />
+          <visualizer />
+        </uk-flex>
+        <!-- The border between the top panels and the modifier strip: drag it to share the
+             height -->
         <uk-resize-handle
-          class="patch_bay_resize"
-          axis="x"
-          @resize="patchBayWidth = $event"
+          v-show="program"
+          axis="y"
         />
-        <group-pool />
+        <app-live-region :shown="program">
+          <modifier v-show="program" />
+        </app-live-region>
       </uk-flex>
-      <visualizer />
     </uk-flex>
-    <!-- The border between the top panels and the modifier strip: drag it to share the height -->
-    <uk-resize-handle axis="y" />
-    <modifier />
     <popup-splash
       v-model="loader.state"
       :loader="loader"
@@ -45,12 +73,16 @@
 import modal from '@/views/mixins/modal.mixin';
 import EventBus from '@/plugins/eventbus';
 import ShowStore from '@/models/DMX/show.store';
+import { DEFAULT_MODE } from '@/views/view.state';
 
 import Toolbar from './fragments/toolbar/toolbar.fragment.vue';
 import PatchBay from './fragments/patch-bay/patch-bay.fragment.vue';
 import GroupPool from './fragments/group-pool/group-pool.fragment.vue';
 import Visualizer from './fragments/visualizer/visualizer.fragment.vue';
 import Modifier from './fragments/modifiers/modifier.fragment.vue';
+import ModeRail from './fragments/rail/rail.fragment.vue';
+import ConsoleFragment from './fragments/console/console.fragment.vue';
+import AppLiveRegion from './app.live.region.vue';
 
 import PopupSplash from './_popups/popup.splash.vue';
 import ErrorPopup from './_popups/popup.error.vue';
@@ -69,6 +101,9 @@ export default {
     GroupPool,
     Visualizer,
     Modifier,
+    ModeRail,
+    ConsoleFragment,
+    AppLiveRegion,
     PopupSplash,
     ErrorPopup,
     MissingFixturesPopup,
@@ -106,6 +141,14 @@ export default {
   },
   computed: {
     /**
+     * Whether Program is the mode: its panels show (else they're hidden, kept as they were)
+     *
+     * @type {Boolean}
+     */
+    program() {
+      return this.$view.mode === DEFAULT_MODE;
+    },
+    /**
      * Error popup display state (stays open across a show load)
      */
     errorPopupState: modal('app.error', 'app', true),
@@ -115,6 +158,16 @@ export default {
     recoverPopupState: modal('app.recover', 'app', true),
   },
   watch: {
+    /**
+     * Leaving Program: a list or field focused in a hidden panel lets go of the keys
+     */
+    program(shown) {
+      const focused = document.activeElement;
+      if (!shown && focused && this.$refs.modeArea?.$el?.contains(focused)
+        && !focused.closest('.visualizer')) {
+        focused.blur();
+      }
+    },
     '$show.loading': {
       deep: true,
       handler(value) {
@@ -199,12 +252,35 @@ export default {
   height:100%;
   width: 100%;
 }
+.app_body {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+.mode_area {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+/* Program: the top panels and the modifier strip share the height (the strip below them gets
+   about 230 px at first, as before the rail) */
 .top_fragments {
   z-index: 10;
   overflow: hidden;
-  min-height: calc(100% - 500px);
-  max-height: calc(100% - 280px);
-  height: calc(100% - 280px);
+  min-height: calc(100% + var(--header-height) - 500px);
+  max-height: calc(100% + var(--header-height) - 280px);
+  height: calc(100% + var(--header-height) - 280px);
+}
+/* Console (and Timeline later): the row takes the whole height, whatever the border's drag */
+.top_fragments.full {
+  min-height: 100% !important;
+  max-height: 100% !important;
+  height: 100% !important;
+}
+/* The console takes 60 % beside the visualizer, and the whole row when the visualizer hides */
+.console_area {
+  flex: 1 0 60%;
+  min-width: 0;
 }
 .top_fragment_left{
   flex: 1;
