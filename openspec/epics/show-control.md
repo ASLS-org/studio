@@ -2,10 +2,11 @@
 
 Branch: `epic/show-control` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-11):** open. Units 1 to 7n, including the last round asked in review (7c, 6b,
-7d), go into `develop` through PR #96. 8 (`add-show-triggers`) and 9 (`add-timecode`) are kept for
-later in this epic; the other open units (10c, 10d, 11, 12c) mostly wait on gateway support. 7b
-and 10b moved to `openspec/epics/control-mapping.md`.
+**Status (2026-12-14):** open. Units 1 to 7n, including the last round asked in review (7c, 6b,
+7d), go into `develop` through PR #96. 8 (`add-show-triggers`) is kept for later in this epic;
+9 (`add-timecode`) moved to `openspec/epics/timeline.md` (2026-12-14). The other open units (10c,
+10d, 11, 12c) mostly wait on gateway support. 7b and 10b moved to
+`openspec/epics/control-mapping.md`.
 
 ## Goal
 
@@ -96,7 +97,7 @@ Studio never speaks Art-Net, OSC or MIDI itself: the gateway does.
 | 7n | `fix-chase-colours` | Found in the demo: clicking through groups repainted their chases in the group's colour (the Color select sent the value it was shown back as a choice). A select only shows a value the app sets; a group colour change repaints only the chases still in its previous colour | Archived (branch `fix/chase-colours`, PR into `epic/show-control`) |
 | 7b | `add-wsc-addressing` | Replaced on 2026-12-07 by a map mode (as in Ableton or Resolume) and a gateway that listens for controllers (`add-wsc-inbound`), then moved with 10b to its own epic: `openspec/epics/control-mapping.md` | Moved (2026-12-08) |
 | 8 | `add-show-triggers` | Cues and cue-list steps send WSC `CONTROL_CUE` / `CONTROL_PARAM` to other systems (QLab, media servers, Companion) through a chosen output and transport, with ACK and error feedback | To explore |
-| 9 | `add-timecode` | A timecode track per show driving cue lists and chases. Studio is either master (an internal clock sent as `STREAM_TIMECODE` over MTC, Art-Net or OSC) or chase (follows `STREAM_TIMECODE` from the gateway, with freewheel on dropouts and an offset). Frame rates 24, 25, 30 and 60 | To explore |
+| 9 | `add-timecode` | A timecode track per show driving cue lists and chases. Studio is either master (an internal clock sent as `STREAM_TIMECODE` over MTC, Art-Net or OSC) or chase (follows `STREAM_TIMECODE` from the gateway, with freewheel on dropouts and an offset). Frame rates 24, 25, 30 and 60 | Moved (2026-12-14) to `openspec/epics/timeline.md`: sending timecode is its unit 5 `add-timecode-out`; following incoming timecode is a candidate there |
 | 10 | `add-output-scale` | Output under load, Studio side only: send a universe when it changes (on every tick it changes, refreshed once a second), skip a frame instead of queueing when a gateway is busy (send errors caught), a Traffic section on the gateway's page (universes, frames sent, skipped) and an amber OUTPUT state; a universe sent to two gateways checked. Rescoped 2026-12-02 from a bench (below) | Done (archived 2026-12-04) |
 | 10d | `add-output-network` | sACN priority, input merge (`STREAM_CHANNELS` in, HTP or LTP with Studio's output), node discovery. Split from 10: each needs gateway support first (upstream wishlist) | Waiting on WSC |
 | 10b | `add-external-control` | Studio driven from MIDI and OSC controllers. Built as a map mode on 2026-12-07 and 12-08, then parked: overlays and clicks misbehaved on toggle controls. Moved to its own epic, `openspec/epics/control-mapping.md`, with its parked code on the local branch `wip/control-mapping` | Moved (2026-12-08) |

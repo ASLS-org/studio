@@ -1,0 +1,87 @@
+# Epic: Timeline
+
+Branch: `epic/timeline` (from `develop`). Workflow: skill `git-collaboration` § Epics.
+
+**Status (2026-12-14):** planned. Proposals are written for units 1 to 5. The epic starts once
+`epic/console` (`openspec/epics/console.md`) is in `develop`, because its mode switch and control
+targets come first. Each unit refines its specs, design and tasks on its own branch, starting with
+screen mockups.
+
+## Goal
+
+Studio needs two things to be a stable v1: a **Console** to run a show live
+(`openspec/epics/console.md`) and a **Timeline** to arrange long or timecoded shows ahead of time,
+with their music and a moving camera for previews. The timeline is the arrangement view of what
+Studio already has: groups are tracks, chases are clips and Master rows are scenes, as in
+Ableton's session view.
+
+## Decisions (explored 2026-12-14, with the user)
+
+- **Clips are chases.** A clip refers to its chase on that chase's group lane. It can be trimmed,
+  looped (when longer than its chase) and offset. Double-clicking a clip opens the chase.
+  Placing cues directly on the timeline was rejected, because it would be a second sequence
+  editor next to the chase editor.
+- **A tempo lane with tempo changes.** While a timeline plays, it drives the show's tempo:
+  chases run at the tempo where their clip sits, and the bar grid follows it. Positions and
+  timecode are plain time, not bars. A single tempo per timeline was rejected because it can't
+  hold a set of songs. Warping audio to the grid was rejected as a large DSP job that a lighting
+  show rarely needs.
+- **Several timelines in a pool**, one playing at a time, as in grandMA or Eos timecode shows
+  (Intro, Song 1, Song 2…). Each timeline is a control target (GO from a console pad, later
+  started by timecode). A fully timecoded show is a pool with one timeline.
+- **A whole-screen mode** (Timeline) with the visualizer, from the console epic's
+  `add-app-modes`.
+- **Hand-fired cues merge by the families rules** while a timeline plays. The timeline keeps
+  going, and its next clip takes back what it covers. Ableton's lane takeover with **Back to
+  Arrangement** was rejected: a Studio group plays one cue per family, so a strobe hit
+  shouldn't stop the whole lane.
+- **The camera preview plays in Studio first.** Exporting a video file is a later unit.
+- **Audio lives on the device** in its own store, as GDTF files do. The show refers to each file
+  by a hash of its content, and a show opened without it asks for it (Locate… or Skip). The show
+  file can't hold audio: it is saved in `localStorage`, about 5 MB.
+
+## Spikes
+
+1. **Chases started partway through** (`add-timelines`). A chase today runs from its start,
+   quantized to the clock. A timeline has to place it at any position: start partway through,
+   follow a jump of the playhead, and restart a loop. The rest of the epic depends on this.
+2. **The audio clock leads** (`add-timeline-audio`). While music plays, the timeline's position
+   comes from the Web Audio clock, and `Live` (the 60 Hz worker tick) follows it. It must not
+   drift over a 90-minute set, or after a pause or a jump.
+
+## Units
+
+| # | Change | Content | Status |
+|---|---|---|---|
+| 1 | `add-timelines` | Timeline mode: a pool of timelines, group lanes, chase clips (place, move, trim, loop, offset), transport, playback from any position (spike 1); timelines become control targets | Proposed |
+| 2 | `add-tempo-lane` | Tempo changes along each timeline drive the show's tempo while it plays; bar grid follows | Proposed |
+| 3 | `add-timeline-audio` | Music lanes and audio clips with waveforms, audio stored on the device, missing audio, the audio clock leading (spike 2) | Proposed |
+| 4 | `add-camera-lane` | Camera keyframes (position, target, field of view) followed while the timeline plays; Follow | Proposed |
+| 5 | `add-timecode-out` | Timecode start and frame rate per timeline; `STREAM_TIMECODE` sent through a gateway (MTC, Art-Net, OSC). Replaces the outbound half of show-control unit 9 | Proposed |
+
+## Order and dependencies
+
+- Everything needs `epic/console`'s `add-app-modes` and `add-control-targets` in `develop`.
+- 2, 3 and 4 need 1. 3 uses 2 (a dropped song can set a tempo change). 5 needs 1.
+- Each unit runs lint and its own `app:check` scenarios. The full `app:check` and
+  `docs:manual:check` run once on the epic branch before it goes into `develop`.
+
+## Open questions (settled when a unit is refined)
+
+- **The mode's name.** The chase editor is already called a timeline in the app and the manual
+  ("A chase plays a group's cues on a timeline"). Should the new mode be renamed (Arrangement,
+  Show, Sequence), or should the chase editor be?
+- When a tempo change moves, do clips keep their time (bars shift) or their bar (clips shift)?
+- Can a Master row be dropped as a block (each group's chase from that row onto its lane)?
+- Does a timeline stop at its end, loop, or go on to the next timeline?
+- Undo for clip drags: one step per drop.
+
+## Candidates (not planned yet)
+
+- Exporting a preview as a video file with its music: the timeline rendered frame by frame,
+  audio mixed in, encoded with WebCodecs or ffmpeg in the desktop app.
+- A show package: a zip holding the show and its media, for touring.
+- Following incoming timecode (chase mode), and timelines started at their timecode. These need
+  the gateway to listen, like the parked controller mapping.
+- Choosing the audio output device in the desktop app (`setSinkId`).
+- Tempo detection, gradual tempo ramps, markers and a loop region.
