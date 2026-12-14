@@ -8008,6 +8008,272 @@ SCENARIOS.modes = async (page) => {
 };
 
 /**
+ * Control targets (models/DMX/targets.js): every playback control listed once, addresses that last
+ * (renames, reloads, a chase dragged to another row), and driving a target does what its button
+ * does
+ */
+SCENARIOS.targets = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.removeItem('asls.app.mode');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const TARGETS = '/src/models/DMX/targets.js';
+  const HISTORY = '/src/models/DMX/history.js';
+  // An older show (no permanent ids saved): ids given on load, the show still saved
+  const opened = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    const items = show.groupPool.groups.flatMap((g) => [...g.cuePool.cues, ...g.chasePool.chases]);
+    const uids = items.map((i) => i.uid);
+    return {
+      saved: show.saveState,
+      all: uids.every((u) => typeof u === 'string' && u.length === 8),
+      unique: new Set(uids).size === uids.length,
+      savedIds: JSON.parse(localStorage.getItem('ASLS_STUDIO_SHOWFILE')).groups
+        .some((g) => (g.cues || []).some((c) => c.uid)),
+    };
+  });
+  check(
+    'an older show opens saved, every cue and chase with its own permanent id (not yet in the file)',
+    opened.saved && opened.all && opened.unique && !opened.savedIds,
+    opened,
+  );
+  // Every target once
+  const listed = await page.evaluate(async (targetsPath) => {
+    const Targets = (await window.__check.module(targetsPath)).default;
+    const { show } = window.__check;
+    const targets = Targets.list(show);
+    const { groups } = show.groupPool;
+    const cues = groups.reduce((n, g) => n + g.cuePool.cues.length, 0);
+    const chases = groups.reduce((n, g) => n + g.chasePool.chases.length, 0);
+    const rows = new Set(groups.flatMap((g) => g.chasePool.chases.map((c) => c.id))).size;
+    return {
+      count: targets.length,
+      expected: cues + chases + groups.length * 3 + rows + 5,
+      unique: new Set(targets.map((t) => t.address)).size === targets.length,
+      kinds: [...new Set(targets.map((t) => t.kind))].sort(),
+      sample: targets.filter((t, i) => i < 2 || /master|play|tap|bpm/.test(t.address))
+        .map((t) => `${t.address} ${t.name}`),
+      everyResolves: targets.every((t) => Targets.resolve(show, t.address)?.name === t.name),
+    };
+  }, TARGETS);
+  check(
+    'every cue, chase, Master row, group knob, Isolate and Blackout, the grand master, DBO, Play/Pause, Tap and BPM are targets once each',
+    listed.count === listed.expected && listed.unique && listed.everyResolves
+      && same(listed.kinds, ['level', 'toggle', 'trigger']),
+    listed,
+  );
+  // Addresses last: save, reload, rename, a chase dragged to another row
+  await page.evaluate(() => window.__check.show.persistLocally());
+  const before = await page.evaluate(async (targetsPath) => {
+    const Targets = (await window.__check.module(targetsPath)).default;
+    return Targets.list(window.__check.show).map((t) => t.address);
+  }, TARGETS);
+  await restart(page);
+  const lasting = await page.evaluate(async (targetsPath, addresses) => {
+    const Targets = (await window.__check.module(targetsPath)).default;
+    const { show } = window.__check;
+    const after = Targets.list(show).map((t) => t.address);
+    const group = show.groupPool.groups
+      .find((g) => g.cuePool.cues.length && g.chasePool.chases.length);
+    const [cue] = group.cuePool.cues;
+    const cueAddress = `lighting.cue.${cue.uid}`;
+    cue.name = 'Renamed';
+    const renamed = Targets.resolve(show, cueAddress)?.name;
+    // Drag a chase to a free row, as the group pool does (its id is its row)
+    const [chase] = group.chasePool.chases;
+    const chaseAddress = `lighting.chase.${chase.uid}`;
+    const taken = new Set(group.chasePool.chases.map((c) => c.id));
+    let free = 0;
+    while (taken.has(free)) free += 1;
+    const fromRow = chase.id;
+    chase.id = free;
+    const moved = Targets.resolve(show, chaseAddress)?.name;
+    chase.id = fromRow;
+    return {
+      same: after.length === addresses.length && after.every((a) => addresses.includes(a)),
+      renamed,
+      groupName: group.name,
+      moved,
+      chaseName: chase.name,
+    };
+  }, TARGETS, before);
+  check(
+    'addresses are the same after a save and reload; a renamed cue keeps its address with its new name',
+    lasting.same && lasting.renamed === `Renamed · ${lasting.groupName}`,
+    lasting,
+  );
+  check(
+    'a chase dragged to another row keeps its address',
+    lasting.moved === `${lasting.chaseName} · ${lasting.groupName}`,
+    lasting,
+  );
+  // A deleted cue: its address resolves to nothing, a new cue doesn't take it, Undo brings it back
+  const deleted = await page.evaluate(async (targetsPath, historyPath) => {
+    const Targets = (await window.__check.module(targetsPath)).default;
+    const History = (await window.__check.module(historyPath)).default;
+    const { show } = window.__check;
+    const group = show.groupPool.groups.find((g) => g.cuePool.cues.length > 1);
+    const cue = group.cuePool.cues[group.cuePool.cues.length - 1];
+    const address = `lighting.cue.${cue.uid}`;
+    History.step('Delete Cue', () => group.deleteCue(cue));
+    const gone = Targets.resolve(show, address);
+    History.step('Add Cue', () => group.addCue({
+      name: 'Fresh',
+      type: 0,
+      family: cue.family,
+      relative: 0,
+      fixtures: group.fixturePool.fixtures,
+      color: group.color,
+    }));
+    const fresh = group.cuePool.cues[group.cuePool.cues.length - 1];
+    const takenOver = Targets.resolve(show, address);
+    History.undo();
+    History.undo();
+    const back = Targets.resolve(show, address);
+    return {
+      gone,
+      takenOver,
+      freshUid: fresh.uid !== cue.uid,
+      back: back?.address === address,
+    };
+  }, TARGETS, HISTORY);
+  check(
+    'a deleted cue\'s address resolves to nothing, a cue added next gets another, and Undo brings the cue back at its address',
+    deleted.gone === null && deleted.takenOver === null && deleted.freshUid && deleted.back,
+    deleted,
+  );
+  // Driving: fresh demo, the show playing
+  await page.evaluate(async () => {
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const driven = await page.evaluate(async (targetsPath, historyPath) => {
+    const Targets = (await window.__check.module(targetsPath)).default;
+    const History = (await window.__check.module(historyPath)).default;
+    const { show } = window.__check;
+    const { $liveTicker } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const steps = History.undoStack.length;
+    show.state = 1;
+    const out = {};
+    const group = show.groupPool.groups.find((g) => g.chasePool.chases.length
+      && g.cuePool.cues.some((c) => c.triggerStyle === 0));
+    const cue = group.cuePool.cues.find((c) => c.triggerStyle === 0);
+    const cueAt = `lighting.cue.${cue.uid}`;
+    const { frame } = $liveTicker;
+    Targets.press(show, cueAt);
+    out.cuePlays = cue.animationId != null && Targets.read(show, cueAt).active;
+    out.bumped = $liveTicker.frame > frame;
+    Targets.press(show, cueAt);
+    out.cueStops = !cue.state && !Targets.read(show, cueAt).active;
+    // A Temporary cue plays while pressed
+    const flash = group.cuePool.cues.find((c) => c.triggerStyle === 1) || cue;
+    const flashStyle = flash.triggerStyle;
+    flash.triggerStyle = 1;
+    const flashAt = `lighting.cue.${flash.uid}`;
+    Targets.press(show, flashAt);
+    out.flashOn = flash.animationId != null;
+    Targets.release(show, flashAt);
+    out.flashOff = !flash.state;
+    flash.triggerStyle = flashStyle;
+    // A chase, as its cell
+    const [chase] = group.chasePool.chases;
+    const chaseAt = `lighting.chase.${chase.uid}`;
+    Targets.press(show, chaseAt);
+    out.chasePlays = !!chase.state && Targets.read(show, chaseAt).active;
+    Targets.press(show, chaseAt);
+    out.chaseStops = !chase.state;
+    // A Master row, as its button
+    const row = chase.id;
+    Targets.press(show, `lighting.master.row.${row}`);
+    out.rowPlays = show.master.playingRow === row
+      && Targets.read(show, `lighting.master.row.${row}`).active;
+    Targets.press(show, `lighting.master.row.${row}`);
+    out.rowStops = show.master.playingRow === -1;
+    // The masters: never saved, never undone
+    const g = `lighting.group.${group.id}`;
+    Targets.set(show, `${g}.level`, 128);
+    out.knob = group.master === 128 && Targets.read(show, `${g}.level`).value === 128;
+    Targets.set(show, `${g}.level`, 999);
+    out.knobClamped = group.master === 255;
+    Targets.press(show, `${g}.isolate`);
+    out.isolate = group.solo === true && Targets.read(show, `${g}.isolate`).active;
+    Targets.press(show, `${g}.isolate`);
+    Targets.press(show, `${g}.blackout`);
+    out.blackout = group.disabled === true;
+    Targets.press(show, `${g}.blackout`);
+    Targets.set(show, 'lighting.master.level', 64);
+    out.grand = show.master.level === 64;
+    Targets.set(show, 'lighting.master.level', 255);
+    Targets.press(show, 'lighting.master.blackout');
+    out.dbo = show.master.blackout === true && Targets.read(show, 'lighting.master.blackout').active;
+    Targets.press(show, 'lighting.master.blackout');
+    Targets.press(show, 'lighting.play');
+    out.paused = show.state === 2 && !Targets.read(show, 'lighting.play').active;
+    Targets.press(show, 'lighting.play');
+    out.playing = show.state === 1;
+    show.refreshSaveState();
+    out.saved = show.saveState;
+    out.noUndo = History.undoStack.length === steps;
+    // BPM as its field: saved with the show, so it marks it unsaved
+    const { bpm } = show;
+    Targets.set(show, 'lighting.bpm', 140);
+    out.bpm = show.bpm === 140 && Targets.read(show, 'lighting.bpm').value === 140;
+    Targets.set(show, 'lighting.bpm', 5);
+    out.bpmClamped = show.bpm === 20;
+    // Tap does what TAP TEMPO does: the show's tap
+    const { tapTempo } = show;
+    let taps = 0;
+    show.tapTempo = function tap() { taps += 1; return tapTempo.call(this); };
+    out.tap = Targets.press(show, 'lighting.tap');
+    delete show.tapTempo;
+    out.tapped = taps === 1;
+    show.bpm = bpm;
+    // Not drivable: a level pressed, a trigger set, an unknown address
+    out.refused = !Targets.press(show, `${g}.level`) && !Targets.set(show, cueAt, 1)
+      && !Targets.press(show, 'lighting.cue.nothing') && Targets.read(show, 'nonsense') === null;
+    return out;
+  }, TARGETS, HISTORY);
+  check(
+    'pressing a cue plays it as its play button does, the app refreshes at once, and pressing again stops it',
+    driven.cuePlays && driven.bumped && driven.cueStops,
+    driven,
+  );
+  check('a Temporary cue plays while pressed and stops at the release', driven.flashOn && driven.flashOff, driven);
+  check(
+    'a chase and a Master row start and stop as their buttons do',
+    driven.chasePlays && driven.chaseStops && driven.rowPlays && driven.rowStops,
+    driven,
+  );
+  check(
+    'knobs (clamped), Isolate, Blackout, the grand master, DBO and Play/Pause act as their controls, the show stays saved, no undo step',
+    driven.knob && driven.knobClamped && driven.isolate && driven.blackout && driven.grand
+      && driven.dbo && driven.paused && driven.playing && driven.saved && driven.noUndo,
+    driven,
+  );
+  check(
+    'BPM is set and clamped to 20-300, Tap taps the tempo; levels can\'t be pressed, triggers can\'t be set, unknown addresses do nothing',
+    driven.bpm && driven.bpmClamped && driven.tap && driven.tapped && driven.refused,
+    driven,
+  );
+  // A chase started from its cell reads as playing
+  const fromCell = await page.evaluate(async (targetsPath) => {
+    const Targets = (await window.__check.module(targetsPath)).default;
+    const { show } = window.__check;
+    const group = show.groupPool.groups.find((g) => g.chasePool.chases.length);
+    const [chase] = group.chasePool.chases;
+    group.toggleChase(chase);
+    const { active } = Targets.read(show, `lighting.chase.${chase.uid}`);
+    group.toggleChase(chase);
+    return active;
+  }, TARGETS);
+  check('a chase started from its cell reads as playing', fromCell, fromCell);
+};
+
+/**
  * The real demo show (public/demo/showfiles/demo.showfile.json), not the test show: it opens
  * clean, holds what it demonstrates, and plays every cue and every Master row without an error
  * or an unsaved mark. Keep it passing when a change touches the demo or what it uses
