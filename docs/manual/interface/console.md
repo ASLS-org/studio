@@ -1,0 +1,85 @@
+# The Console
+
+The **Console** is your show's own control surface: buttons, faders and knobs you lay out on a
+grid, each one playing a cue, a chase, a Master row, or one of the show's masters. Program your
+show in **Program** mode, build a console for it, then run the show from there, with the
+visualizer beside it. Switch to it from the mode rail, or with <kbd>Alt</kbd>+<kbd>3</kbd>
+([Modes](/getting-started/interface#modes)).
+
+<LivePreview preset="console" caption="The demo show's console: press its buttons, drag its faders and the BPM knob" />
+
+## Playing the Console
+
+Every widget plays what it is bound to, its **target**, as that target's own control in Program
+would: a button bound to a cue plays it as the cue's play button does, a fader bound to a group's
+knob moves that knob. Widgets always play, whether the console is locked or not.
+
+| Widget | Bound to | To play it |
+| --- | --- | --- |
+| **Button** | A cue, a chase, a Master row, a group's **Isolate** or **Blackout**, **DBO**, **Play/Pause**, **Tap** | Click or touch it. In **Toggle** mode each press acts once (start, then stop); in **Hold** mode it acts while you hold it and acts back when you let go |
+| **Fader** | A group's knob, the grand master, the BPM | Drag up or down anywhere on it, or scroll over it |
+| **Knob** | The same as a fader | Drag up or down anywhere on it, or scroll over it |
+
+Each widget shows where its target is on its top line ("Rig › Colour", "Show › Clock") and its
+name below, with a small picture of what it plays: a cue's picture as in its cue pool, a chase's
+colour, or an icon. A fader or knob shows its value at the bottom, and follows its target when it
+moves elsewhere (in the group pool, or on another widget).
+
+A button is a key. Its **legend**, at the bottom, says what it plays: **Scene**, **Effect**,
+**Chase** or **Row**, and **Hold** when it acts while held (a narrow button shows **Hold** only).
+Its **light**, at the top right, tells you its target's state:
+
+| The button | Means |
+| --- | --- |
+| Up, light off | Its target is off |
+| Pressed in, light on in its colour | Its target plays, or is on |
+| Pressed in, light blinking | Its target is started and waits to begin: a chase, or a Master row, waits for its **Quantize** (or for the show to play) |
+
+Playing the console never changes your show: nothing is marked unsaved, and nothing goes into
+**Undo**. What plays together, and what takes over what, follows the same rules as in Program:
+[What plays together](/concepts/timing#what-plays-together).
+
+## Building Your Console
+
+A new show's console has one empty page. Unlocked (**unlock** in the header), you lay it out:
+
+| To | Do |
+| --- | --- |
+| Add a widget | Double-click an empty spot of the grid: the outline under the pointer shows where it goes. Choose its settings and **Create** |
+| Change a widget | Right-click it, or click the bar along its top: change its settings and **OK** (**Cancel**, or closing the popup, changes nothing) |
+| Move it | Drag the bar along its top. It snaps to the grid and never lands on another widget |
+| Resize it | Drag its bottom right corner |
+| Delete it | Click the bin on its bar. **Undo** brings it back |
+
+A widget's settings:
+
+| Setting | Description |
+| --- | --- |
+| **Kind** | Button, Fader or Knob |
+| **Target** | What it plays. Click the field to open the target picker: choose a place on the left (the show's clock, masters and Master rows; each group's master, chases, and cues by family), then a target on the right, with its picture; type to search. Double-click it, or **OK** |
+| **Mode** | Buttons only: **Toggle** (each press acts once) or **Hold** (it acts while held) |
+| **Label** | Its name on the console. Left empty, it shows the target's name |
+| **Colour** | Its light: the target's group colour, a colour of the palette, or a custom one |
+
+Every layout change is one **Undo** step, and marks the show unsaved.
+
+## Pages
+
+A console holds several **pages**, shown as tabs in its header; click a tab to show its page.
+Unlocked, **add page** adds one, a double-click on a tab renames it, and the bin on the current tab
+deletes its page after you confirm (a console always keeps one page).
+
+## Lock
+
+**lock**, in the header, keeps everything in place for the show: no outlines, no bars, no corners,
+nothing added by a double-click, nothing opened by a right click. The widgets still play. Click
+**locked** to unlock. Studio remembers it on this computer.
+
+## Unbound Widgets
+
+A widget whose target is deleted (its cue, its chase) stays in its place and reads **Unbound**: it
+does nothing until you bind it to another target, or **Undo** the delete, which binds it again.
+A widget follows its cue or chase wherever it goes: a chase dragged to another row keeps its
+buttons.
+
+The console is saved with the show: [Showfiles](/rig/showfiles).

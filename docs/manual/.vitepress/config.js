@@ -184,6 +184,9 @@ export default {
         }, {
           text: 'Playing a Show',
           link: '/programming/playback',
+        }, {
+          text: 'The Console',
+          link: '/interface/console',
         }],
       }, {
         text: 'Rig & output',

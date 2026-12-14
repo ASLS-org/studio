@@ -13,6 +13,7 @@ The terms this manual uses, in alphabetical order.
 | **Channel** | One controllable value of a fixture (a dimmer, a colour, pan), sent as a number from 0 to 255. Each channel takes one address. [Patching](/programming/patching#channels) |
 | **Chase** | A timeline of a group's cues, measured in bars: each cue item plays a cue from a point, for a length. [Chases](/programming/chases) |
 | **Clear** | Empties the [programmer](/programming/playback#the-programmer): the channels go back to what playback gives them, at once. Parked channels stay. |
+| **Console** | Your show's own control surface: pages of buttons, faders and knobs on a grid, each one playing a target. A mode of its own. [The Console](/interface/console) |
 | **Cue** | Something a group does: a scene or an effect, kept in the group's cue pool. [Show structure](/concepts/#cue) |
 | **Cue item** | One entry on a chase's timeline: a cue, where it starts and how long it lasts. [Chases](/programming/chases#the-timeline) |
 | **DBO** | Dead blackout: the Master column's **Blackout**. Every level goes dark at once without moving the grand master; parked channels stay. [Grand Master and DBO](/programming/playback#grand-master-and-dbo) |
@@ -27,6 +28,7 @@ The terms this manual uses, in alphabetical order.
 | **Grand master** | The Master column's knob: scales every level Studio sends, after the group knobs, programmer values included. Not saved. [Grand Master and DBO](/programming/playback#grand-master-and-dbo) |
 | **Group** | A set of fixtures programmed together. It owns its cues and chases, which only touch its fixtures. [Groups](/programming/groups) |
 | **Haze** | Fine smoke in the air that makes beams visible. The visualizer's **Haze density** sets how much. [Visualizer](/interface/visualizer/#haze-light) |
+| **Hold** | A console button's mode where it acts while you hold it and acts back when you let go: a cue plays while held. [The Console](/interface/console#playing-the-console) |
 | **Isolate** | A group button: while any group is isolated, only isolated groups' playback is sent. [Group Controls](/programming/playback#group-controls) |
 | **Kept** | A colour, aim or beam the fixtures keep as it was when its cue stopped, until another cue takes that family; NOW reads "kept:" and the cue, whose row keeps its fill where it stopped. [The Cue Pool](/programming/scenes#the-cue-pool) |
 | **Layer** | A cue **Mode**: the cue plays over the cue it takes over and gives it back when stopped, fading in from it and back into it. [What plays together](/concepts/timing#what-plays-together) |
@@ -51,8 +53,10 @@ The terms this manual uses, in alphabetical order.
 | **Scene** | A cue that brings channels to set values, with a fade. [Scenes](/programming/scenes) |
 | **Showfile** | A show saved as a file (`.json`): everything you programmed, for the web and desktop versions. [Showfiles](/rig/showfiles) |
 | **Spread** | Values spaced evenly across several fixtures, in the order you picked them: beams fanning along a path, a colour gradient, rising dimmers. [Spreading values](/programming/playback#spreading-values) |
+| **Target** | What a console widget plays: a cue, a chase, a Master row, a group's knob, Isolate or Blackout, the grand master, DBO, Play/Pause, Tap or the BPM. [The Console](/interface/console#playing-the-console) |
 | **Undo step** | One change **Edit → Undo** takes back: a gesture, such as a drag, a field, a delete or a popup's **OK**. [Undo and Redo](/getting-started/interface#undo-and-redo) |
 | **Universe** | A block of 512 DMX channels, sent through one output. [Show structure](/concepts/#universe) |
 | **Version** | A copy of the show Studio keeps on this computer each time you save, also when you discard unsaved changes or restore another version: the last ten per show, in **File → Versions…**. [Versions](/rig/showfiles#versions) |
 | **Visualizer** | Studio's 3D view of your rig, driven by the same values as your lights. [Visualizer](/interface/visualizer/) |
+| **Widget** | A button, fader or knob on the console, bound to a target. (Studio's panels are widgets too: [The Interface](/getting-started/interface#widgets).) [The Console](/interface/console) |
 | **WSC (Web Show Control)** | The protocol Studio uses to talk to the gateway. You never set it: it is how Studio reaches a gateway. [Outputs](/rig/outputs#_2-connect-studio-to-the-gateway) |

@@ -22,7 +22,7 @@ pointer on it, and the current mode is lit.
 | Mode | Keys | The window shows |
 | --- | --- | --- |
 | **Program** | <kbd>Alt</kbd>+<kbd>1</kbd> | The toolbar, the patch bay, the group pool, the visualizer and the modifier strip: the regions on this page |
-| **Console** | <kbd>Alt</kbd>+<kbd>3</kbd> | The console next to the visualizer, both at full height |
+| **Console** | <kbd>Alt</kbd>+<kbd>3</kbd> | Your show's [console](/interface/console) next to the visualizer, both at full height |
 
 Switching never stops what plays, and never changes what you picked: back in **Program**, the
 panel you had open is as you left it. Outlines and labels of the selection only show in
