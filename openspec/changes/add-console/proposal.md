@@ -20,7 +20,6 @@ surface laid out for the show at hand. Studio needs one before it can be a stabl
 - A widget gets a label and a colour (by default its target's name and its group's colour).
 - The console is saved with the show; every edit marks it unsaved and is one undo step. A widget
   whose target is deleted stays in place, shown as unbound.
-- Built from the uikit: the console's look follows the rest of Studio.
 
 ## Capabilities
 
@@ -38,7 +37,7 @@ surface laid out for the show at hand. Studio needs one before it can be a stabl
 - Live playback and timing: none beyond what the targets already do. Widgets read their state
   through the live ticker, never per tick in Vue.
 - WSC output: none.
-- Visualizer: none (it sits beside the grid).
+- Visualizer: none.
 - Web vs Electron: same. Touch screens work: a pad reacts to a touch, a fader to a drag.
 
 ## Out of scope
