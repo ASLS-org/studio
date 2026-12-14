@@ -2,8 +2,10 @@
 
 Branch: `epic/visualizer-ux` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-13):** units a, b, c and d archived. Left: the full `app:check` and
-`docs:manual:check` on `epic/visualizer-ux` once the stack is merged, then its PR into `develop`.
+**Status (2026-12-14):** units a, b, c and d archived, plus the fix `skip-outline-at-guides`
+(the outline stalled software rendering at Guides; labels show the selection there). Full
+`app:check` 387/388 (`snap` flaky, 3/3 on rerun) and `docs:manual:check` all clear. Ready to go
+into `develop` (PR #107).
 
 ## Goal
 
@@ -40,6 +42,7 @@ clearly, and the view's settings and performance are easy to find and change.
 | b | `rework-visualizer-highlight` | Screen-space outline for selection and hover (own depth prepass and mask, composited after the lighting); runtime hover in `$view` fed by fixture rows, universe rows and group headers | Archived (branch `feat/rework-visualizer-highlight`, stacked on a; PR into `feat/rework-visualizer-camera`) |
 | c | `rework-visualizer-settings` | Popup rebuilt; Quality, Haze & light, Stage, Camera (field of view, Set Home), Gizmo (snap steps), Overlays (stats, view gizmo); show settings undoable | Archived (branch `feat/rework-visualizer-settings`, stacked on b; PR into `feat/rework-visualizer-highlight`) |
 | d | `add-fixture-labels` | Labels under the selected and hovered fixtures by default, or all (overlaps faded); name, address or both; in Overlays | Archived (branch `feat/add-fixture-labels`, stacked on c; PR into `feat/rework-visualizer-settings`) |
+| fix | `skip-outline-at-guides` | No outline at Guides quality: it stalled software rendering when an effect started (found by the epic's full `app:check`); labels show the selection there | Archived (branch `fix/outline-guides`, PR into `epic/visualizer-ux`) |
 
 ## Order and dependencies
 
