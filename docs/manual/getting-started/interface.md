@@ -1,16 +1,33 @@
 # The Interface
 
-Studio's window has five regions. You pick something in one (a universe, a group, a chase) and
+Studio's window has a few regions. You pick something in one (a universe, a group, a chase) and
 edit it in another, so knowing where things are is most of learning Studio. This page is the
 map; each region's own page explains it in full.
 
 | Region | Where | Use it to |
 | --- | --- | --- |
 | [Toolbar](#toolbar) | Top | Open and save shows, set preferences and outputs, run the clock |
+| [Mode rail](#modes) | Left edge | Switch between **Program** and **Console** |
 | [Patch Bay](#patch-bay) | Left | Browse universes and their fixtures |
 | [Group Pool](#group-pool) | Middle | See groups and their chases, start chases and master rows |
 | [Visualizer](#visualizer) | Right | Watch the rig in 3D |
 | [Modifier strip](#modifier-strip) | Bottom | Edit what you picked: a universe, a group and its cues, or a chase |
+
+## Modes
+
+The thin column of icons down the left edge is the **mode rail**. Each mode lays the window out
+for one job; click an icon to switch, or press its keys. Its name and keys show when you rest the
+pointer on it, and the current mode is lit.
+
+| Mode | Keys | The window shows |
+| --- | --- | --- |
+| **Program** | <kbd>Alt</kbd>+<kbd>1</kbd> | The toolbar, the patch bay, the group pool, the visualizer and the modifier strip: the regions on this page |
+| **Console** | <kbd>Alt</kbd>+<kbd>3</kbd> | The console next to the visualizer, both at full height |
+
+Switching never stops what plays, and never changes what you picked: back in **Program**, the
+panel you had open is as you left it. Outlines and labels of the selection only show in
+**Program**. Studio remembers the mode on this computer, not in the show, and opens in it next
+time.
 
 ## Toolbar
 

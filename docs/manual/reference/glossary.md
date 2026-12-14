@@ -31,6 +31,7 @@ The terms this manual uses, in alphabetical order.
 | **Kept** | A colour, aim or beam the fixtures keep as it was when its cue stopped, until another cue takes that family; NOW reads "kept:" and the cue, whose row keeps its fill where it stopped. [The Cue Pool](/programming/scenes#the-cue-pool) |
 | **Layer** | A cue **Mode**: the cue plays over the cue it takes over and gives it back when stopped, fading in from it and back into it. [What plays together](/concepts/timing#what-plays-together) |
 | **Master** | The column on the right of the group pool: row *n* starts or stops chase *n* of every group at once. [Playing a show](/programming/playback#master-rows) |
+| **Mode** (app) | How the window is laid out for one job, **Program** or **Console**, chosen on the mode rail at the left edge. [Modes](/getting-started/interface#modes) |
 | **Mode** (cue) | What a cue does to the cue it takes over: **Replace** or **Layer**. [Cue settings](/programming/scenes#cue-settings) |
 | **Mode** (fixture) | A fixture's DMX setup: how many channels it uses and in what order. It must match the mode set on the light itself. [Fixture Library](/rig/fixtures#finding-a-fixture) |
 | **NOW** | The line in each cue pool column's head: what the stage shows of that family and where it comes from (a cue, a chase's item, **kept** from a stopped cue, or **rest**). It only shows. [The Cue Pool](/programming/scenes#the-cue-pool) |
