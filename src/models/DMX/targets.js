@@ -1,5 +1,7 @@
 import { LIVE_STATES } from './live.model';
 import { CUE_TRIGGER_STYLES, CUE_TYPES } from './cue.model';
+import { FAMILY_KEYS } from './families';
+import { toRaw } from '../utils/reactivity';
 
 /**
  * Control targets: the show's playback controls (cues, chases, Master rows, the masters and the
@@ -27,7 +29,7 @@ export const TARGET_KINDS = {
 
 /**
  * Where a target sits, for pickers: the show's clock, masters and Master rows; a group's master
- * (knob, Isolate, Blackout), chases and cues (by family)
+ * (knob, Isolate, Blackout, Release), chases and cues (by family)
  *
  * @constant {Object} TARGET_CATEGORIES
  * @enum {String}
@@ -105,7 +107,7 @@ const target = (address, name, kind, extra = {}) => ({
 });
 
 /**
- * Every target of a group: its cues, its chases, its knob, Isolate and Blackout
+ * Every target of a group: its cues, its chases, its knob, Isolate, Blackout and Release
  *
  * @param {Object} group
  * @returns {Array<Object>}
@@ -139,6 +141,12 @@ function groupTargets(group) {
     }),
     target(`${g}.isolate`, `${group.name} · Isolate`, TARGET_KINDS.TOGGLE, own('Isolate', TARGET_CATEGORIES.MASTER)),
     target(`${g}.blackout`, `${group.name} · Blackout`, TARGET_KINDS.TOGGLE, own('Blackout', TARGET_CATEGORIES.MASTER)),
+    target(
+      `${g}.release`,
+      `${group.name} · Release`,
+      TARGET_KINDS.TRIGGER,
+      own('Release', TARGET_CATEGORIES.MASTER),
+    ),
   ];
 }
 
@@ -168,6 +176,9 @@ function list(show) {
     target(`${PREFIX}.master.blackout`, 'DBO', TARGET_KINDS.TOGGLE, {
       category: TARGET_CATEGORIES.MASTERS,
     }),
+    target(`${PREFIX}.release`, 'Release all', TARGET_KINDS.TRIGGER, {
+      category: TARGET_CATEGORIES.MASTERS,
+    }),
     target(`${PREFIX}.play`, 'Play/Pause', TARGET_KINDS.TOGGLE, {
       category: TARGET_CATEGORIES.CLOCK,
     }),
@@ -193,7 +204,8 @@ function locate(show, address) {
     const found = findByUid(show, kind, a);
     return found && { part: kind, ...found };
   }
-  if (kind === 'group' && parts.length === 4 && ['level', 'isolate', 'blackout'].includes(b)) {
+  if (kind === 'group' && parts.length === 4
+    && ['level', 'isolate', 'blackout', 'release'].includes(b)) {
     const group = show.groupPool.groups.find((g) => String(g.id) === a);
     return group ? { part: `group.${b}`, group } : null;
   }
@@ -204,8 +216,54 @@ function locate(show, address) {
   if (kind === 'master' && parts.length === 3 && (a === 'level' || a === 'blackout')) {
     return { part: `master.${a}` };
   }
-  if (parts.length === 2 && ['play', 'tap', 'bpm'].includes(kind)) return { part: kind };
+  if (parts.length === 2 && ['play', 'tap', 'bpm', 'release'].includes(kind)) return { part: kind };
   return null;
+}
+
+/**
+ * A Master row's playing chases and its state: playing, waiting while every chase started still
+ * waits to begin, covered while all of them are
+ *
+ * @param {Object} show
+ * @param {Number} row
+ * @returns {{started: Array<Object>, playing: Boolean, waiting: Boolean, covered: Boolean}}
+ */
+function rowChases(show, row) {
+  const playing = show.master.playingRow === row;
+  const started = playing ? show.groupPool.groups
+    .map((g) => g.chasePool.chases.find((c) => c.id === row && c.state))
+    .filter(Boolean) : [];
+  const any = started.length > 0;
+  return {
+    started,
+    playing,
+    waiting: any && started.every((c) => c.waiting),
+    covered: any && started.every((c) => c.covered),
+  };
+}
+
+/**
+ * What covers a cue or chase, per family, as names: the covering cue's and its group's (one entry
+ * per family and cue)
+ *
+ * @public
+ * @param {Object} show
+ * @param {Object} item a cue or chase (`coveredBy`)
+ * @returns {Array<{family: String, name: String, group: ?String}>}
+ */
+export function coverNames(show, item) {
+  const seen = new Set();
+  return item.coveredBy.flatMap(({ family, cue, token }) => {
+    // A cue, or a chase owning the family between its steps
+    const by = cue || token.chase;
+    const key = `${family}/${by.uid}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const group = show.groupPool.groups.find((g) => (cue
+      ? g.cuePool.cues.some((c) => toRaw(c) === toRaw(cue))
+      : g.chasePool.chases.some((c) => toRaw(c) === toRaw(by))));
+    return [{ family: FAMILY_KEYS[family], name: by.name, group: group ? group.name : null }];
+  });
 }
 
 /**
@@ -235,8 +293,10 @@ const Targets = {
 
   /**
    * Presses a trigger or a toggle, as its button does: plays or stops a cue (a Temporary cue
-   * plays until released), a chase or a Master row; flips Isolate, Blackout, DBO or Play/Pause;
-   * taps the tempo. Nothing happens for a level or an address that doesn't resolve
+   * plays until released), a chase or a Master row, or, when it plays covered (everything it
+   * plays held by later presses), asserts it: it takes the stage back as if pressed now. Flips
+   * Isolate, Blackout, DBO or Play/Pause; releases a group's cues played by hand, or every
+   * group's; taps the tempo. Nothing happens for a level or an address that doesn't resolve
    *
    * @public
    * @param {Object} show
@@ -249,13 +309,22 @@ const Targets = {
     switch (at.part) {
       case 'cue':
         if (at.item.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY) at.item.hold();
+        else if (at.item.covered) at.item.assert();
         else at.item.trigger();
         break;
-      case 'chase': at.group.toggleChase(at.item); break;
-      case 'row': show.master.cueRow(at.row); break;
+      case 'chase':
+        if (at.item.covered) at.item.assert();
+        else at.group.toggleChase(at.item);
+        break;
+      case 'row':
+        if (rowChases(show, at.row).covered) show.master.assertRow(at.row);
+        else show.master.cueRow(at.row);
+        break;
       case 'group.isolate': at.group.solo = !at.group.solo; break;
       case 'group.blackout': at.group.disabled = !at.group.disabled; break;
+      case 'group.release': at.group.release(); break;
       case 'master.blackout': show.master.blackout = !show.master.blackout; break;
+      case 'release': show.release(); break;
       case 'play': show.togglePlay(); break;
       case 'tap': show.tapTempo(); break;
       default: return false;
@@ -306,33 +375,44 @@ const Targets = {
 
   /**
    * A target's live state, as the app shows it: `active` (a cue, chase or Master row playing, a
-   * toggle on), `value` (a level) and `waiting` (a chase or Master row started but not playing
-   * yet: its Quantize, or the transport, hasn't come). Read at the reader's pace, never per tick
+   * toggle on), `value` (a level), `waiting` (a chase or Master row started but not playing
+   * yet: its Quantize, or the transport, hasn't come) and `covered` (a cue, chase or Master row
+   * playing while what was pressed after it holds all it plays; `coveredBy` names what, per
+   * family). Read at the reader's pace, never per tick
    *
    * @public
    * @param {Object} show
    * @param {String} address
-   * @returns {?{active: Boolean, value: ?Number, waiting: Boolean}} null when the address doesn't
-   *   resolve
+   * @returns {?{active: Boolean, value: ?Number, waiting: Boolean, covered: Boolean,
+   *   coveredBy: Array<{family: String, name: String, group: ?String}>}} null when the address
+   *   doesn't resolve
    */
   read(show, address) {
     const at = locate(show, address);
     if (!at) return null;
-    const state = (active, value = null, waiting = false) => ({ active: !!active, value, waiting });
+    const state = (active, value = null, more = {}) => ({
+      active: !!active, value, waiting: false, covered: false, coveredBy: [], ...more,
+    });
+    const covers = (item) => (item.covered
+      ? { covered: true, coveredBy: coverNames(show, item) } : {});
     switch (at.part) {
       case 'cue': {
         const cue = at.item;
-        return state(cue.state || cue.chaseActive || cue.holdsItem);
+        const active = cue.state || cue.chaseActive || cue.holdsItem;
+        return state(active, null, active ? covers(cue) : {});
       }
-      case 'chase': return state(at.item.state, null, at.item.waiting);
+      case 'chase': {
+        const chase = at.item;
+        return state(chase.state, null, { waiting: chase.waiting, ...covers(chase) });
+      }
       case 'row': {
-        // Waiting while every chase of the row that was started still waits to begin
-        const playing = show.master.playingRow === at.row;
-        const started = show.groupPool.groups
-          .map((g) => g.chasePool.chases.find((c) => c.id === at.row && c.state))
-          .filter(Boolean);
-        const waiting = started.length > 0 && started.every((c) => c.waiting);
-        return state(playing, null, playing && waiting);
+        const row = rowChases(show, at.row);
+        if (!row.playing) return state(false);
+        if (row.waiting) return state(true, null, { waiting: true });
+        if (!row.covered) return state(true);
+        return state(true, null, {
+          covered: true, coveredBy: row.started.flatMap((c) => coverNames(show, c)),
+        });
       }
       case 'group.level': return state(at.group.master > 0, at.group.master);
       case 'group.isolate': return state(at.group.solo);

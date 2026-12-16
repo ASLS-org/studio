@@ -3,7 +3,7 @@ import Live from './live.model';
 import Fade from './fade.model';
 import Claims from './claims';
 import { FAMILY_KEYS, noFamilies } from './families';
-import { toRaw } from '../utils/reactivity';
+import { markRaw, toRaw } from '../utils/reactivity';
 import History from './history';
 import newUid from '../utils/uid';
 /**
@@ -107,9 +107,9 @@ class Cue {
       // How it shares the stage with other cues (claims.js): the family it is made for (it steers
       // editing; playback follows the families it drives)
       this.family = data.family;
-      // Its claims on the stage (runtime): the standalone play's and the current chase item's
+      // Its claim on the stage when played by hand (runtime). Chase items have their own, one per
+      // chase lane playing the cue (`plays`)
       this.claim = null;
-      this.itemClaim = null;
       // Families one of its claims shows on stage (runtime, read through the live ticker)
       this.heldFamilies = noFamilies();
       // The family stacks of its group (runtime, set by its cue pool)
@@ -133,22 +133,11 @@ class Cue {
       this.releaseFrom = 1;
       // Its progress when it last stopped (runtime): a kept cue's row shows it, frozen
       this.stopProgress = 1;
-      // Chase item playback (runtime): whether an item of a chase plays the cue, its time, length
-      this.itemActive = false;
-      this.itemTime = 0;
-      this.itemLength = 0;
-      // Time played before the current item when it continues an item across a Loop chase's
-      // loop (one play: same claim, no fade at the join, an effect's time running on)
-      this.itemCarry = 0;
-      // Whether its chase item is in its fade-out (it blends into what is underneath), whether a
-      // Replace cue turned its item off (off until its next item), and the chase playing it
-      this.itemOut = false;
-      this.itemCut = false;
-      this.itemChase = null;
-      /**
-       * Whether a running chase is playing one of this cue's items (runtime only, not saved)
-       */
-      this.chaseActive = false;
+      // Chase item playback (runtime, raw): a play per chase lane playing the cue (`Cue.newPlay`,
+      // kept on the lane), so two chases play it apart; its own play for direct calls; the plays
+      // holding a claim or playing now
+      this.itemPlay = Cue.newPlay();
+      this.plays = markRaw(new Set());
     }
   }
 
@@ -284,8 +273,95 @@ class Cue {
    * @type {Boolean}
    */
   get holdsItem() {
+    return [...toRaw(this).plays].some((play) => play.claim && play.claim.alive && !play.active);
+  }
+
+  /**
+   * Whether a running chase plays one of the cue's items now (not one a Replace cue cut).
+   * Playback state: read it through the live ticker
+   *
+   * @readonly
+   * @type {Boolean}
+   */
+  get chaseActive() {
+    return [...toRaw(this).plays].some((play) => play.active && !play.cut);
+  }
+
+  /**
+   * Its claims on the stage: the play by hand, then each chase item's (raw tokens)
+   *
+   * @readonly
+   * @type {Array<Object>}
+   */
+  get claims() {
     const raw = toRaw(this);
-    return !!(raw.itemClaim && raw.itemClaim.alive) && !raw.itemActive;
+    const list = raw.claim ? [raw.claim] : [];
+    raw.plays.forEach((play) => { if (play.claim) list.push(play.claim); });
+    return list;
+  }
+
+  /**
+   * The claim of its latest chase item still on stage, or null (for callers that knew one chase
+   * per cue)
+   *
+   * @readonly
+   * @type {?Object}
+   */
+  get itemClaim() {
+    let found = null;
+    toRaw(this).plays.forEach((play) => {
+      if (play.claim && play.claim.alive) found = play.claim;
+    });
+    return found;
+  }
+
+  /**
+   * A new chase item play (runtime, raw): its claim, whether it plays, its time and length in
+   * the item, the time carried across a Loop chase's loop (one play: same claim, no fade at the
+   * join), whether it is in its fade-out, whether a Replace cue cut it (off until its next item),
+   * and its chase
+   *
+   * @public
+   * @param {?Object} [chase] the chase (raw)
+   * @returns {Object}
+   */
+  static newPlay(chase = null) {
+    return markRaw({
+      claim: null, active: false, time: 0, length: 0, carry: 0, out: false, cut: false, chase,
+    });
+  }
+
+  /**
+   * Whether the cue plays but shows nothing: what it plays (by hand or as a chase item) is held
+   * everywhere by cues pressed after it. Playback state, read by the UI
+   *
+   * @readonly
+   * @type {Boolean}
+   */
+  get covered() {
+    const mine = this.claims.filter((t) => t.alive && t.families.some(Boolean));
+    return mine.length > 0 && mine.every((t) => Claims.covered(t));
+  }
+
+  /**
+   * Assert: what the cue plays (by hand, or as a chase item) takes the stage back as if pressed
+   * now, where it has got to (no restart)
+   *
+   * @public
+   */
+  assert() {
+    const press = Claims.press();
+    this.claims.forEach((token) => Claims.assert(token, press));
+  }
+
+  /**
+   * What covers the cue, per family (see `Claims.coverOf`)
+   *
+   * @readonly
+   * @type {Array<{family: Number, cue: Object}>}
+   */
+  get coveredBy() {
+    return this.claims.flatMap((token) => Claims.coverOf(token));
   }
 
   /**
@@ -297,14 +373,18 @@ class Cue {
    */
   letGo(token) {
     const raw = toRaw(this);
-    if (token === raw.claim) this.stopNow();
-    else if (token === raw.itemClaim) {
+    if (token === raw.claim) {
+      this.stopNow();
+      return;
+    }
+    Claims.release(token);
+    const play = [...raw.plays].find((p) => p.claim === token);
+    if (play) {
       // Its item stays off until the playhead enters another of its items: taking its families
       // back at once would turn its replacer off in turn, and the two would swap every tick
-      Claims.release(token);
-      raw.itemClaim = null;
-      raw.itemCut = true;
-    } else Claims.release(token);
+      play.claim = null;
+      play.cut = true;
+    }
   }
 
   /**
@@ -552,40 +632,48 @@ class Cue {
    * @param {Boolean} [continues=false] the item continues the cue's item that ended the previous
    * loop of a Loop chase: the same play goes on
    * @param {Boolean} [runsOn=false] the item runs on into the next loop: no Fade Out at its end
+   * @param {Object} [play] the chase lane's play (`Cue.newPlay`); the cue's own by default
    */
-  playItem(t, lengthMS, continues = false, runsOn = false) {
+  playItem(t, lengthMS, continues = false, runsOn = false, play = toRaw(this).itemPlay) {
+    const raw = toRaw(this);
     let joined = false;
-    if (!this.itemActive || t < this.itemTime) {
-      if (continues && this.itemActive && this.itemClaim) {
+    if (!play.active || t < play.time) {
+      if (continues && play.active && play.claim) {
         // Across the loop: the same claim (no new start), its time running on
-        this.itemCarry += this.itemLength;
+        play.carry += play.length;
         joined = true;
       } else {
-        // Entering an item: a new claim, started now (the previous item's is let go)
-        Claims.release(this.itemClaim);
-        this.itemClaim = Claims.take(toRaw(this), { layer: !!this.relative });
-        this.itemCut = false;
-        this.itemCarry = 0;
+        // Entering an item: a new claim, ranked with its chase's press (the play's previous
+        // item's is let go)
+        Claims.release(play.claim);
+        const { chase } = play;
+        play.claim = Claims.take(raw, {
+          layer: !!raw.relative, stamp: chase ? chase.press : undefined, chase,
+        });
+        play.cut = false;
+        play.carry = 0;
       }
     }
-    this.itemActive = true;
-    this.itemTime = t;
-    this.itemLength = lengthMS;
+    play.active = true;
+    play.time = t;
+    play.length = lengthMS;
+    raw.plays.add(play);
     // Turned off by a Replace cue: off until its next item
-    if (this.itemCut) return;
+    if (play.cut) return;
     let factor = 1;
-    this.itemOut = false;
-    const { fadeIn, fadeOut } = this.itemFades(lengthMS, joined || this.itemCarry > 0, runsOn);
+    play.out = false;
+    const { fadeIn, fadeOut } = this.itemFades(lengthMS, joined || play.carry > 0, runsOn);
     const outStart = lengthMS - fadeOut;
     if (t < fadeIn) factor = this.fadeIn.getValue(t, fadeIn);
     else if (fadeOut > 0 && t >= outStart) {
-      this.itemOut = true;
+      play.out = true;
       factor = t >= lengthMS ? 0 : 1 - this.fadeOut.getValue(t - outStart, fadeOut);
     }
-    this.fadeFactor = Cue.clampFactor(factor);
-    const played = this.itemCarry + t;
-    this.elapsed = played;
-    this.play(this.itemClaim, played);
+    // What its row shows (the last play written, when two chases play it)
+    raw.fadeFactor = Cue.clampFactor(factor);
+    const played = play.carry + t;
+    raw.elapsed = played;
+    this.play(play.claim, played, raw.fadeFactor, play.out);
   }
 
   /**
@@ -595,14 +683,16 @@ class Cue {
    * @private
    * @param {Object} token the claim
    * @param {Number} t time
+   * @param {Number} [factor] its fade factor (the play by hand's by default)
+   * @param {Boolean} [releasing] whether it is fading out (the play by hand's by default)
    */
-  play(token, t) {
+  play(token, t, factor = this.fadeFactor, releasing = this.releasing) {
     if (!token) {
       this.update(t);
       return;
     }
-    token.factor = this.fadeFactor;
-    token.releasing = this.releasing || (token === this.itemClaim && this.itemOut);
+    token.factor = factor;
+    token.releasing = releasing;
     Claims.open(token);
     this.update(t);
     Claims.close(token);
@@ -614,18 +704,20 @@ class Cue {
    * its tile is clicked
    *
    * @public
+   * @param {Object} [play] the chase lane's play; the cue's own by default
    */
-  endItem() {
-    if (!this.itemActive) return;
-    if (this.itemCut) {
-      this.itemActive = false;
-      this.itemCut = false;
+  endItem(play = toRaw(this).itemPlay) {
+    if (!play.active) return;
+    if (play.cut) {
+      play.active = false;
+      play.cut = false;
+      toRaw(this).plays.delete(play);
       return;
     }
-    this.playItem(this.itemLength, this.itemLength);
-    this.itemActive = false;
-    this.fadeFactor = 1;
-    if (this.itemOut) this.releaseItem();
+    this.playItem(play.length, play.length, false, false, play);
+    play.active = false;
+    toRaw(this).fadeFactor = 1;
+    if (play.out) this.releaseItem(play);
   }
 
   /**
@@ -637,7 +729,7 @@ class Cue {
    */
   trigger() {
     if (this.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY) return;
-    if (!this.state && this.holdsItem) this.releaseItem();
+    if (!this.state && this.holdsItem) this.releaseKept();
     else this.cue(true);
   }
 
@@ -660,16 +752,32 @@ class Cue {
   }
 
   /**
-   * Lets go of the chase item's claim (the chase stopped, the cue deleted)
+   * Lets go of a chase item's claim (its chase stopped), or of every chase item's (the cue or its
+   * group deleted)
+   *
+   * @public
+   * @param {?Object} [play] the chase lane's play; all of them when missing
+   */
+  releaseItem(play = null) {
+    const raw = toRaw(this);
+    const plays = play ? [play] : [...raw.plays];
+    plays.forEach((p) => {
+      if (p.claim && p.claim.alive) raw.stopProgress = raw.progress;
+      Claims.release(p.claim);
+      Object.assign(p, { claim: null, active: false, cut: false });
+      raw.plays.delete(p);
+    });
+  }
+
+  /**
+   * Lets go of what ended chase items left on stage (its tile's stop), not of items playing
    *
    * @public
    */
-  releaseItem() {
-    if (this.itemClaim && this.itemClaim.alive) toRaw(this).stopProgress = this.progress;
-    Claims.release(this.itemClaim);
-    this.itemClaim = null;
-    this.itemActive = false;
-    this.itemCut = false;
+  releaseKept() {
+    [...toRaw(this).plays]
+      .filter((p) => p.claim && p.claim.alive && !p.active)
+      .forEach((p) => this.releaseItem(p));
   }
 
   /**

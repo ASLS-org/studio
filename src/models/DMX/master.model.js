@@ -1,4 +1,5 @@
 import { toRaw } from '../utils/reactivity';
+import Claims from './claims';
 
 /**
  * A master at full, DMX
@@ -205,6 +206,20 @@ class Master {
   }
 
   /**
+   * Assert: the playing row's chases rank as pressed now, as one press (see `Chase.assert`)
+   *
+   * @public
+   * @param {Number} rowIndex the row (chase id)
+   */
+  assertRow(rowIndex) {
+    const press = Claims.press();
+    this.groupPool.groups.forEach((group) => {
+      const chase = group.chasePool.chases.find((c) => c.id === rowIndex);
+      if (chase && chase.state) chase.assert(press);
+    });
+  }
+
+  /**
    * Starts or stops a Master row: the chase with that row's id in every group. Clicking the
    * playing row stops its chases at once. Starting a row hands over group by group, as starting a
    * chase does: a group's playing chase stops when its chase on the new row begins (after its
@@ -234,6 +249,8 @@ class Master {
     }));
     let started = false;
     let count = 0;
+    // The row is one press: its chases rank together, above what was pressed before it
+    const press = Claims.press();
     const rowStarts = () => {
       if (started) return;
       started = true;
@@ -249,7 +266,7 @@ class Master {
       chase.cue(true, () => {
         group.stopAllChases(chase);
         rowStarts();
-      });
+      }, press);
       Object.assign(chase, {
         onEnd: () => {
           count -= 1;

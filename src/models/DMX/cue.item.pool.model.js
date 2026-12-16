@@ -17,6 +17,9 @@ class CueItemPool {
     this.cue = data.cue;
     this._items = [];
     this.items = data.items || [];
+    // How this lane plays its cue (runtime, raw, made by its chase when it first plays: see
+    // Cue.newPlay), apart from the cue's other lanes
+    this.play = null;
     return this;
   }
 

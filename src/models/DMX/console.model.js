@@ -20,6 +20,8 @@ export const WIDGET_KINDS = {
  * @enum {String}
  */
 export const BUTTON_MODES = {
+  // As the cue: Hold for a Temporary cue, Toggle for everything else
+  CUE: 'cue',
   TOGGLE: 'toggle',
   HOLD: 'hold',
 };
@@ -117,13 +119,14 @@ export class ConsoleWidget {
   }
 
   /**
-   * A button's mode (Toggle when unknown); faders and knobs keep Toggle
+   * A button's mode: As the cue (a Temporary cue's held, anything else toggled; the default and
+   * what an unknown value reads as), Toggle or Hold. Faders and knobs ignore it
    *
    * @type {String}
    */
   set mode(mode) {
     if (History.on) History.record(this, 'mode');
-    this._mode = mode === BUTTON_MODES.HOLD ? BUTTON_MODES.HOLD : BUTTON_MODES.TOGGLE;
+    this._mode = Object.values(BUTTON_MODES).includes(mode) ? mode : BUTTON_MODES.CUE;
   }
 
   get mode() {

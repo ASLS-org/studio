@@ -4,9 +4,10 @@ import CuePool from './cue.pool.model';
 import ChasePool from './chase.pool.model';
 import Modifier from './modifier.model';
 import FixturePool from './fixture.pool.model';
-import { markRaw } from '../utils/reactivity';
+import { markRaw, toRaw } from '../utils/reactivity';
 import { FAMILY_COUNT, FAMILY_KEYS } from './families';
 import History from './history';
+import { CUE_TRIGGER_STYLES } from './cue.model';
 
 /**
  * List of available modifier types
@@ -97,6 +98,18 @@ class Group {
   set name(name) {
     if (History.on) History.record(this, 'name');
     this._name = name;
+  }
+
+  /**
+   * Release: turns off, with their Fade Out, the cues played by hand (a held flash stays), so
+   * the stage goes back to the group's chase, else rests. Playback only: no undo step
+   *
+   * @public
+   */
+  release() {
+    this.cuePool.cues.forEach((cue) => {
+      if (cue.state && cue.triggerStyle !== CUE_TRIGGER_STYLES.TEMPORARY) cue.cue(false);
+    });
   }
 
   /**
@@ -312,7 +325,9 @@ class Group {
   }
 
   /**
-   * What a chase cell's play button does: starts the chase (on its Quantize), or stops it
+   * What a chase cell's play button does: starts the chase (on its Quantize), or stops it. Chases
+   * of a group play together, by the families rules: one pressed later takes the families it
+   * plays, and a chase others have taken entirely stops by itself (claims.js)
    *
    * @public
    * @param {Object} chase handle to one of the group's chases
@@ -322,7 +337,8 @@ class Group {
   }
 
   /**
-   * Cues chase on/off
+   * Starts (on its Quantize) or stops one of the group's chases; the others play on, and when it
+   * begins the group hands over (`handOver`)
    *
    * @public
    * @param {Object} chase handle to chase instance
@@ -330,10 +346,30 @@ class Group {
    */
   cueChase(chase, state) {
     try {
-      chase.cue(state, this.stopAllChases.bind(this, chase));
+      chase.cue(state, () => this.handOver(chase));
     } catch (err) {
       console.log(err);
     }
+  }
+
+  /**
+   * A chase has begun: each other chase of the group whose owned families are all owned by chases
+   * pressed after it stops (switching between looks); one owning a family nobody later owns plays
+   * on, under the later ones. A chase of Layer lanes only owns nothing and plays until stopped
+   *
+   * @public
+   * @param {Object} chase the chase that began
+   */
+  handOver(chase) {
+    const chases = this.chasePool.chases.filter((c) => c.state && toRaw(c).owner);
+    chases.forEach((other) => {
+      const raw = toRaw(other);
+      if (raw === toRaw(chase)) return;
+      const later = chases.map(toRaw).filter((c) => c !== raw && c.press > raw.press);
+      const taken = raw.owner.families
+        .every((owned, f) => !owned || later.some((c) => c.owner.families[f]));
+      if (taken) other.cue(false);
+    });
   }
 
   /**

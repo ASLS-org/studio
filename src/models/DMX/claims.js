@@ -3,8 +3,11 @@
  *
  * Channels with a family (families.js) are decided per fixture and family, in a slot:
  * - each play of a cue (a standalone start, a chase item entering) holds a token;
- * - in a group, each family has a stack of the tokens using it, newest first: the first one holds
- *   the family in the group, the others are covered;
+ * - tokens rank by press: the operator's action (a cue played, a flash held, a chase or Master row
+ *   started), then by take order within one press (a chase's items share their chase's press, so
+ *   a loop never outranks what was pressed after the chase);
+ * - in a group, each family has a stack of the tokens using it, highest rank first: the first one
+ *   holds the family in the group, the others are covered;
  * - a slot follows, among the group holders reaching its fixture, the newest; a group whose
  *   holder doesn't reach the fixture leaves it to rest;
  * - while a cue writes (between open and close), Fixture.setChannel stores its values in its
@@ -14,9 +17,10 @@
  *
  * Holders change only on events: a token placed (its first write, or what it drives changed) or
  * released. A Replace token turns off the cues it covers entirely once its fade-in ends; Layer and
- * flash tokens never do. A family nobody holds rests: Intensity goes back to its level from before
- * playback took it, the others keep their values. Channels with no family follow the newest
- * writer.
+ * flash tokens never do, and a chase's tokens are only turned off by their own chase's: covered by
+ * anything else, a chase runs underneath and shows again when that stops. A family nobody holds
+ * rests: Intensity goes back to its level from before playback took it, the others keep their
+ * values. Channels with no family follow the newest writer.
  *
  * Per tick: one Map write per value a cue writes, one pass over the live slots' channels. Tokens,
  * Map keys and stack changes are made only on events.
@@ -42,24 +46,28 @@ const FULL = Object.freeze({ factor: 1 });
 
 /**
  * @class ClaimToken
- * @classdesc One play of a cue: its start order, its mode, the values it wrote last, the slots it
- * reaches and its fade state
+ * @classdesc One play of a cue: its rank (press, then take order), its mode, the chase playing it
+ * (an item's), the values it wrote last, the slots it reaches and its fade state
  */
 class ClaimToken {
   /**
    * @param {Object} cue the cue playing (raw)
-   * @param {Number} stamp start order
+   * @param {Number} stamp the press it belongs to
+   * @param {Number} seq take order, within a press
    * @param {Object} options
    * @param {Boolean} options.layer plays over what it covers, never turning it off
    * @param {Boolean} options.temporary a flash (held down)
+   * @param {?Object} options.chase the chase whose item this is (raw), null for a play by hand
    */
-  constructor(cue, stamp, options) {
+  constructor(cue, stamp, seq, options) {
     this.cue = cue;
     // The family stacks of the cue's group (a cue outside a group gets its own)
     this.stage = cue.stage || [[], [], [], []];
     // Its group's master factor (master.model.js), read when frames are packed
     this.output = cue.output || FULL;
     this.stamp = stamp;
+    this.seq = seq;
+    this.chase = options.chase || null;
     this.layer = !!options.layer;
     this.temporary = !!options.temporary;
     // Last value written per channel: { v, pass }
@@ -82,14 +90,14 @@ class ClaimToken {
 }
 
 /**
- * Whether a token outranks another: the one started last
+ * Whether a token outranks another: the one pressed last, then, within a press, the one taken last
  *
  * @param {ClaimToken} a
  * @param {ClaimToken} b
  * @returns {Boolean}
  */
 function outranks(a, b) {
-  return a.stamp > b.stamp;
+  return a.stamp > b.stamp || (a.stamp === b.stamp && a.seq > b.seq);
 }
 
 /**
@@ -165,11 +173,18 @@ const Claims = {
    */
   writer: null,
   /**
-   * Start order counter
+   * Press counter: each press of the operator (a cue played, a flash held, a chase or Master row
+   * started) gets the next one
    *
    * @type {Number}
    */
   stamp: 0,
+  /**
+   * Take order counter (ranks the tokens of one press)
+   *
+   * @type {Number}
+   */
+  seq: 0,
   /**
    * Slots written each tick: held, or fading to rest (reused array)
    *
@@ -182,12 +197,24 @@ const Claims = {
    * @type {Set<ClaimToken>}
    */
   pendingOff: new Set(),
+
   /**
    * Tokens in force
    *
    * @type {Set<ClaimToken>}
    */
   tokens: new Set(),
+
+  /**
+   * A new press: its rank, above every press before it
+   *
+   * @public
+   * @returns {Number}
+   */
+  press() {
+    this.stamp += 1;
+    return this.stamp;
+  },
 
   /**
    * A new token for a cue starting (or a chase item entering). It takes its families on its first
@@ -198,14 +225,122 @@ const Claims = {
    * @param {Object} [options]
    * @param {Boolean} [options.layer] plays over what it covers (Layer mode, or a flash)
    * @param {Boolean} [options.temporary] a flash held down
+   * @param {Number} [options.stamp] the press it belongs to (a chase item: its chase's); a new
+   *   press when missing (a cue played by hand)
+   * @param {Object} [options.chase] the chase whose item this is (raw)
    * @returns {ClaimToken}
    */
   take(cue, options = {}) {
-    this.stamp += 1;
+    const stamp = options.stamp ?? this.press();
+    this.seq += 1;
     // Raw: read through a reactive cue (cue.claim), it stays the same object for the stacks
-    const token = markRaw(new ClaimToken(cue, this.stamp, options));
+    const token = markRaw(new ClaimToken(cue, stamp, this.seq, options));
     this.tokens.add(token);
     return token;
+  },
+
+  /**
+   * A chase's ownership of families while it plays: a token with no values and no slots, placed
+   * in the group's family stacks for each family given, ranked with the chase's press (below its
+   * own items, taken after it). What is under it shows nowhere; between the chase's steps the
+   * families rest or keep, as for a chase alone. It only covers: it never turns a cue off, and
+   * nothing turns it off (`release` it when the chase stops)
+   *
+   * @public
+   * @param {Array<Array>} stage the group's family stacks
+   * @param {Array<Boolean>} families the families owned, by index
+   * @param {Number} stamp the chase's press
+   * @param {Object} chase the chase (raw)
+   * @returns {ClaimToken}
+   */
+  own(stage, families, stamp, chase) {
+    this.seq += 1;
+    const token = markRaw(new ClaimToken({ stage }, stamp, this.seq, { chase }));
+    token.cue = null;
+    token.owner = true;
+    token.placed = true;
+    token.families = families.slice();
+    this.tokens.add(token);
+    const affected = new Set();
+    for (let f = 0; f < FAMILY_COUNT; f++) {
+      if (token.families[f]) {
+        insertRanked(stage[f], token);
+        this.stackSlots(stage[f], f, affected);
+      }
+    }
+    this.refresh(affected, stage);
+    return token;
+  },
+
+  /**
+   * Assert: a token playing ranks as pressed now, and takes back what it uses where it plays,
+   * at once (it has faded in already). What it now covers is turned off if it is Replace, and plays
+   * under it otherwise, as for any press
+   *
+   * @public
+   * @param {?ClaimToken} token
+   * @param {Number} [stamp] the press (a chase's, shared by its items); a new one when missing
+   */
+  assert(token, stamp = this.press()) {
+    if (!token || !token.alive) return;
+    token.stamp = stamp;
+    this.seq += 1;
+    token.seq = this.seq;
+    const affected = new Set(token.slots);
+    for (let f = 0; f < FAMILY_COUNT; f++) {
+      if (token.families[f]) {
+        const stack = token.stage[f];
+        removeFrom(stack, token);
+        insertRanked(stack, token);
+        this.stackSlots(stack, f, affected);
+      }
+    }
+    this.refresh(affected, token.stage);
+  },
+
+  /**
+   * Whether a token plays but shows nowhere: it uses a family, and tokens ranked above it hold
+   * that family on every fixture it reaches. Read by the UI, never per tick
+   *
+   * @public
+   * @param {?ClaimToken} token
+   * @returns {Boolean}
+   */
+  covered(token) {
+    if (!token || !token.alive) return false;
+    let uses = false;
+    for (let f = 0; f < FAMILY_COUNT; f++) {
+      if (token.families[f]) {
+        uses = true;
+        if (token.shown[f] > 0) return false;
+      }
+    }
+    return uses;
+  },
+
+  /**
+   * What shows instead of a token, per family it uses and doesn't show: its group's holder, else
+   * (another group taking its fixtures) the token on top of one of its slots. Read by the UI
+   *
+   * @public
+   * @param {?ClaimToken} token
+   * @returns {Array<{family: Number, cue: ?Object, token: ClaimToken}>} the cues (raw; null for a
+   *   chase owning the family between its steps, `token.chase`) and the tokens, by family
+   */
+  coverOf(token) {
+    const found = [];
+    if (!token || !token.alive) return found;
+    for (let f = 0; f < FAMILY_COUNT; f++) {
+      if (token.families[f] && token.shown[f] === 0) {
+        let by = token.stage[f][0];
+        if (!by || by === token) {
+          const slot = token.slots.find((s) => s.family === f && s.top && s.top !== token);
+          by = slot ? slot.top : null;
+        }
+        if (by) found.push({ family: f, cue: by.cue, token: by });
+      }
+    }
+    return found;
   },
 
   /**
@@ -533,14 +668,15 @@ const Claims = {
     for (let f = 0; f < FAMILY_COUNT; f++) {
       const stack = stage[f];
       for (let i = 1; i < stack.length; i++) {
-        if (this.isReplaced(stack[i])) this.pendingOff.add(stack[i]);
+        if (!stack[i].owner && this.isReplaced(stack[i])) this.pendingOff.add(stack[i]);
       }
     }
   },
 
   /**
-   * Whether every family a token uses is held in its group by a Replace token started after it
-   * (not a flash)
+   * Whether every family a token uses is held in its group by a Replace token ranked above it
+   * (not a flash). A chase's token is only replaced by its own chase's: covered by anything
+   * else, it runs on underneath
    *
    * @private
    * @param {ClaimToken} token
@@ -552,8 +688,9 @@ const Claims = {
       if (token.families[f]) {
         uses = true;
         const holder = token.stage[f][0];
-        if (holder === token || holder.layer || holder.temporary
-          || holder.stamp < token.stamp) return false;
+        if (holder === token || holder.layer || holder.temporary || holder.owner
+          || !outranks(holder, token)
+          || (token.chase && holder.chase !== token.chase)) return false;
       }
     }
     return uses;
@@ -588,10 +725,9 @@ const Claims = {
   updateHeld(cue) {
     const held = cue && cue.heldFamilies;
     if (!held) return;
-    const { claim, itemClaim } = cue;
+    const { claims } = cue;
     for (let f = 0; f < FAMILY_COUNT; f++) {
-      held[f] = !!((claim && claim.alive && claim.shown[f] > 0)
-        || (itemClaim && itemClaim.alive && itemClaim.shown[f] > 0));
+      held[f] = claims.some((token) => token.alive && token.shown[f] > 0);
     }
   },
 };

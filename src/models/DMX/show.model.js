@@ -231,6 +231,15 @@ class Show extends EventEmitter {
   }
 
   /**
+   * Release all: every group's Release (cues played by hand turn off, chases go on)
+   *
+   * @public
+   */
+  release() {
+    this.groupPool.groups.forEach((group) => group.release());
+  }
+
+  /**
    * @method tapTempo
    * Forwards tap tempo request to live singleton
    */

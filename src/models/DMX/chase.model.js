@@ -3,7 +3,9 @@ import Live from './live.model';
 import { reactive, toRaw } from '../utils/reactivity';
 import CueItemPool from './cue.item.pool.model';
 import Cue from './cue.model';
+import Claims from './claims';
 import History from './history';
+import { familyIndex } from './families';
 import newUid from '../utils/uid';
 
 /**
@@ -93,6 +95,10 @@ class Chase {
     // this.actualDuration = 0;
     this.cues = data.cues;
     this.deltaStart = null;
+    // The press that started it (claims.js): its items rank with it; the families it owns while
+    // it plays (an owner token, from its begin). Playback state
+    this.press = 0;
+    this.owner = null;
   }
 
   /**
@@ -118,6 +124,78 @@ class Chase {
    */
   get waiting() {
     return !!this.state && this.deltaStart == null;
+  }
+
+  /**
+   * Whether the chase plays but shows nothing: begun, an item of it playing, and cues pressed after
+   * it holding every family its items play, on every fixture. Playback state, read by the UI
+   *
+   * @readonly
+   * @type {Boolean}
+   */
+  get covered() {
+    if (this.waiting || !this.state) return false;
+    let any = false;
+    const lanes = toRaw(this).cues;
+    for (let i = 0; i < lanes.length; i++) {
+      const claim = lanes[i].play && lanes[i].play.claim;
+      if (claim && claim.alive && claim.families.some(Boolean)) {
+        if (!Claims.covered(claim)) return false;
+        any = true;
+      }
+    }
+    return any;
+  }
+
+  /**
+   * Assert: the chase ranks as pressed now (its items playing take the stage back, where they have
+   * got to; its next items rank with this press)
+   *
+   * @public
+   * @param {Number} [press] the press (a Master row's, shared by its chases); a new one when
+   *   missing
+   */
+  assert(press = Claims.press()) {
+    const raw = toRaw(this);
+    raw.press = press;
+    // Its ownership first, its items over it
+    Claims.assert(raw.owner, press);
+    raw.cues.forEach((lane) => { if (lane.play) Claims.assert(lane.play.claim, press); });
+  }
+
+  /**
+   * What covers the chase's items, per family (see `Claims.coverOf`)
+   *
+   * @readonly
+   * @type {Array<{family: Number, cue: Object}>}
+   */
+  get coveredBy() {
+    const found = [];
+    toRaw(this).cues.forEach((lane) => {
+      if (lane.play) found.push(...Claims.coverOf(lane.play.claim));
+    });
+    return found;
+  }
+
+  /**
+   * Takes the families its Replace lanes play, for as long as it plays (`Claims.own`): a chase
+   * pressed later holds them between its steps too, and an earlier one never shows through
+   *
+   * @public
+   */
+  own() {
+    const raw = toRaw(this);
+    const families = [false, false, false, false];
+    let stage = null;
+    raw.cues.forEach((lane) => {
+      if (!lane.items.length) return;
+      const cue = toRaw(lane.cue);
+      stage = stage || cue.stage;
+      if (!cue.relative) families[familyIndex(cue.family)] = true;
+    });
+    Claims.release(raw.owner);
+    raw.owner = stage && families.some(Boolean)
+      ? Claims.own(stage, families, raw.press, raw) : null;
   }
 
   /**
@@ -280,25 +358,31 @@ class Chase {
    * @public
    * @param {Boolean} state chase's cueing state
    * @param {Function} [onReadyCallback] called when the chase actually starts (after its Quantize)
+   * @param {Number} [press] the press starting it (a Master row's, shared by its chases); a new
+   *   one when missing. Taken now, not when its Quantize comes: the chase ranks from its press
    */
-  cue(state, onReadyCallback = () => {}) {
+  cue(state, onReadyCallback = () => {}, press = null) {
     this.state = state;
     if (state) {
+      toRaw(this).press = press ?? Claims.press();
       this.elapsed = 0;
       this.deltaStart = null;
       // Playback runs on the raw chase (see Cue.cue)
       const raw = toRaw(this);
       const beats = CHASE_QUANTIZE_BEATS[this.quantize] ?? 0;
-      this.animationId = Live.add(raw.update.bind(raw), beats, 60, onReadyCallback);
-    } else if (this.animationId != null) {
-      this.elapsed = 0;
-      this.cues.forEach((cueItemPool) => {
-        const { cue } = cueItemPool;
-        cue.chaseActive = false;
-        // Stopped (by hand or at a One Shot's end): its items hand their families back
-        cue.releaseItem();
-        cue.cue(false);
+      // Begun (its Quantize come): it owns its families, then its group hands over
+      this.animationId = Live.add(raw.update.bind(raw), beats, 60, () => {
+        raw.own();
+        onReadyCallback();
       });
+    } else if (this.animationId != null) {
+      const raw = toRaw(this);
+      this.elapsed = 0;
+      // Stopped (by hand or at a One Shot's end): its items hand their families back, its
+      // ownership goes; the cues' own plays by hand go on
+      raw.cues.forEach((lane) => { if (lane.play) lane.cue.releaseItem(lane.play); });
+      Claims.release(raw.owner);
+      raw.owner = null;
       Live.remove(this.animationId);
       this.onEnd();
       this.animationId = null;
@@ -363,7 +447,7 @@ class Chase {
           break;
         case CHASE_TRIGGER_STYLES.ONE_SHOT:
           // The items still playing reach their end (their Fade Out done) before the chase stops
-          this.cues.forEach((cueItemPool) => cueItemPool.cue.endItem());
+          this.cues.forEach((lane) => { if (lane.play) lane.cue.endItem(lane.play); });
           this.cue(false);
           return;
         default: break;
@@ -375,21 +459,25 @@ class Chase {
     for (let i = 0; i < cues.length; i++) {
       const cueItemPool = cues[i];
       const { cue, items } = cueItemPool;
+      // Each lane plays its cue apart (a cue in two chases plays twice); made once, kept raw
+      if (!cueItemPool.play) cueItemPool.play = Cue.newPlay(this);
+      const { play } = cueItemPool;
       let active = false;
       for (let j = 0; j < items.length; j++) {
         const item = items[j];
         const start = item.tick * this.tickDuration;
         if (t >= start && t < (item.tick + item.length) * this.tickDuration) {
-          // The chase NOW names when one of its items holds a family
-          cue.itemChase = this;
-          item.update(t - start, this.continues(cueItemPool, item), this.runsOn(cueItemPool, item));
+          item.update(
+            t - start,
+            this.continues(cueItemPool, item),
+            this.runsOn(cueItemPool, item),
+            play,
+          );
           active = true;
           break;
         }
       }
-      if (!active && cue.itemActive) cue.endItem();
-      // Play indicator and activity meter: an item a Replace cue turned off isn't playing
-      cue.chaseActive = active && !cue.itemCut;
+      if (!active && play.active) cue.endItem(play);
     }
   }
 
