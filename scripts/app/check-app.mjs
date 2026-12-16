@@ -2629,11 +2629,11 @@ const SCENARIOS = {
       fx.fadeIn.duration = 1;
       fx.fadeOut.duration = 1;
       fx.relative = 1;
-      fx.itemActive = false;
+      fx.itemPlay.active = false;
       const faded = [at(bar / 2), at(2 * bar), at(3.5 * bar)];
       fx.endItem();
       fx.relative = 0;
-      fx.itemActive = false;
+      fx.itemPlay.active = false;
       const replaced = [at(bar / 2), at(2 * bar), at(3.5 * bar)];
       fx.endItem();
       return { relative: faded, absolute: replaced };
@@ -2873,7 +2873,7 @@ const SCENARIOS = {
         frame(() => sc.playItem(t, length));
         return Number(sc.fadeFactor.toFixed(3));
       };
-      sc.itemActive = false;
+      sc.itemPlay.active = false;
       out.item = {
         twoBars: factorAt(bar / 2, 2 * bar),
         eightBars: factorAt(bar / 2, 8 * bar),
@@ -3846,15 +3846,16 @@ const SCENARIOS = {
       offered,
     );
 
-    // The master column has Blackout (DBO) and no Isolate (masters); no HELD tile anywhere
+    // The master column has Blackout (DBO) and Release (every group's), no Isolate (masters); no
+    // HELD tile anywhere
     const master = await ev(() => ({
       buttons: [...document.querySelectorAll('.group_pool .uikit_cue_container.master .uikit_button')]
         .map((e) => e.textContent.trim().toLowerCase()),
       held: document.querySelectorAll('.master_release').length,
     }));
     check(
-      'The master column has Blackout (DBO) and no Isolate, and no tile shows HELD',
-      same(master.buttons, ['blackout']) && master.held === 0,
+      'The master column has Blackout (DBO) and Release, no Isolate, and no tile shows HELD',
+      same(master.buttons, ['blackout', 'release']) && master.held === 0,
       master,
     );
     const errors = await ev(() => [...window.__check.errors, ...window.__appErrors]);
@@ -4158,7 +4159,8 @@ const SCENARIOS = {
         held: c.querySelector('.uikit_knob_wrapper')?.getAttribute('title') || '',
         grey: /secondary-light\)/
           .test(c.querySelector('.uikit_knob svg path:last-child')?.getAttribute('stroke') || ''),
-        isolate: c.querySelectorAll('.uikit_button').length,
+        isolate: [...c.querySelectorAll('.uikit_button')]
+          .filter((b) => /isolate/i.test(b.textContent)).length,
       };
     }, column(n));
     const toggle = (n, label) => click(page, `${column(n)} .uikit_button`, label);
@@ -4275,7 +4277,7 @@ const SCENARIOS = {
         grand, dbo, dboLook, dboGroup,
       },
     );
-    check('the master column has no Isolate', dboLook.isolate === 1, dboLook);
+    check('the master column has no Isolate', dboLook.isolate === 0, dboLook);
 
     // The dots: bright up to what is sent, faint up to what the cues ask; double-click to full
     await set(() => { window.__check.show.groupPool.groups[0].master = 40; });
@@ -8058,7 +8060,7 @@ SCENARIOS.targets = async (page) => {
     const rows = new Set(groups.flatMap((g) => g.chasePool.chases.map((c) => c.id))).size;
     return {
       count: targets.length,
-      expected: cues + chases + groups.length * 3 + rows + 5,
+      expected: cues + chases + groups.length * 4 + rows + 6,
       unique: new Set(targets.map((t) => t.address)).size === targets.length,
       kinds: [...new Set(targets.map((t) => t.kind))].sort(),
       sample: targets.filter((t, i) => i < 2 || /master|play|tap|bpm/.test(t.address))
@@ -8067,7 +8069,7 @@ SCENARIOS.targets = async (page) => {
     };
   }, TARGETS);
   check(
-    'every cue, chase, Master row, group knob, Isolate and Blackout, the grand master, DBO, Play/Pause, Tap and BPM are targets once each',
+    'every cue, chase, Master row, group knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap and BPM are targets once each',
     listed.count === listed.expected && listed.unique && listed.everyResolves
       && same(listed.kinds, ['level', 'toggle', 'trigger']),
     listed,
@@ -8281,6 +8283,234 @@ SCENARIOS.targets = async (page) => {
 };
 
 /**
+ * Who controls the stage (models/DMX/claims.js): the last press wins, a chase's items rank with its
+ * press (a loop never takes over from a later press), a covered chase runs underneath and shows
+ * again mid-item, Release gives the stage back; targets report what is covered
+ */
+SCENARIOS.rules = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'program');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const out = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const Targets = (await window.__check.module('/src/models/DMX/targets.js')).default;
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const until = async (test, ms = 6000) => {
+      const end = performance.now() + ms;
+      while (performance.now() < end) {
+        if (test()) return true;
+        await pause(40);
+      }
+      return false;
+    };
+    const ring = show.groupPool.groups[0];
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.openGroup(ring.id);
+    if (show.master.playingRow >= 0) show.master.cueRow(show.master.playingRow);
+    show.release();
+    const cue = (name) => ring.cuePool.cues.find((c) => c.name === name);
+    const red = cue('Red');
+    const blue = cue('Deep Blue');
+    [red, blue].forEach((c) => { c.fadeIn.duration = 0; c.fadeOut.duration = 0; });
+    const colour = 1;
+    const holds = (c, family = colour) => !!c.heldFamilies[family];
+    // A Loop chase of Ring: one Red item over its whole length (1 bar at 60 BPM: 4 s)
+    show.bpm = 60;
+    show.state = 1;
+    const chase = ring.chasePool.chases[0];
+    ring.chasePool.chases.forEach((c) => { if (c.state) ring.cueChase(c, false); });
+    chase.cues.forEach((lane) => lane.items.slice()
+      .forEach((it) => lane.items.splice(lane.items.indexOf(it), 1)));
+    chase.cues.find((lane) => lane.cue === red || lane.cue.name === 'Red')
+      .addRaw({ tickStart: 0, tickDuration: chase.barSubDiv });
+    chase.duration = 1;
+    chase.quantize = 0;
+    const r = {};
+    // 1. An override stays through the loop
+    ring.toggleChase(chase);
+    r.chaseShows = await until(() => holds(red));
+    blue.trigger();
+    r.blueTakes = await until(() => holds(blue) && !holds(red));
+    const target = Targets.list(show).find((t) => t.address === `lighting.chase.${chase.uid}`);
+    const read = Targets.read(show, target.address);
+    r.read = { covered: read.covered, by: read.coveredBy };
+    r.coveredModels = { chase: chase.covered, red: red.covered, itemAlive: !!red.itemClaim?.alive };
+    await pause(300);
+    const chip = document.querySelector(`.cue_chip[data-cue="${red.id}"]`);
+    r.shown = { chip: !!chip?.classList.contains('covered') };
+    const loops = [];
+    for (let i = 0; i < 55; i++) {
+      await pause(200);
+      loops.push(holds(blue) && !holds(red));
+    }
+    r.throughLoop = loops.every(Boolean);
+    // 2. Letting go reveals the chase mid-item
+    const at = chase.elapsed;
+    blue.trigger();
+    r.revealed = await until(() => holds(red), 600);
+    r.revealMidItem = chase.elapsed >= at || chase.elapsed < 600;
+    // Assert: pressing the covered chase's target takes the stage back where it is; the Replace
+    // cue covering it turns off
+    blue.trigger();
+    await until(() => holds(blue) && chase.covered);
+    const { elapsed } = chase;
+    Targets.press(show, target.address);
+    r.asserted = {
+      back: await until(() => holds(red) && !blue.state, 1000),
+      stillPlays: !!chase.state,
+      noRestart: chase.elapsed >= elapsed || chase.elapsed < 600,
+      notCovered: !chase.covered,
+    };
+    // 3. Release: the hand cue goes, the chase stays
+    blue.trigger();
+    await until(() => holds(blue));
+    const before = JSON.stringify(show.showData);
+    const releaseButton = [...document.querySelectorAll('.uikit_cue_container')[0]
+      .querySelectorAll('.uikit_button')].find((b) => /release/i.test(b.textContent));
+    releaseButton.click();
+    r.release = {
+      blueOff: await until(() => !blue.state && holds(red)),
+      chasePlays: !!chase.state,
+      unchanged: JSON.stringify(show.showData) === before,
+    };
+    blue.trigger();
+    await until(() => holds(blue));
+    Targets.press(show, 'lighting.release');
+    r.releaseAll = await until(() => !blue.state && holds(red) && !!chase.state);
+    // 4. A chase pressed after a hand cue takes over, the cue (Replace) turns off
+    ring.cueChase(chase, false);
+    await until(() => !holds(red));
+    blue.trigger();
+    await until(() => holds(blue));
+    ring.toggleChase(chase);
+    r.chaseAfter = await until(() => holds(red) && !blue.state);
+    // 5. Pressed, not begun: a cue pressed while the chase waits for its Quantize keeps Colour
+    ring.cueChase(chase, false);
+    await until(() => !holds(red));
+    chase.quantize = 4;
+    ring.toggleChase(chase);
+    r.waited = !!chase.waiting;
+    await pause(300);
+    r.waitingCell = !!document.querySelectorAll('.uikit_cue_container')[0]
+      ?.querySelectorAll('.uikit_chase:not(.master)')[chase.id]?.classList.contains('waiting');
+    blue.trigger();
+    await until(() => !chase.waiting, 9000);
+    await pause(400);
+    r.pressedNotBegun = holds(blue) && !holds(red) && chase.covered;
+    ring.cueChase(chase, false);
+    if (blue.state) blue.trigger();
+    await until(() => !holds(blue) && !holds(red));
+    // 6. Chases of a group play together: a Colour chase and an Intensity chase both play; a third
+    // chase taking all of the first's families (Colour, Replace) stops it, the second plays on
+    const full = cue('Full');
+    full.fadeIn.duration = 0;
+    full.fadeOut.duration = 0;
+    const [, second, third] = ring.chasePool.chases;
+    const only = (c, item) => {
+      c.cues.forEach((lane) => lane.items.slice()
+        .forEach((it) => lane.items.splice(lane.items.indexOf(it), 1)));
+      c.cues.find((lane) => lane.cue.name === item)
+        .addRaw({ tickStart: 0, tickDuration: c.barSubDiv });
+      Object.assign(c, { duration: 1, quantize: 0 });
+    };
+    only(chase, 'Red');
+    only(second, 'Full');
+    only(third, 'Deep Blue');
+    ring.toggleChase(chase);
+    await until(() => holds(red));
+    ring.toggleChase(second);
+    r.together = await until(() => holds(red) && holds(full, 0) && !!chase.state
+      && !!second.state);
+    ring.toggleChase(third);
+    r.replaced = await until(() => holds(blue) && !chase.state, 2000);
+    r.secondPlays = !!second.state && await until(() => holds(full, 0), 600);
+    [second, third].forEach((c) => { if (c.state) ring.cueChase(c, false); });
+    await pause(300);
+    // 7. One cue in two chases, the later one playing it in steps with gaps: each lane plays it
+    // apart (no claim churn), the later chase owns Position between its steps (the earlier
+    // one's never shows through), and stopping it gives Position back
+    const twist = cue('Twist');
+    const lane = (c, n) => c.cues.find((l) => l.cue.name === n);
+    const [a, b] = [ring.chasePool.chases[3], ring.chasePool.chases[4]];
+    [a, b].forEach((c) => c.cues.forEach((l) => l.items.slice()
+      .forEach((it) => l.items.splice(l.items.indexOf(it), 1))));
+    const step = a.barSubDiv;
+    ['Full', 'Cold', 'Twist'].forEach((n) => lane(a, n).addRaw({ tickStart: 0, tickDuration: step }));
+    lane(b, 'Twist').addRaw({ tickStart: 0, tickDuration: step / 4 });
+    lane(b, 'Twist').addRaw({ tickStart: step / 2, tickDuration: step / 4 });
+    [a, b].forEach((c) => Object.assign(c, { duration: 1, quantize: 0 }));
+    twist.fadeIn.duration = 0;
+    twist.fadeOut.duration = 0;
+    ring.toggleChase(a);
+    await until(() => !!lane(a, 'Twist').play?.claim?.alive);
+    ring.toggleChase(b);
+    await pause(300);
+    const la = lane(a, 'Twist').play;
+    let lastA = la.claim;
+    let churn = 0;
+    let shown = 0;
+    for (let i = 0; i < 60; i++) {
+      await pause(40);
+      if (la.claim !== lastA) {
+        churn += 1;
+        lastA = la.claim;
+      }
+      if (la.claim && la.claim.shown[2] > 0) shown += 1;
+    }
+    r.shared = {
+      bothPlay: !!a.state && !!b.state,
+      keeps: holds(full, 0) && holds(cue('Cold')),
+      churn,
+      shown,
+    };
+    ring.cueChase(b, false);
+    r.shared.back = await until(() => !!la.claim && la.claim.shown[2] > 0, 1000);
+    ring.cueChase(a, false);
+    return r;
+  });
+  check('a chase plays its item, and a cue pressed by hand over it takes the family', out.chaseShows && out.blueTakes, out);
+  check(
+    'the covered chase still runs: its target reads covered, by the cue and its group',
+    out.read.covered && out.read.by.some((b) => b.family === 'colour' && b.name === 'Deep Blue' && b.group)
+      && out.coveredModels.chase && out.coveredModels.red && out.coveredModels.itemAlive,
+    { read: out.read, models: out.coveredModels },
+  );
+  check('the cue pool stripes the covered item\'s row', out.shown.chip, out.shown);
+  check('the chase looping back to its item never takes over from the later press', out.throughLoop, out.throughLoop);
+  check('stopping the override shows the chase again at once, mid-item', out.revealed && out.revealMidItem, out);
+  check(
+    'pressing a covered chase\'s target asserts it: it takes the stage back where it is, the Replace cue over it turns off',
+    out.asserted.back && out.asserted.stillPlays && out.asserted.noRestart
+      && out.asserted.notCovered,
+    out.asserted,
+  );
+  check(
+    'Release (the group\'s button) turns off its cues played by hand and gives the stage back to its chase, without changing the show; Release all too',
+    out.release.blueOff && out.release.chasePlays && out.release.unchanged && out.releaseAll,
+    { release: out.release, all: out.releaseAll },
+  );
+  check('a chase pressed after a hand cue takes the family over, and the Replace cue turns off', out.chaseAfter, out.chaseAfter);
+  check(
+    'chases of a group play together; one whose families another chase takes entirely (Replace) stops by itself, the others play on',
+    out.together && out.replaced && out.secondPlays,
+    { together: out.together, replaced: out.replaced, secondPlays: out.secondPlays },
+  );
+  check(
+    'a cue in two chases plays in each apart; the later chase owns Position between its steps (the earlier never shows through), and gives it back when stopped',
+    out.shared.bothPlay && out.shared.keeps && out.shared.churn === 0 && out.shared.shown === 0
+      && out.shared.back,
+    out.shared,
+  );
+  check(
+    'a chase waiting for its Quantize blinks its cell; a cue pressed meanwhile keeps the family when the chase begins',
+    out.waited && out.waitingCell && out.pressedNotBegun,
+    { waited: out.waited, cell: out.waitingCell, kept: out.pressedNotBegun },
+  );
+};
+
+/**
  * The console (Console mode): the demo's pages, widgets driving their targets, and, unlocked,
  * widgets selected, added, moved, resized and deleted (each one undo step); locked, nothing moves.
  * Saved with the show
@@ -8373,6 +8603,101 @@ SCENARIOS.console = async (page) => {
     legends.cue === 'Scene' && legends.row === 'Row' && legends.hold === 'Hold',
     legends,
   );
+  // Covered: Red Out played, then Cold Out over it in Layer: Red Out's key sleeps, its hover
+  // says why
+  const covered = await page.evaluate(async () => {
+    const live = window.__check.show.groupPool.groups.find((x) => x.name === 'Live');
+    const c = (n) => live.cuePool.cues.find((x) => x.name === n);
+    const mode = c('Cold Out').relative;
+    c('Cold Out').relative = 1;
+    c('Red Out').trigger();
+    await new Promise((r) => { setTimeout(r, 300); });
+    c('Cold Out').trigger();
+    await new Promise((r) => { setTimeout(r, 500); });
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => e.querySelector('.console_widget_label').textContent.trim().endsWith('Red Out'));
+    const res = { covered: el.classList.contains('covered'), title: el.title, mode };
+    const r = el.getBoundingClientRect();
+    res.at = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    return res;
+  });
+  // A press on the covered key asserts it: Red Out on top again, Cold Out (Layer) still plays
+  await page.mouse.click(covered.at.x, covered.at.y);
+  await wait(400);
+  Object.assign(covered, await page.evaluate(async (mode) => {
+    const live = window.__check.show.groupPool.groups.find((x) => x.name === 'Live');
+    const c = (n) => live.cuePool.cues.find((x) => x.name === n);
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => e.querySelector('.console_widget_label').textContent.trim().endsWith('Red Out'));
+    const res = {
+      asserted: !!c('Red Out').state && !!c('Red Out').heldFamilies[1] && !!c('Cold Out').state,
+      keyOn: el.classList.contains('lit') && !el.classList.contains('covered'),
+    };
+    c('Cold Out').trigger();
+    c('Red Out').trigger();
+    c('Cold Out').relative = mode;
+    window.__check.show.refreshSaveState();
+    await new Promise((r) => { setTimeout(r, 300); });
+    res.after = el.classList.contains('covered') || el.classList.contains('lit');
+    return res;
+  }, covered.mode));
+  check(
+    'a key whose cue is covered sleeps (dimmed, still down), its hover names what covers it; a press asserts it (on top again, the Layer cue still playing)',
+    covered.covered && /Colour covered by Cold Out \(Live\)/.test(covered.title)
+      && covered.asserted && covered.keyOn && !covered.after,
+    covered,
+  );
+  // A key's mode As the cue: a Temporary cue plays while the key is held; on a Toggle key a
+  // second press lets it go
+  const keyOf = (name) => page.evaluate((n) => {
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => e.querySelector('.console_widget_label').textContent.trim().endsWith(n));
+    const box = el.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  }, name);
+  const asCue = await page.evaluate(() => {
+    const { show } = window.__check;
+    const live = show.groupPool.groups.find((x) => x.name === 'Live');
+    const c = live.cuePool.cues.find((x) => x.name === 'Red Out');
+    const widget = show.console.pages[0].widgets.find((w) => w.target === `lighting.cue.${c.uid}`);
+    const before = { style: c.triggerStyle, mode: widget.mode };
+    c.triggerStyle = 1;
+    widget.mode = 'cue';
+    window.__asCue = { c, widget, before };
+    return before;
+  });
+  await wait(200);
+  let k = await keyOf('Red Out');
+  await page.mouse.move(k.x, k.y);
+  await page.mouse.down();
+  await wait(300);
+  const heldOn = await page.evaluate(() => !!window.__asCue.c.state);
+  await page.mouse.up();
+  await wait(300);
+  const heldOff = await page.evaluate(() => !window.__asCue.c.state);
+  await page.evaluate(() => { window.__asCue.widget.mode = 'toggle'; });
+  await wait(200);
+  k = await keyOf('Red Out');
+  await page.mouse.click(k.x, k.y);
+  await wait(300);
+  const toggledOn = await page.evaluate(() => !!window.__asCue.c.state);
+  await page.mouse.click(k.x, k.y);
+  await wait(300);
+  const toggledOff = await page.evaluate(() => {
+    const { c, widget, before } = window.__asCue;
+    const off = !c.state;
+    c.triggerStyle = before.style;
+    widget.mode = before.mode;
+    window.__check.show.refreshSaveState();
+    return off;
+  });
+  check(
+    'a key As the cue holds a Temporary cue while pressed; on a Toggle key a second press lets it go',
+    heldOn && heldOff && toggledOn && toggledOff,
+    {
+      asCue, heldOn, heldOff, toggledOn, toggledOff,
+    },
+  );
   // A Master row waiting for its chases' Quantize: lit, its LED blinking until they begin
   const slow = await page.evaluate(() => {
     const { show } = window.__check;
@@ -8387,14 +8712,17 @@ SCENARIOS.console = async (page) => {
     window.__slow = before;
     return before.bpm;
   });
+  // The new tempo reaches the clock first (a tempo change starts what waits, by design)
+  await wait(600);
   t = await tile('Master row 2');
   await page.mouse.click(t.x, t.y);
   const leds = [];
   for (let i = 0; i < 6; i += 1) {
     await wait(130);
     leds.push(await page.evaluate(() => {
+      // Its blink (an on/off animation; sampling colours can fall in step with it)
       const el = document.querySelector('.console_widget.waiting .console_widget_led');
-      return el ? getComputedStyle(el).backgroundColor : null;
+      return el ? getComputedStyle(el).animationName : null;
     }));
   }
   await page.waitForFunction(() => !document.querySelector('.console_widget.waiting'), { timeout: 12000 })
@@ -8410,7 +8738,7 @@ SCENARIOS.console = async (page) => {
   await wait(300);
   check(
     'a Master row waiting for its Quantize blinks its LED, then stays lit once it begins',
-    leds.every(Boolean) && new Set(leds).size === 2 && begun.lit && !begun.waiting,
+    leds.every((name) => /console_led_blink/.test(name || '')) && begun.lit && !begun.waiting,
     { slow, leds, begun },
   );
   // A fader, dragged anywhere on it, drives its group's knob and follows it back; a knob is
