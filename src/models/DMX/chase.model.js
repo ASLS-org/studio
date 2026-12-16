@@ -102,17 +102,31 @@ class Chase {
   }
 
   /**
-   * Chase color
+   * Its own colour, or null (Automatic: its section's colour once the section is named, else its
+   * group's; views/utils/chase.colour.js resolves it)
    *
-   * @type {String}
+   * @type {?String}
    */
   set color(color) {
     if (History.on) History.record(this, 'color');
-    this._color = color;
+    this._color = color || null;
   }
 
   get color() {
-    return this._color || ukColors[Object.keys(ukColors)[this.id % Object.keys(ukColors).length]];
+    return this._color || null;
+  }
+
+  /**
+   * The colour older shows saved for a chase given none: the palette's, by its row. Read as
+   * Automatic on load
+   *
+   * @public
+   * @param {Number} id its row
+   * @returns {String}
+   */
+  static legacyColor(id) {
+    const keys = Object.keys(ukColors);
+    return ukColors[keys[Number(id) % keys.length]];
   }
 
   /**

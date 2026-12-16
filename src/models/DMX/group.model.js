@@ -2,6 +2,7 @@ import ukColors from '@/views/components/uikit/colors/uikit.colors';
 import EventBus from '../../plugins/eventbus';
 import CuePool from './cue.pool.model';
 import ChasePool from './chase.pool.model';
+import Chase from './chase.model';
 import Modifier from './modifier.model';
 import FixturePool from './fixture.pool.model';
 import { markRaw, toRaw } from '../utils/reactivity';
@@ -67,8 +68,8 @@ class Group {
   }
 
   /**
-   * Group color. Its chases still in the previous colour follow it; chases given a colour of their
-   * own keep it. The colour it already has changes nothing
+   * Group color. Its chases with no colour of their own follow it (outside named sections). The
+   * colour it already has changes nothing
    *
    * @type {String}
    */
@@ -77,9 +78,6 @@ class Group {
     if (color === previous) return;
     if (History.on) History.record(this, 'color');
     this._color = color;
-    this.chasePool.chases.forEach((chase) => {
-      if (chase.color === previous) chase.color = this.color;
-    });
   }
 
   get color() {
@@ -298,7 +296,11 @@ class Group {
    * split cue's lane is copied for each part, with the same items
    */
   addChase(chase, parts) {
-    chase.color = chase.color || this.color;
+    // Older shows saved a colour for every chase: the palette's by its row, or its group's. Those
+    // read as Automatic, so the chase follows its section or its group
+    if (chase.color === Chase.legacyColor(chase.id) || chase.color === this.color) {
+      chase.color = null;
+    }
     chase.cues = chase.cues ? chase.cues.flatMap((lane) => {
       const cues = (parts && parts.get(lane.cue)) || [this.cuePool.getFromId(lane.cue)];
       return cues.map((cue, i) => ({

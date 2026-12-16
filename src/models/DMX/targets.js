@@ -166,10 +166,14 @@ function list(show) {
     ...show.groupPool.groups.flatMap(groupTargets),
     ...masterRows(show).map((row) => target(
       `${PREFIX}.master.row.${row}`,
-      `Master row ${row}`,
+      show.sections ? show.sections.nameOf(row) : `Section ${row}`,
       TARGET_KINDS.TRIGGER,
       { category: TARGET_CATEGORIES.ROWS },
     )),
+    target(`${PREFIX}.sections.go`, 'GO', TARGET_KINDS.TRIGGER, { category: TARGET_CATEGORIES.ROWS }),
+    target(`${PREFIX}.sections.back`, 'Back', TARGET_KINDS.TRIGGER, {
+      category: TARGET_CATEGORIES.ROWS,
+    }),
     target(`${PREFIX}.master.level`, 'Grand master', TARGET_KINDS.LEVEL, {
       ...LEVEL_RANGE, category: TARGET_CATEGORIES.MASTERS,
     }),
@@ -217,6 +221,9 @@ function locate(show, address) {
     return { part: `master.${a}` };
   }
   if (parts.length === 2 && ['play', 'tap', 'bpm', 'release'].includes(kind)) return { part: kind };
+  if (kind === 'sections' && parts.length === 3 && (a === 'go' || a === 'back')) {
+    return { part: `sections.${a}` };
+  }
   return null;
 }
 
@@ -325,6 +332,8 @@ const Targets = {
       case 'group.release': at.group.release(); break;
       case 'master.blackout': show.master.blackout = !show.master.blackout; break;
       case 'release': show.release(); break;
+      case 'sections.go': show.master.go(); break;
+      case 'sections.back': show.master.back(); break;
       case 'play': show.togglePlay(); break;
       case 'tap': show.tapTempo(); break;
       default: return false;
@@ -421,6 +430,8 @@ const Targets = {
       case 'master.blackout': return state(show.master.blackout);
       case 'play': return state(show.state === LIVE_STATES.PLAYING);
       case 'tap': return state(false);
+      case 'sections.go': return state(false, null, { disabled: show.master.nextRow < 0 });
+      case 'sections.back': return state(false, null, { disabled: show.master.previousRow < 0 });
       case 'bpm': return state(true, show.bpm);
       default: return null;
     }
