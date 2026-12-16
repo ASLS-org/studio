@@ -128,15 +128,17 @@ started later takes those it shares ([What plays together](/concepts/timing#what
 in bars 3–4, *Ballyhoo* in bars 5–6, *Sunset* in bars 7–8. Each cue has its own lane.
 → [Chases](/programming/chases)
 
-## Master
+## Section
 
-The column of rows on the right of the group pool. Row *n* of the master starts (or stops) chase
-*n* of every group at once, so chases placed on the same row work as one look for the whole rig:
-the lights on the left play their part, the lights on the right theirs, started on the same beat.
+A row of the group pool, named in the **Sections** column on its right: section *n* starts (or
+stops) chase *n* of every group at once, so chases placed on the same row work as one look for the
+whole rig: the lights on the left play their part, the lights on the right theirs, started on the
+same beat. Named in order (intro, verse, chorus…), sections are your show's running order: **GO**
+starts the next one.
 
-**In the demo show:** row 0 holds *Story*, the only chase. One click on the master's row 0 plays it,
-as the group's own play button would; with more groups, the same click would start each group's
-chase 0 together. → [Playing a show](/programming/playback#master-rows)
+**In the demo show:** row 0 holds *Story*, the only chase. One click on section 0 plays it, as the
+group's own play button would; with more groups, the same click would start each group's chase 0
+together. → [Playing a show](/programming/playback#sections)
 
 ## What owns what
 

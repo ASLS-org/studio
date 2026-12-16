@@ -29,7 +29,7 @@ Click a chase's name in the group pool to open it later. Below is *Story* in the
 | --- | --- |
 | **Name** | The chase's name |
 | **Duration** | The chase's length, in bars (1–99) |
-| **Color** | The chase's colour in the group pool |
+| **Color** | The chase's colour in the group pool. **Automatic** (the default): its section's colour once the section is named, else its group's ([Sections](/programming/playback#sections)) |
 | **Quantize** | When a chase you start actually begins: on the next **1/8** note (half a beat), **1/4** (beat), **1/2** (2 beats) or **1/1** (bar), or at once with **None** |
 | **Trigger** | **Loop** plays the chase until you stop it; **One Shot** plays it once |
 

@@ -148,23 +148,35 @@ To stop every chase of a group, click the play button of an empty slot in that g
 
 The preview plays *Story* to its end: 16 s at 120 BPM, a new cue every 2 bars, then stops it.
 
-## Master Rows
+## Sections
 
-The **Master** column on the right of the group pool plays a whole row: its play button starts the
-chase on that row in every group at once, and a second click stops them. Put the chases that belong
-together on the same row (a verse look in row 1 of every group, a chorus in row 2) to change the
-whole rig with one click.
+The **Sections** column on the right of the group pool plays a whole row: a row is a **section**
+of your show, and its play button starts the chase on that row in every group at once (a second
+click stops them). Put the chases that belong together on the same row (a verse look in row 1 of
+every group, a chorus in row 2) to change the whole rig with one click.
 
-With one group, a master row does what the group's own play button does; it pays off with
-several groups. Say *Heads* and *PARs* each have a verse chase in row 0 and a chorus in row 1:
-row 0 of the master plays both verses together, row 1 both choruses, on the same bar.
+With one group, a section does what the group's own play button does; it pays off with several
+groups. Say *Heads* and *PARs* each have a verse chase in row 1 and a chorus in row 2: section 1
+plays both verses together, section 2 both choruses, on the same bar.
 
-Moving to the next row is seamless: the row playing keeps going until the new row's chases begin
-(on their [Quantize](/programming/chases#chase-settings)), then each group hands over, as when
-you start a chase in a group. A group with nothing on the new row stops as the new row begins, so
-the whole stage changes section together, and the other chases of each group the row starts stop
-with it. Clicking the row that is playing stops it at once. Cues you play over a row stay on top
-of it until you stop them, or **Release** them.
+Moving to the next section is seamless: the one playing keeps going until the new one's chases
+begin (on their [Quantize](/programming/chases#chase-settings)), then each group hands over, as
+when you start a chase in a group, and the other chases of each group it starts stop with it.
+Clicking the section that is playing stops it at once. Cues you play over a section stay on top of
+it until you stop them, or **Release** them.
+
+| To | Do |
+| --- | --- |
+| Name a section, or change its colour | Click its name: the **Section** popup has its **Name** and **Colour**. An unnamed section reads "Section" and its number |
+| Go to the next section, or back | **GO** and **◀** at the bottom of the Sections column: GO starts the next section holding chases (the first when none played), ◀ the one before. GO dims after the last section, ◀ before the first |
+| Keep a group playing through a section | A group with no chase on a section stops when the section starts (its empty cell shows a small stop square). Right-click the empty cell to **keep** it playing instead (a dashed square); right-click again to stop it |
+| Reorder sections | Hover a section: its number turns into a grip. Drag the grip, as a list's row: the section moves there, and the sections in between shift by one, with their chases in every group |
+
+**Colours.** Every section has a colour (the palette's in row order until you pick one). Once a
+section is named, the chases on its row take its colour, so the grid reads as your show's running
+order. On rows whose section has no name, chases take their group's colour, so a group used as a
+set of chases reads as its column. A chase given a colour of its own in its settings keeps it
+either way (its **Color** reads **Automatic** otherwise).
 
 <LivePreview preset="master-row" />
 
@@ -190,7 +202,7 @@ isolated, or **DBO**), its knob turns grey: hover it to read why.
 
 ### Grand Master and DBO
 
-At the bottom of the **Master** column:
+At the bottom of the **Sections** column:
 
 - the **grand master** knob scales everything Studio sends, after the group knobs, your programmer
   values included: a group at half under a grand master at half goes out at a quarter;
@@ -198,7 +210,7 @@ At the bottom of the **Master** column:
   master; only parked channels stay. Off, everything comes back at once;
 - **Release** does every group's **Release** at once: the whole rig goes back to its chases.
 
-The Master column's dots show the whole rig. Double-click the grand master to put it back to full.
+The Sections column's dots show the whole rig. Double-click the grand master to put it back to full.
 
 ## Running a Show
 
@@ -208,6 +220,7 @@ A simple way to run a night:
    chorus…), on the same rows across groups.
 2. Set the **BPM** from the music with **Tap Tempo** before the first song, and keep each chase's
    **Quantize** on **1/1**.
-3. Start each part from its master row a little before it begins: it lands on the next bar.
+3. Name the sections after the parts, in order, and start each with **GO** a little before it
+   begins: it lands on the next bar.
 4. Keep a scene for the stops (a blackout, a warm wash for speeches) in each group's cue pool, to
    click by hand between songs.

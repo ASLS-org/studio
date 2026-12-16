@@ -9,7 +9,7 @@ map; each region's own page explains it in full.
 | [Toolbar](#toolbar) | Top | Open and save shows, set preferences and outputs, run the clock |
 | [Mode rail](#modes) | Left edge | Switch between **Program** and **Console** |
 | [Patch Bay](#patch-bay) | Left | Browse universes and their fixtures |
-| [Group Pool](#group-pool) | Middle | See groups and their chases, start chases and master rows |
+| [Group Pool](#group-pool) | Middle | See groups and their chases, start chases and sections |
 | [Visualizer](#visualizer) | Right | Watch the rig in 3D |
 | [Modifier strip](#modifier-strip) | Bottom | Edit what you picked: a universe, a group and its cues, or a chase |
 

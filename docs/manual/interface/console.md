@@ -1,7 +1,7 @@
 # The Console
 
 The **Console** is your show's own control surface: buttons, faders and knobs you lay out on a
-grid, each one playing a cue, a chase, a Master row, or one of the show's masters. Program your
+grid, each one playing a cue, a chase, a section, or one of the show's masters. Program your
 show in **Program** mode, build a console for it, then run the show from there, with the
 visualizer beside it. Switch to it from the mode rail, or with <kbd>Alt</kbd>+<kbd>3</kbd>
 ([Modes](/getting-started/interface#modes)).
@@ -16,7 +16,7 @@ knob moves that knob. Widgets always play, whether the console is locked or not.
 
 | Widget | Bound to | To play it |
 | --- | --- | --- |
-| **Button** | A cue, a chase, a Master row, a group's **Isolate**, **Blackout** or **Release**, **DBO**, **Release all**, **Play/Pause**, **Tap** | Click or touch it. In **Toggle** mode each press acts once (start, then stop); in **Hold** mode it acts while you hold it and acts back when you let go; **As the cue** (the default) holds a **Temporary** cue and toggles anything else |
+| **Button** | A cue, a chase, a section, **GO** or **Back**, a group's **Isolate**, **Blackout** or **Release**, **DBO**, **Release all**, **Play/Pause**, **Tap** | Click or touch it. In **Toggle** mode each press acts once (start, then stop); in **Hold** mode it acts while you hold it and acts back when you let go; **As the cue** (the default) holds a **Temporary** cue and toggles anything else |
 | **Fader** | A group's knob, the grand master, the BPM | Drag up or down anywhere on it, or scroll over it |
 | **Knob** | The same as a fader | Drag up or down anywhere on it, or scroll over it |
 
@@ -26,14 +26,14 @@ colour, or an icon. A fader or knob shows its value at the bottom, and follows i
 moves elsewhere (in the group pool, or on another widget).
 
 A button is a key. Its **legend**, at the bottom, says what it plays: **Scene**, **Effect**,
-**Chase** or **Row**, and **Hold** when it acts while held (a narrow button shows **Hold** only).
+**Chase** or **Section**, and **Hold** when it acts while held (a narrow button shows **Hold** only).
 Its **light**, at the top right, tells you its target's state:
 
 | The button | Means |
 | --- | --- |
 | Up, light off | Its target is off |
 | Pressed in, light on in its colour | Its target plays, or is on |
-| Pressed in, light pulsing | Its target is started and waits to begin: a chase, or a Master row, waits for its **Quantize** (or for the show to play) |
+| Pressed in, light pulsing | Its target is started and waits to begin: a chase, or a section, waits for its **Quantize** (or for the show to play) |
 | Pressed in, dimmed, light dim | Its target plays but shows nothing: what you pressed after it holds everything it plays. Rest the pointer on it to read what covers it |
 
 A press does what the button shows: it starts its target when off, cancels it while it waits,
@@ -62,7 +62,7 @@ A widget's settings:
 | Setting | Description |
 | --- | --- |
 | **Kind** | Button, Fader or Knob |
-| **Target** | What it plays. Click the field to open the target picker: choose a place on the left (the show's clock, masters and Master rows; each group's master, chases, and cues by family), then a target on the right, with its picture; type to search. Double-click it, or **OK** |
+| **Target** | What it plays. Click the field to open the target picker: choose a place on the left (the show's clock, masters and sections; each group's master, chases, and cues by family), then a target on the right, with its picture; type to search. Double-click it, or **OK** |
 | **Mode** | Buttons only: **As the cue** (the default: held for a **Temporary** cue, else once per press), **Toggle** (each press acts once) or **Hold** (it acts while held) |
 | **Label** | Its name on the console. Left empty, it shows the target's name |
 | **Colour** | Its light: the target's group colour, a colour of the palette, or a custom one |

@@ -58,7 +58,7 @@ and each column's **NOW** says where it comes from. Channels of no family (speed
 the last press.
 
 One rule decides who shows: **in a group, each family goes to what you pressed last**. A press is
-playing a cue, holding a flash, starting a chase or a Master row. There is no priority to set.
+playing a cue, holding a flash, starting a chase or a section. There is no priority to set.
 
 - **A chase is one press.** It counts from when you press it, even when it waits for its
   **Quantize**, and its steps never count as new presses: a chase looping back never takes over
@@ -66,7 +66,7 @@ playing a cue, holding a flash, starting a chase or a Master row. There is no pr
   items play**, between its steps too.
 - **Chases of a group play together.** A colour chase over a movement chase gives you both. A
   chase whose families a chase started after it holds entirely stops by itself, so starting one
-  full look over another switches looks, on the new one's **Quantize**. A **Master row** starts a
+  full look over another switches looks, on the new one's **Quantize**. A **section** starts a
   chase in every group at once and stops the others in each of those groups: a section change.
 - **Letting go reveals what's underneath.** A chase covered by cues you played over it keeps
   running underneath. Stop them and it shows again at once, where it has got to. **Release**
