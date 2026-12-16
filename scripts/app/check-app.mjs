@@ -5908,6 +5908,21 @@ const kept = (page, name) => page.evaluate((n) => new Promise((resolve) => {
   };
 }), name);
 
+/**
+ * Clicks a spot that does nothing (the group pool's header title), so keys go to the app: a fixed
+ * point can land on something clickable when the layout changes (a section's name opens its popup)
+ * @param {import('puppeteer-core').Page} page page
+ */
+async function neutralClick(page) {
+  const at = await page.evaluate(() => {
+    const title = [...document.querySelectorAll('h3, h4')]
+      .find((h) => /^group pool$/i.test(h.textContent.trim()));
+    const box = title.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  });
+  await page.mouse.click(at.x, at.y);
+}
+
 /** Presses a button of the visible popup's footer by its label */
 const popupButton = (page, label) => click(page, '.popup .popup_validation .uikit_button, .popup .popup_validation button', new RegExp(`^${label}$`, 'i'));
 
@@ -5943,7 +5958,7 @@ SCENARIOS.recovery = async (page) => {
   check('a clean start offers no recovery', same(await popups(), []), await popups());
 
   // Ctrl+S keeps a version
-  await page.mouse.click(800, 500);
+  await neutralClick(page);
   await press(page, 's', [MOD_KEY]);
   await wait(500);
   check('Ctrl+S (⌘S on a Mac) keeps a "saved" version', same((await kept(page, name)).versions, ['saved']), await kept(page, name));
@@ -6015,7 +6030,7 @@ SCENARIOS.recovery = async (page) => {
   );
 
   // Ten versions per show at most
-  await page.mouse.click(800, 500);
+  await neutralClick(page);
   for (let i = 0; i < 11; i += 1) {
     await press(page, 's', [MOD_KEY]);
     await wait(150);
@@ -6099,7 +6114,7 @@ SCENARIOS.undo = async (page) => {
   }
 
   // A drag is one step, named after what it changed, undone by the platform's key
-  await page.mouse.click(800, 500);
+  await neutralClick(page);
   await page.evaluate(() => {
     const { show } = window.__check;
     window.__history.default.commit();
@@ -6169,7 +6184,7 @@ SCENARIOS.undo = async (page) => {
   const afterTyping = await showAndUndo();
   check('in a text field the undo key leaves the show alone', afterTyping.data === typing.data && afterTyping.undo === typing.undo, afterTyping.undo);
   await press(page, 'Escape');
-  await page.mouse.click(800, 500);
+  await neutralClick(page);
 
   // Back to the last save: the * goes; opening a show empties the history
   const saved = await page.evaluate(async () => {
@@ -6806,7 +6821,8 @@ SCENARIOS.loops = async (page) => {
     over.every((v) => v === 255) && back === 70,
     { over, back },
   );
-  // A stepping chase takes the level back at its next step
+  // A stepping chase's next steps don't take the level back from a Layer scene pressed after it
+  // (its steps rank with its press); released, the level follows the chase again
   await page.evaluate(() => window.loops.steps.cue(true));
   await wait(2.1 * bar);
   await page.evaluate(() => window.loops.top.cue(true));
@@ -6814,12 +6830,15 @@ SCENARIOS.loops = async (page) => {
   const fired = await read();
   await wait(1.1 * bar);
   const stepped = await read();
-  await page.evaluate(() => { window.loops.top.cue(false); window.loops.steps.cue(false); });
+  await page.evaluate(() => window.loops.top.cue(false));
+  await wait(0.3 * bar);
+  const followed = await read();
+  await page.evaluate(() => window.loops.steps.cue(false));
   check(
-    'a chase stepping 70 and 20 each half bar takes the level back from the Layer scene at its '
-      + 'next step',
-    fired === 255 && stepped <= 70,
-    { fired, stepped },
+    'a chase stepping 70 and 20 each half bar leaves a Layer scene pressed after it on top through '
+      + 'its next steps, and the level follows the chase again once it is released',
+    fired === 255 && stepped === 255 && followed <= 70,
+    { fired, stepped, followed },
   );
 };
 
@@ -6975,24 +6994,37 @@ SCENARIOS.colours = async (page) => {
     same(after, before) && saved,
     { before: before.slice(0, 2), after: after.slice(0, 2), saved },
   );
-  // Ring's Fade in Ring's own colour, Halo in its row colour; Ring turns teal
-  const repaint = await page.evaluate(() => {
+  // A chase shows its own colour, else its section's once named, else its group's: Fade on
+  // Automatic on an unnamed section follows Ring to teal, Halo keeps its own colour, and naming
+  // Fade's section gives it the section's colour
+  const repaint = await page.evaluate(async () => {
     const { show } = window.__check;
+    const { chaseColour } = await window.__check.module('/src/views/utils/chase.colour.js');
     const ring = show.groupPool.groups.find((g) => g.name === 'Ring');
     const chase = (name) => ring.chasePool.chases.find((c) => c.name === name);
-    chase('Fade').color = ring.color;
-    const halo = chase('Halo').color;
+    const fade = chase('Fade');
+    const halo = chase('Halo');
+    const section = show.sections.section(fade.id);
+    const sectionName = section.name;
+    section.name = '';
+    fade.color = null;
+    halo.color = '#123456';
     const teal = getComputedStyle(document.documentElement).getPropertyValue('--accent-teal').trim();
     ring.color = teal;
-    return {
-      teal, ring: ring.color, fade: chase('Fade').color, halo, haloAfter: chase('Halo').color,
+    const out = {
+      teal, fade: chaseColour(show, fade), halo: chaseColour(show, halo),
     };
+    section.name = 'Finale';
+    out.named = chaseColour(show, fade);
+    out.sectionColour = section.color;
+    section.name = sectionName;
+    return out;
   });
   check(
-    'changing Ring\'s colour to teal repaints its chase still in Ring\'s colour (Fade) and keeps the '
-      + 'colour of a chase given its own (Halo)',
-    repaint.ring === repaint.teal && repaint.fade === repaint.teal
-      && repaint.haloAfter === repaint.halo,
+    'a chase on Automatic follows its group\'s colour (Fade to teal) while its section is unnamed, '
+      + 'takes its section\'s once named, and a chase with its own colour keeps it (Halo)',
+    repaint.fade === repaint.teal && repaint.halo === '#123456'
+      && repaint.named === repaint.sectionColour,
     repaint,
   );
 };
@@ -8060,7 +8092,7 @@ SCENARIOS.targets = async (page) => {
     const rows = new Set(groups.flatMap((g) => g.chasePool.chases.map((c) => c.id))).size;
     return {
       count: targets.length,
-      expected: cues + chases + groups.length * 4 + rows + 6,
+      expected: cues + chases + groups.length * 4 + rows + 8,
       unique: new Set(targets.map((t) => t.address)).size === targets.length,
       kinds: [...new Set(targets.map((t) => t.kind))].sort(),
       sample: targets.filter((t, i) => i < 2 || /master|play|tap|bpm/.test(t.address))
@@ -8069,7 +8101,7 @@ SCENARIOS.targets = async (page) => {
     };
   }, TARGETS);
   check(
-    'every cue, chase, Master row, group knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap and BPM are targets once each',
+    'every cue, chase, section, GO and Back, group knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap and BPM are targets once each',
     listed.count === listed.expected && listed.unique && listed.everyResolves
       && same(listed.kinds, ['level', 'toggle', 'trigger']),
     listed,
@@ -8511,6 +8543,227 @@ SCENARIOS.rules = async (page) => {
 };
 
 /**
+ * Sections (the group pool's master column, models/DMX/sections.model.js): names and colours from
+ * their popup, a chase's colour (its own, else its named section's, else its group's), stop or keep
+ * on empty cells, GO and Back, moving a section as a list's row, saved with the show
+ */
+SCENARIOS.sections = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'program');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const names = () => page.evaluate(() => [...document.querySelectorAll('.uikit_chase.master .section_name')]
+    .slice(0, 10).map((e) => e.textContent.trim()));
+  const opened = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    if (show.master.playingRow >= 0) show.master.cueRow(show.master.playingRow);
+    return {
+      saved: show.saveState,
+      header: [...document.querySelectorAll('.uikit_cue_container.master h4')][0]?.textContent.trim(),
+    };
+  });
+  check(
+    'the demo opens saved, its master column titled Sections with its named sections',
+    opened.saved && opened.header === 'Sections'
+      && same((await names()).slice(0, 3), ['Intro', 'Verse', 'Build']),
+    { ...opened, names: await names() },
+  );
+  // A chase's colour: its named section's (the demo's chases are on Automatic)
+  const colours = await page.evaluate(() => {
+    const { show } = window.__check;
+    const ring = show.groupPool.groups.find((g) => g.name === 'Ring');
+    const cells = [...document.querySelectorAll('.uikit_cue_container')][0]
+      .querySelectorAll('.uikit_chase:not(.master)');
+    const cell = [...cells].find((e) => e.textContent.includes('Halo'));
+    const swatch = document.createElement('div');
+    swatch.style.color = show.sections.colorOf(0);
+    document.body.appendChild(swatch);
+    const want = getComputedStyle(swatch).color;
+    swatch.remove();
+    return {
+      cell: cell ? getComputedStyle(cell).backgroundColor : null,
+      want,
+      own: ring.chasePool.chases[0].color,
+    };
+  });
+  check(
+    'a chase on Automatic shows its named section\'s colour',
+    colours.own === null && colours.cell === colours.want,
+    colours,
+  );
+  // A click on a section opens its popup: a new name, OK, one undo step, the show unsaved
+  await click(page, '.uikit_chase.master .section_title', /Build/);
+  await wait(400);
+  await page.evaluate(() => {
+    const input = document.querySelector('.popup .uikit_txt_input_textbox');
+    input.focus();
+    input.select();
+  });
+  await page.keyboard.type('Rise');
+  await popupButton(page, 'ok');
+  await page.waitForFunction(() => !document.querySelector('.popup .section_popup'), { timeout: 3000 })
+    .catch(() => {});
+  const renamed = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return { name: show.sections.nameOf(2), unsaved: !show.saveState };
+  });
+  await press(page, 'z', [MOD_KEY]);
+  await wait(300);
+  const undone = await page.evaluate(() => window.__check.show.sections.nameOf(2));
+  check(
+    'a click on a section opens its popup; a new name applies on OK as one undo step and marks the show unsaved',
+    renamed.name === 'Rise' && renamed.unsaved && undone === 'Build',
+    { renamed, undone },
+  );
+  // Stop or keep: a right-click on Floor's empty cell of Intro keeps Floor playing there
+  const emptyCell = await page.evaluate(() => {
+    const floor = [...document.querySelectorAll('.uikit_cue_container:not(.master)')][1];
+    const cell = floor.querySelectorAll('.uikit_cue_container_empty_cue')[0];
+    const box = cell.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  });
+  await page.mouse.click(emptyCell.x, emptyCell.y, { button: 'right' });
+  await wait(300);
+  const keep = await page.evaluate(() => {
+    const { show } = window.__check;
+    const floor = show.groupPool.groups.find((g) => g.name === 'Floor');
+    const col = [...document.querySelectorAll('.uikit_cue_container:not(.master)')][1];
+    return {
+      keeps: show.sections.keeps(0, floor.id),
+      dashed: col.querySelectorAll('.uikit_cue_container_empty_cue')[0].classList.contains('kept'),
+    };
+  });
+  await press(page, 'z', [MOD_KEY]);
+  await wait(300);
+  check(
+    'a right-click on an empty cell switches it to keep (a dashed square), one undo step',
+    keep.keeps && keep.dashed
+      && !(await page.evaluate(() => {
+        const { show } = window.__check;
+        return show.sections.keeps(0, show.groupPool.groups.find((g) => g.name === 'Floor').id);
+      })),
+    keep,
+  );
+  // A kept group plays on: Blinders keep on Bridge (the demo); from Drop, Bridge leaves their
+  // chase playing while the other groups hand over
+  const handover = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    show.state = 1;
+    // eslint-disable-next-line no-underscore-dangle, no-param-reassign
+    show.groupPool.groups.forEach((g) => g.chasePool.chases.forEach((c) => { c._quantize = 0; }));
+    const blinders = show.groupPool.groups.find((g) => g.name === 'Blinders');
+    const floor = show.groupPool.groups.find((g) => g.name === 'Floor');
+    show.master.cueRow(5);
+    await pause(500);
+    show.master.go();
+    await pause(800);
+    const playing = (g) => g.chasePool.chases.filter((c) => c.state).map((c) => c.id);
+    return { row: show.master.playingRow, blinders: playing(blinders), floor: playing(floor) };
+  });
+  check(
+    'GO from Drop starts Bridge; Blinders, kept on Bridge, play on while Floor (nothing there) stops',
+    handover.row === 6 && same(handover.blinders, [5]) && same(handover.floor, []),
+    handover,
+  );
+  // GO and Back: the next and previous sections holding chases; dimmed past the ends
+  await click(page, '.sections_go_button');
+  await wait(400);
+  const went = await page.evaluate(() => window.__check.show.master.playingRow);
+  await click(page, '.sections_back');
+  await wait(400);
+  const back = await page.evaluate(() => window.__check.show.master.playingRow);
+  const ends = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    show.master.cueRow(9);
+    await pause(400);
+    const goDim = document.querySelector('.sections_go_button').classList.contains('disabled');
+    show.master.cueRow(0);
+    await pause(400);
+    const backDim = document.querySelector('.sections_back').classList.contains('disabled');
+    show.master.cueRow(0);
+    show.state = 2;
+    return { goDim, backDim };
+  });
+  check(
+    'GO and Back step through the sections; GO dims on the last, Back on the first',
+    went === 7 && back === 6 && ends.goDim && ends.backDim,
+    { went, back, ...ends },
+  );
+  // A section moves as a list's row, by its number's grip: Bridge (6) to 4, the chases with it
+  const grip = await page.evaluate(() => {
+    const box = document.querySelectorAll('.uikit_chase.master .section_handle')[6].getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, h: box.height };
+  });
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x, grip.y - grip.h, { steps: 4 });
+  await page.mouse.move(grip.x, grip.y - 2 * (grip.h + 1), { steps: 6 });
+  await page.mouse.up();
+  await wait(400);
+  const moved = await page.evaluate(() => {
+    const ring = window.__check.show.groupPool.groups.find((g) => g.name === 'Ring');
+    return {
+      spiral: ring.chasePool.chases.find((c) => c.name === 'Spiral').id,
+      prism: ring.chasePool.chases.find((c) => c.name === 'Prism').id,
+    };
+  });
+  const movedNames = (await names()).slice(4, 7);
+  await press(page, 'z', [MOD_KEY]);
+  await wait(400);
+  const restored = (await names()).slice(4, 7);
+  check(
+    'dragged by its grip, Bridge moves to 4 with its chases, Breakdown and Drop shift down; one undo step puts it back',
+    same(movedNames, ['Bridge', 'Breakdown', 'Drop']) && moved.spiral === 4 && moved.prism === 5
+      && same(restored, ['Breakdown', 'Drop', 'Bridge']),
+    { movedNames, moved, restored },
+  );
+  // Saved with the show; targets named by their sections, GO and Back among them
+  const before = await page.evaluate(async () => {
+    const { show } = window.__check;
+    Object.assign(show.sections.section(8), { name: 'Encore' });
+    show.persistLocally();
+    return JSON.stringify(show.sections.showData);
+  });
+  await restart(page);
+  const after = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const Targets = (await window.__check.module('/src/models/DMX/targets.js')).default;
+    const list = Targets.list(show);
+    return {
+      data: JSON.stringify(show.sections.showData),
+      row: list.find((t) => t.address === 'lighting.master.row.8')?.name,
+      go: !!list.find((t) => t.address === 'lighting.sections.go'),
+      back: !!list.find((t) => t.address === 'lighting.sections.back'),
+    };
+  });
+  check(
+    'sections are saved with the show; a row\'s target is named after its section, and GO and Back are targets',
+    after.data === before && after.row === 'Encore' && after.go && after.back,
+    { row: after.row, go: after.go, back: after.back },
+  );
+  // An older show (no sections): unnamed, opens saved
+  const older = await page.evaluate(async () => {
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    const data = await res.json();
+    delete data.sections;
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+  });
+  await restart(page);
+  const plain = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return { saved: show.saveState, name: show.sections.nameOf(3) };
+  });
+  check('a show saved before sections opens saved, its sections unnamed', plain.saved && plain.name === 'Section 3', { older, ...plain });
+};
+
+/**
  * The console (Console mode): the demo's pages, widgets driving their targets, and, unlocked,
  * widgets selected, added, moved, resized and deleted (each one undo step); locked, nothing moves.
  * Saved with the show
@@ -8596,11 +8849,11 @@ SCENARIOS.console = async (page) => {
       return line ? [...line.children].filter((c) => getComputedStyle(c).display !== 'none')
         .map((c) => c.textContent.trim()).join(' ') : null;
     };
-    return { cue: of('Red Out'), hold: of('Strobe All'), row: of('Master row 1') };
+    return { cue: of('Red Out'), hold: of('Strobe All'), row: of('Verse') };
   });
   check(
-    'button legends say what they play (SCENE, ROW), a narrow Hold button says HOLD',
-    legends.cue === 'Scene' && legends.row === 'Row' && legends.hold === 'Hold',
+    'button legends say what they play (SCENE, SECTION), a narrow Hold button says HOLD',
+    legends.cue === 'Scene' && legends.row === 'Section' && legends.hold === 'Hold',
     legends,
   );
   // Covered: Red Out played, then Cold Out over it in Layer: Red Out's key sleeps, its hover
@@ -8714,7 +8967,8 @@ SCENARIOS.console = async (page) => {
   });
   // The new tempo reaches the clock first (a tempo change starts what waits, by design)
   await wait(600);
-  t = await tile('Master row 2');
+  // Section 2 (the demo's Build)
+  t = await tile('Build');
   await page.mouse.click(t.x, t.y);
   const leds = [];
   for (let i = 0; i < 6; i += 1) {
@@ -8727,7 +8981,7 @@ SCENARIOS.console = async (page) => {
   }
   await page.waitForFunction(() => !document.querySelector('.console_widget.waiting'), { timeout: 12000 })
     .catch(() => {});
-  const begun = { lit: (await tile('Master row 2')).lit, waiting: await page.evaluate(() => !!document.querySelector('.console_widget.waiting')) };
+  const begun = { lit: (await tile('Build')).lit, waiting: await page.evaluate(() => !!document.querySelector('.console_widget.waiting')) };
   await page.mouse.click(t.x, t.y);
   await page.evaluate(() => {
     const { show } = window.__check;
@@ -9133,7 +9387,7 @@ SCENARIOS.console = async (page) => {
   });
   await wait(1500);
   await probe(page, 'resetLongTasks');
-  for (const name of ['Red', 'Red', 'Master row 2', 'Master row 2', 'DBO', 'DBO']) {
+  for (const name of ['Red', 'Red', 'Build', 'Build', 'DBO', 'DBO']) {
     const at = await tile(name);
     await page.evaluate((n) => window.__check.step(n), name);
     await page.mouse.click(at.x, at.y);
