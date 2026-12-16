@@ -24,6 +24,7 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 ├─ sections     Sections (sections.model.js) → Section by row: name, colour (the palette's by
 │                row until picked), kept groups; saved; a row is still chase n of every group
 ├─ targets.js   control targets: the playback controls by address (console, later mapping)
+├─ timing.js    Timing: the Fade master's step and Snap (runtime, never saved), read by hand plays
 ├─ console      Console (console.model.js) → ConsolePage → ConsoleWidget (kind, target address,
 │                mode, label, colour, cell rect); saved, undoable; placement checks (fits,
 │                nearestFree)
@@ -208,6 +209,10 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
     Duration, fading out first when it has a Fade Out.
   - `cue()` on a running cue stops it, whatever the argument (the cue pool toggles with
     `cue(true)`).
+  - A hand play reads `Timing.bars()` when it starts (`handIn`) and when it is let go
+    (`handOut`); `computeFadeFactor` uses `handInMS` / `handOutMS` (`null`: the cue's own).
+    `cue(state, { held })` (flashes, Hold keys) keeps the cue's own fades. Items never read
+    `Timing` (`itemFades`).
 - **Chase items:** chases of a group play together, so item state lives **per lane**, never on the
   cue: each `CueItemPool` gets a raw `play` (`Cue.newPlay(chase)`: claim, active, time, length,
   carry, out, cut). `Chase.update` calls `CueItem.update(t, continues, runsOn, play)` →
@@ -246,10 +251,13 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   (`lighting.cue.<uid>`, `lighting.chase.<uid>`, `lighting.group.<id>.level`,
   `lighting.master.row.<n>`, `lighting.bpm`…), derived from the show on each read (no registry).
   `press` / `release` / `set` drive them through the same model methods as the app's buttons
-  (`Cue.trigger`, `hold` / `letGoHold`, `Group.toggleChase`, `Master.cueRow`, `Show.togglePlay`,
+  (`Cue.toggle`, `hold` / `letGoHold`, `Group.toggleChase`, `Master.cueRow`, `Show.togglePlay`,
   `tapTempo`): put a button's rule in the model, never in its widget. `Targets.onDrive` bumps the
   live ticker (set in `main.js`). `read` gives `active`, `value` and `waiting` (a chase or Master
-  row pressed before its Quantize or the transport: `Chase.waiting`, runtime only).
+  row pressed before its Quantize or the transport: `Chase.waiting`, runtime only). A cue target
+  is its hand play only (`state`, `handCovered`, `toggle`, `assertHand`), never what its chase
+  items play; the cue pool keeps `trigger()`. `lighting.fade` is a level in `steps` (with
+  `reset`, `read` adds `text`), `lighting.fade.snap` a held trigger.
 
 ## Known debt (don't copy these patterns)
 

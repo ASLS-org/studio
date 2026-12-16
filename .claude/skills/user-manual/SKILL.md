@@ -38,7 +38,7 @@ change touches: the pages are what the proposal's **Manual** line names, and the
 | Source | Pages | Presets |
 | --- | --- | --- |
 | `F/rail/rail.fragment.vue`, `src/views/activities/app/app.activity.vue` (modes and their layouts) | `getting-started/interface#modes`, `reference/shortcuts`, `reference/glossary` | none |
-| `F/console/` (fragment, widget, `_popups/` widget and target picker), `M/DMX/console.model.js`, `M/DMX/targets.js`, `V/utils/target.tree.js`, `target.preview.js` | `interface/console`, `getting-started/interface#modes`, `reference/glossary` (Console, Hold, Target, Widget) | `console` |
+| `F/console/` (fragment, widget, `_popups/` widget and target picker), `M/DMX/console.model.js`, `M/DMX/targets.js`, `M/DMX/timing.js`, `V/utils/target.tree.js`, `target.preview.js` | `interface/console` (Timing Changes Live: Fade master, Snap), `concepts/timing`, `getting-started/interface#modes`, `reference/glossary` (Console, Fade master, Hold, Snap, Target, Widget) | `console` |
 | `F/toolbar/toolbar.fragment.vue` (menus, show name, clock) | `getting-started/interface#toolbar`, `reference/shortcuts` | `toolbar-menus`, `toolbar-file` |
 | `M/DMX/history.js` (Edit → Undo / Redo, step names) | `getting-started/interface#undo-and-redo`, `reference/shortcuts`, `reference/limitations` | `toolbar-menus` |
 | `src/views/utils/platform.js`, `src/views/components/uikit/menus/` (⌘ on a Mac, shortcut labels) | `reference/shortcuts`, `reference/troubleshooting` | `toolbar-menus`, `toolbar-file` |

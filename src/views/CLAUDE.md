@@ -141,9 +141,12 @@ views/
   an undo step. A widget's Target field is an `external` `uk-select-input` opening the target
   picker popup. A key shows Off, On, Waiting (LED pulsing) and Covered (dimmed, its title naming
   what covers it); a press on a covered target asserts it (`Targets.press`). Its mode **As the
-  cue** (`BUTTON_MODES.CUE`, default) holds a Temporary cue and toggles anything else. Covered is
-  shown on console keys only (playback decisions D1–D10, `openspec/epics/console.md`); the group
-  pool shows waiting chases (a soft icon fade) and Release.
+  cue** (`BUTTON_MODES.CUE`, default) holds a Temporary cue and toggles anything else; a held
+  press passes `held` (the cue's own fades). A cue key shows the cue's hand play only. A level
+  with `steps` (the Fade master) shows the step's name, moves a step per wheel notch, and a
+  double-click sets its `reset`. Covered is shown on console keys only (playback decisions
+  D1–D10, `openspec/epics/console.md`); the group pool shows waiting chases (a soft icon fade)
+  and Release.
 - **Sections** are the group pool's master column (`uikit.cue.container.vue`, `master`): a row's
   colour mark and name (a click or right-click emits `section-menu`; the group pool opens
   `_popups/popup.section.vue`), the number's grip moving a section as a list's row

@@ -18,7 +18,9 @@ The show SHALL offer one list of control targets, rebuilt from the show whenever
   Release (kind **trigger**);
 - the grand master (kind **level**, DMX 0–255), DBO (kind **toggle**) and Release all (kind
   **trigger**);
-- Play/Pause (kind **toggle**), Tap (kind **trigger**) and BPM (kind **level**, 20 to 300 BPM).
+- Play/Pause (kind **toggle**), Tap (kind **trigger**) and BPM (kind **level**, 20 to 300 BPM);
+- the Fade master (kind **level**, in steps: Cue, 0, ¼, ½, 1, 2, 4 bars) and Snap (kind
+  **trigger**, held).
 Each target SHALL have an address, a name as the app shows it (a cue's or chase's name with its
 group's, a section's name, "Ring · Knob", "Grand master") and, for a group's targets, the group's
 colour. A section's address SHALL stay its row's (`lighting.master.row.<n>`) whatever its name.
@@ -28,8 +30,8 @@ Fixture channels, the programmer and edit fields (fade times, cue settings) SHAL
 - **GIVEN** the demo show
 - **WHEN** the targets are listed
 - **THEN** every cue and chase of every group, every section with a chase, GO and Back, each
-  group's knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap
-  and BPM are listed once each
+  group's knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap,
+  BPM, the Fade master and Snap are listed once each
 
 #### Scenario: A renamed section keeps its binding
 - **GIVEN** a console key bound to section 3
@@ -60,18 +62,21 @@ another object later.
 ### Requirement: Driving a target does what its control does
 Driving a target SHALL have exactly the effect of the app's own control, with the same rules
 (families, Mode, Quantize, the masters):
-- a cue: pressing it does what its play button does (plays it with its fades, stops it, or
-  releases what an ended chase item left); a Temporary cue plays while pressed and stops when
-  released;
+- a cue: pressing it plays it by hand (with its fades, timed by the Fade master), or stops that
+  play when it plays; it SHALL NOT act on what the cue's chase items play or left; a Temporary
+  cue plays while pressed and stops when released, with its own fades; a Hold key's press and
+  release play and stop the cue with its own fades, the Fade master aside;
 - a chase: pressing it starts or stops it as its cell's play button does, on its Quantize;
 - a Master row: pressing it does what the row's button does;
-- a cue (not Temporary), a chase or a Master row playing covered: pressing it **asserts** it: it
-  ranks as pressed now and takes the stage back where it has got to, without restarting; what
-  covered it turns off if it is Replace, and plays under it otherwise;
+- a cue (not Temporary) played by hand, a chase or a Master row playing covered: pressing it
+  **asserts** it: it ranks as pressed now and takes the stage back where it has got to, without
+  restarting; what covered it turns off if it is Replace, and plays under it otherwise;
 - Release: pressing it does what the group's **Release** does; Release all, every group's;
-- a level: setting it sets the knob, the grand master or the BPM to that value (clamped);
+- a level: setting it sets the knob, the grand master or the BPM to that value (clamped); the
+  Fade master to the nearest step;
 - a toggle: pressing it flips it, as its button does;
-- Tap: pressing it taps the tempo, as **TAP TEMPO** does.
+- Tap: pressing it taps the tempo, as **TAP TEMPO** does;
+- Snap: the Fade master acts as 0 from its press to its release.
 The app's own controls SHALL show the change at once (a cue's row, a chase's cell, a knob, the
 toolbar). Driving the masters and playback SHALL NOT be an undo step and SHALL NOT mark the show
 unsaved; setting the BPM SHALL behave as the BPM field does.
@@ -97,11 +102,23 @@ unsaved; setting the BPM SHALL behave as the BPM field does.
 - **WHEN** Sweep's target is pressed
 - **THEN** Sweep's item shows again where it had got to, Blue turns off, and Sweep keeps playing
 
+#### Scenario: Press a cue a chase plays
+- **GIVEN** chase Sweep playing an item of cue Halo, Halo not played by hand
+- **WHEN** Halo's target is pressed
+- **THEN** Halo plays by hand over Sweep's item, and a second press stops that play while Sweep
+  plays on
+
+#### Scenario: Set the Fade master
+- **WHEN** the Fade master's target is set between ½ and 1 bar, nearer ½
+- **THEN** the Fade master is at ½ bar
+
 ### Requirement: Targets show their live state
 Each target SHALL report its live state as the app shows it: for a trigger, whether its cue,
-chase or Master row plays; for a toggle, whether it's on; for a level, its value. A chase or
-Master row started but not playing yet (waiting for its Quantize, or for the transport) SHALL
-also report that it waits. A cue, chase or Master row that plays while cues pressed after it hold
+chase or Master row plays, a cue only while it plays by hand (not for its chase items, nor a
+look they left); for a toggle, whether it's on; for a level, its value, and for the Fade master
+its step's name ("Cue", "½ bar"); for Snap, whether it's held. A chase or Master row started but
+not playing yet (waiting for its Quantize, or for the transport) SHALL also report that it
+waits. A cue played by hand, chase or Master row that plays while cues pressed after it hold
 every family it plays on stage SHALL report that it is covered, and by what, per family. Reading
 the state SHALL cost nothing per tick when nobody reads it.
 
@@ -118,3 +135,8 @@ the state SHALL cost nothing per tick when nobody reads it.
 - **GIVEN** Sweep, a Colour-only chase of Ring, playing
 - **WHEN** a Colour scene Blue of Ring is played by hand
 - **THEN** Sweep's target reports it playing and covered, Colour by Blue
+
+#### Scenario: A cue in a chase
+- **GIVEN** chase Sweep playing items of cue Halo
+- **WHEN** Halo's target is read
+- **THEN** it reports Halo not playing, until Halo is played by hand
