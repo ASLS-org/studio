@@ -11,6 +11,7 @@
     @pointerup="up"
     @pointercancel="up"
     @wheel="wheel"
+    @dblclick="reset"
     @contextmenu="open"
   >
     <!-- Its face: a button's hole, else the tile itself -->
@@ -300,7 +301,10 @@ export default {
      */
     line() {
       if (!this.target) return this.widget.label || '';
-      if (this.widget.kind !== WIDGET_KINDS.BUTTON) return String(Math.round(this.level));
+      if (this.widget.kind !== WIDGET_KINDS.BUTTON) {
+        // A level in steps (the Fade master) shows its step's name
+        return this.state?.text ?? String(Math.round(this.level));
+      }
       return '';
     },
     /**
@@ -373,7 +377,7 @@ export default {
         // Toggled, a Temporary cue playing is let go: holding it again would keep it on
         if (!this.holds && this.target.temporary && this.state?.active) {
           Targets.release(this.$show, this.widget.target);
-        } else Targets.press(this.$show, this.widget.target);
+        } else Targets.press(this.$show, this.widget.target, { held: this.holds });
         return;
       }
       const track = this.$el.querySelector('.console_widget_fader');
@@ -406,11 +410,22 @@ export default {
       this.dragFrom = null;
       if (this.widget.kind !== WIDGET_KINDS.BUTTON) return;
       if (!this.holds || !this.target) return;
-      if (!this.target.temporary) Targets.press(this.$show, this.widget.target);
+      if (!this.target.temporary) Targets.press(this.$show, this.widget.target, { held: true });
       else Targets.release(this.$show, this.widget.target);
     },
     /**
-     * The wheel over a fader or knob: a step per notch (1/50 of its range)
+     * A double-click on a fader or knob puts a target that has one back at its reset value (the
+     * Fade master at Cue)
+     *
+     * @public
+     */
+    reset() {
+      if (!this.target || this.widget.kind === WIDGET_KINDS.BUTTON) return;
+      if (this.target.reset == null) return;
+      Targets.set(this.$show, this.widget.target, this.target.reset);
+    },
+    /**
+     * The wheel over a fader or knob: a step per notch (1/50 of its range, or one of its steps)
      *
      * @public
      * @param {WheelEvent} e
@@ -418,7 +433,7 @@ export default {
     wheel(e) {
       if (!this.target || this.widget.kind === WIDGET_KINDS.BUTTON) return;
       e.preventDefault();
-      const step = (this.target.max - this.target.min) / 50;
+      const step = this.target.steps ? 1 : (this.target.max - this.target.min) / 50;
       this.setLevel(this.level - Math.sign(e.deltaY) * step);
     },
     /**

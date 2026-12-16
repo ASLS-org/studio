@@ -20,7 +20,7 @@ export const OUTPUT_COLUMN_WIDTH = 170;
 export const OUTPUT_WIRE_GAP = 48;
 /** Outputs flow: a row's pitch, the uk-list row (--row-height, px) */
 export const OUTPUT_ROW_PITCH = 30;
-/** Console: the grid's unit (px); widgets snap to it (a button is 6 x 6) */
+/** Console: the grid's unit (px); widgets snap to it (a new button is 7 x 7) */
 export const CONSOLE_UNIT = 14;
 /** Console: the gap left between two widgets (px), half on each side of their units */
 export const CONSOLE_GAP = 4;
