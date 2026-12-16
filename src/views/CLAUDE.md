@@ -44,7 +44,9 @@ views/
                          programmer, cue, kept, rest, with its colour); chase.outcome.js
                          (who holds what along a chase's timeline); outputs.js (gateway and route states for
                          the Outputs views); target.tree.js and target.preview.js (control
-                         targets by place, their paths, kinds and previews: the console)
+                         targets by place, their paths, kinds and previews: the console);
+                         chase.colour.js (the colour a chase shows: its own, else its named
+                         section's, else its group's)
 ```
 
 ## Ground rules
@@ -142,6 +144,12 @@ views/
   cue** (`BUTTON_MODES.CUE`, default) holds a Temporary cue and toggles anything else. Covered is
   shown on console keys only (playback decisions D1–D10, `openspec/epics/console.md`); the group
   pool shows waiting chases (a soft icon fade) and Release.
+- **Sections** are the group pool's master column (`uikit.cue.container.vue`, `master`): a row's
+  colour mark and name (a click or right-click emits `section-menu`; the group pool opens
+  `_popups/popup.section.vue`), the number's grip moving a section as a list's row
+  (`Master.moveSection`), **◀ GO** where groups have Isolate, kept empty cells dashed
+  (right-click). Chase cells take `chaseColour` (`utils/chase.colour.js`), never `chase.color`
+  directly.
 - The patch bay lists top-level media items (DMX universes; other media types later, added
   through its **New** popup, `popup.media.vue`), each unfolding to its fixtures.
 - `uk-popup` opens in the injected `popupHost` element when one is provided (the manual's

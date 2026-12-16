@@ -282,7 +282,7 @@ export default {
      */
     preview() {
       if (!this.target) return {};
-      return previewOf(this.target, itemOf(this.$show, this.widget.target));
+      return previewOf(this.target, itemOf(this.$show, this.widget.target), this.$show);
     },
     /**
      * Whether it has a preview to show
