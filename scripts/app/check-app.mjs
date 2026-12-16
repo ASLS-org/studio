@@ -13,8 +13,8 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, camera, outline, timing, demo (rows, colours, camera, outline, timing and
- *            demo open the real demo show, the others the test show)
+ *            colours, camera, outline, timing, smooth, demo (rows, colours, camera, outline,
+ *            timing, smooth and demo open the real demo show, the others the test show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -8438,7 +8438,7 @@ SCENARIOS.timing = async (page) => {
     r.flashOut = red.releasing && near(red.handOutMS, bar);
     Targets.press(show, at(blue), { held: true });
     r.holdIn = near(blue.handInMS, 2 * bar);
-    Targets.press(show, at(blue), { held: true });
+    Targets.release(show, at(blue));
     r.holdOut = blue.releasing && near(blue.handOutMS, 2 * bar);
     Targets.release(show, 'lighting.fade.snap');
     red.stopNow();
@@ -8495,6 +8495,112 @@ SCENARIOS.timing = async (page) => {
     return Timing.step === 0 && !Timing.snap;
   }, TIMING);
   check('the show opens with the Fade master at Cue', reopened, reopened);
+};
+
+/**
+ * Smooth hand-overs (models/DMX/claims.js `anchor`): every tick of a wash is sampled while looks
+ * are stopped mid-fade, pressed again, covered, brought back, held and released; no fading
+ * channel may move faster than its fade allows
+ */
+SCENARIOS.smooth = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'program');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const out = await page.evaluate(async () => {
+    const Targets = (await window.__check.module('/src/models/DMX/targets.js')).default;
+    const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+    const { show } = window.__check;
+    show.state = 1;
+    const bar = Live.barDuration;
+    const live = show.groupPool.groups.find((g) => g.name === 'Live');
+    const cue = (n) => live.cuePool.cues.find((c) => c.name === n);
+    const [red, cold, tungsten, blue] = ['Red Out', 'Cold Out', 'Tungsten Out', 'Blue Out'].map(cue);
+    const at = (c) => `lighting.cue.${c.uid}`;
+    const wash = live.fixturePool.fixtures.find((f) => f.channels
+      .some((c) => /red/i.test(c.type || '')));
+    const channels = wash.channels.filter((c) => !c.snap && !/fine/i.test(c.type || ''));
+    // A fade of 1 bar along an eased curve moves at most ~2.5 x 255 per bar; 8 DMX of slack for
+    // rounding and a skipped tick's share
+    const rate = (2.5 * 255) / bar;
+    let last = null;
+    const worst = { excess: 0 };
+    let label = 'start';
+    const id = Live.onFrame(() => {
+      const now = performance.now();
+      const values = channels.map((c) => c.value.DMX);
+      if (last) {
+        const dt = now - last.t;
+        values.forEach((v, i) => {
+          const excess = Math.abs(v - last.values[i]) - (8 + rate * dt);
+          if (excess > worst.excess) {
+            Object.assign(worst, {
+              excess, at: label, channel: channels[i].type, from: last.values[i], to: v, dt,
+            });
+          }
+        });
+      }
+      last = { t: now, values };
+    });
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const hit = (c, what, opts) => { label = what; Targets.press(show, at(c), opts); };
+    const r = { bar };
+    // Stopped mid fade-in, pressed again mid fade-out
+    hit(red, 'red on');
+    await pause(bar * 0.5);
+    hit(red, 'red off mid fade-in');
+    await pause(bar * 0.3);
+    hit(red, 'red again mid fade-out');
+    await pause(bar * 0.4);
+    // Covered, then brought back: it fades back
+    hit(cold, 'cold over red');
+    await pause(bar * 0.5);
+    hit(red, 'red brought back');
+    await pause(50);
+    r.fadesBack = red.fadeFactor < 0.5 && !!red.state;
+    await pause(bar * 0.6);
+    // A Hold key on a look already on: it stays on
+    hit(red, 'hold on red', { held: true });
+    await pause(bar * 0.2);
+    label = 'hold let go';
+    Targets.release(show, at(red));
+    await pause(bar * 0.2);
+    r.holdKeeps = !!red.state && !red.releasing;
+    // Back and forth, each before the last fade ends
+    for (const [c, n] of [[cold, 'cold'], [red, 'red'], [cold, 'cold'], [red, 'red'], [cold, 'cold']]) {
+      hit(c, `back and forth ${n}`);
+      await pause(bar * 0.15);
+    }
+    await pause(bar * 0.5);
+    // Release mid-fade
+    label = 'release mid fade';
+    Targets.press(show, `lighting.group.${live.id}.release`);
+    await pause(bar * 0.3);
+    // Replace looks taking over mid-fade
+    const modes = [tungsten.relative, blue.relative];
+    tungsten.relative = 0;
+    blue.relative = 0;
+    hit(tungsten, 'tungsten (replace)');
+    await pause(bar * 0.4);
+    hit(blue, 'blue over tungsten (replace) mid fade');
+    await pause(bar * 0.3);
+    hit(tungsten, 'tungsten back mid fade');
+    await pause(bar * 1.3);
+    Live.offFrame(id);
+    [tungsten, blue, red, cold].forEach((c) => { if (c.animationId != null) c.stopNow(); });
+    [tungsten.relative, blue.relative] = modes;
+    r.worst = worst;
+    return r;
+  });
+  check(
+    'no fading channel jumps through stops mid-fade, presses again, covered looks brought back, holds, back-and-forth presses, Release and Replace take-overs',
+    out.worst.excess <= 0,
+    out.worst,
+  );
+  check('a covered cue pressed again fades back in from the stage', out.fadesBack, out);
+  check('a Hold key on a look already on leaves it on at its release', out.holdKeeps, out);
 };
 
 /**
@@ -8605,6 +8711,10 @@ SCENARIOS.rules = async (page) => {
     ring.cueChase(chase, false);
     await until(() => !holds(red));
     chase.quantize = 4;
+    // Pressed just after a bar starts, so it waits most of a bar (a press just before the bar
+    // would leave too short a wait to see)
+    const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+    await pause(Live.barDuration - (Live.time % Live.barDuration) + 100);
     ring.toggleChase(chase);
     r.waited = !!chase.waiting;
     await pause(300);
