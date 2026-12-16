@@ -19,7 +19,10 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 ├─ palettePool  PalettePool → Palette (named Colour, Position or Beam values per fixture)
 │                aim.js: pan/tilt in degrees, aiming at a spot or a direction as the
 │                visualizer draws it (OFL +pan one way, GDTF the other; invert and swap)
-├─ master       Master: chase "rows" across all groups; grand master, DBO, group factors
+├─ master       Master: chase "rows" across all groups (sections: GO, Back, moveSection);
+│                grand master, DBO, group factors
+├─ sections     Sections (sections.model.js) → Section by row: name, colour (the palette's by
+│                row until picked), kept groups; saved; a row is still chase n of every group
 ├─ targets.js   control targets: the playback controls by address (console, later mapping)
 ├─ console      Console (console.model.js) → ConsolePage → ConsoleWidget (kind, target address,
 │                mode, label, colour, cell rect); saved, undoable; placement checks (fits,

@@ -82,9 +82,17 @@ usual.
 
 #### Scenario: Steps still take over
 
+- **GIVEN** a blue Layer Colour scene playing
+- **WHEN** a 1-bar Loop chase stepping white then red Colour scenes each half bar is started on the
+  same fixtures
+- **THEN** its steps take Colour from blue, one after the other
+
+#### Scenario: Steps don't take over from a later press
+
 - **GIVEN** a 1-bar Loop chase stepping white then red Colour scenes each half bar
 - **WHEN** a blue Layer Colour scene is started on the same fixtures
-- **THEN** the next step of the chase takes Colour back from blue
+- **THEN** the fixtures stay blue through the chase's next steps until the blue scene is released,
+  then follow the chase (a chase's steps rank with its press: see playback, The last press wins)
 
 ### Requirement: Cues fade in chases as they do on their own
 

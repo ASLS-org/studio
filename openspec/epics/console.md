@@ -2,7 +2,7 @@
 
 Branch: `epic/console` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-16):** units 1 to 4 archived; units 5 to 7 proposed. Each unit refines its specs, design and tasks on its own branch, starting with screen
+**Status (2026-12-16):** units 1 to 5 archived; units 6 and 7 proposed. Each unit refines its specs, design and tasks on its own branch, starting with screen
 mockups (sketch before building).
 
 ## Goal
@@ -86,7 +86,7 @@ decisions keep the concepts few, so beginners still read the show at a glance.
 | 2 | `add-control-targets` | The show's playback controls as addressable targets (kind, live state), driven by the app's own rules; a permanent hidden id per cue and chase, so bindings follow them | Archived (branch `feat/add-control-targets`, stacked on 1) |
 | 3 | `add-console` | Pages of buttons (Toggle, Hold), faders and knobs on a grid of cells, bound to targets; unlocked editing (double-click to add, bar to move, corner to resize, popup with a target picker), Lock; saved and undoable; a demo page | Archived (branch `feat/add-console`, stacked on 2) |
 | 4 | `clarify-playback-rules` | D1, D2, D3, D8, D9: last press wins, chase steps aren't presses, a covered chase reveals, chases of a group play together (auto-stop when taken entirely), Release, console keys Covered (Assert) and Waiting, waiting cells, a key's mode As the cue | Archived (branch `feat/clarify-playback-rules`, stacked on 3) |
-| 5 | `add-sections` | D4, D5, D7, D10: Master rows as named, coloured, ordered Sections; stop or keep per empty cell; GO and Back targets; the session grid's section header | Proposed (mockups first) |
+| 5 | `add-sections` | D4, D5, D7, D10: Master rows as named, coloured, ordered Sections; stop or keep per empty cell; GO and Back targets; the session grid's section header | Archived (branch `feat/add-sections`, stacked on 4); with the colour rule (a chase's own colour, else its named section's, else its group's) |
 | 6 | `add-record-chase` | D6: Record → New chase from the stage, a lane per family | Proposed |
 | 7 | `add-live-timing` | The timing ladder (button or item → Fade master → cue); a button's Fade; Fade master and Snap targets; Hold buttons snap | Proposed |
 
