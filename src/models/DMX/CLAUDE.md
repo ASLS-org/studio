@@ -172,9 +172,13 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
     whose owned families chases pressed later all own. `Claims.assert` re-ranks a token as
     pressed now (a console press on a covered target); `covered` / `coverOf` are read by the UI.
   - **Hand-overs.** A slot changing hands (`refreshSlot`, `retarget`, a top played again while
-    fading out: `fadeBack`) calls `anchor`: `slot.k0` and each channel's `fadeOffset` (stage
-    minus `blend` at that factor), added back in `settle` shrinking to 0 by the fade's end, so no
-    fade jumps. `Cue.assertHand` restarts the cue's fade-in (factor 0) before asserting.
+    fading out: `fadeBack`, its `under` stopping in `release`) calls `anchor`: `slot.k0` and each
+    channel's `fadeOffset` (stage minus `blend` at that factor), added back in `settle` shrinking
+    to 0 by the fade's end, so no fade jumps. A top still fading out re-aims (`retarget`) when
+    its candidates change. `heads(token, slot)` lets the token under a fading-out group top that
+    doesn't reach the fixture show again along that fade-out (`slot.inverse`: `faderOf` counts
+    down; `revealUnder` on fade-out start and stop). `Cue.assertHand` restarts the cue's fade-in
+    (factor 0) before asserting.
   - **Settle.** `Live.update` calls `Claims.settle()` after the animations: one pass over
     `liveSlots`, blending top with under by the fader's factor, except snap channels
     (`channel.snap`: wheels, prism, shutters, macros; `families.js` `snapOf`, set by
