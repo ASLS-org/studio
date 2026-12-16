@@ -141,8 +141,9 @@ views/
   an undo step. A widget's Target field is an `external` `uk-select-input` opening the target
   picker popup. A key shows Off, On, Waiting (LED pulsing) and Covered (dimmed, its title naming
   what covers it); a press on a covered target asserts it (`Targets.press`). Its mode **As the
-  cue** (`BUTTON_MODES.CUE`, default) holds a Temporary cue and toggles anything else; a held
-  press passes `held` (the cue's own fades). A cue key shows the cue's hand play only. A level
+  cue** (`BUTTON_MODES.CUE`, default) holds a Temporary cue and toggles anything else; a Hold
+  key presses with `held` (the cue's own fades) and lets go through `Targets.release`
+  (momentary), pressing again only targets it doesn't take. A cue key shows the cue's hand play only. A level
   with `steps` (the Fade master) shows the step's name, moves a step per wheel notch, and a
   double-click sets its `reset`. Covered is shown on console keys only (playback decisions
   D1–D10, `openspec/epics/console.md`); the group pool shows waiting chases (a soft icon fade)

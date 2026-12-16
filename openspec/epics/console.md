@@ -90,7 +90,7 @@ decisions keep the concepts few, so beginners still read the show at a glance.
 | 4 | `clarify-playback-rules` | D1, D2, D3, D8, D9: last press wins, chase steps aren't presses, a covered chase reveals, chases of a group play together (auto-stop when taken entirely), Release, console keys Covered (Assert) and Waiting, waiting cells, a key's mode As the cue | Archived (branch `feat/clarify-playback-rules`, stacked on 3) |
 | 5 | `add-sections` | D4, D5, D7, D10: Master rows as named, coloured, ordered Sections; stop or keep per empty cell; GO and Back targets; the session grid's section header | Archived (branch `feat/add-sections`, stacked on 4); with the colour rule (a chase's own colour, else its named section's, else its group's) |
 | 6 | `add-record-chase` | D6: Record → New chase from the stage, a lane per family | Deferred (2026-12-16, by the user; its proposal stays in `openspec/changes`) |
-| 7 | `add-live-timing` | The Fade master (hand plays, read at the press, double-click to *Cue*) and Snap targets; held hits keep their own fades; cue keys show the hand play only; no per-key fades | Archived (branch `feat/add-live-timing`, stacked on 5); with new buttons 7 × 7 |
+| 7 | `add-live-timing` | The Fade master (hand plays, read at the press, double-click to *Cue*) and Snap targets; held hits keep their own fades; cue keys show the hand play only; no per-key fades | Archived (branch `feat/add-live-timing`, stacked on 5); with new buttons 7 × 7, and `fix-fade-continuity` (fades start where the stage is, a covered cue fades back, Hold is momentary) |
 
 ## Order and dependencies
 

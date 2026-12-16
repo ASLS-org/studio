@@ -171,6 +171,10 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
     turn off, never turned off); released when the chase stops. `Group.handOver` stops a chase
     whose owned families chases pressed later all own. `Claims.assert` re-ranks a token as
     pressed now (a console press on a covered target); `covered` / `coverOf` are read by the UI.
+  - **Hand-overs.** A slot changing hands (`refreshSlot`, `retarget`, a top played again while
+    fading out: `fadeBack`) calls `anchor`: `slot.k0` and each channel's `fadeOffset` (stage
+    minus `blend` at that factor), added back in `settle` shrinking to 0 by the fade's end, so no
+    fade jumps. `Cue.assertHand` restarts the cue's fade-in (factor 0) before asserting.
   - **Settle.** `Live.update` calls `Claims.settle()` after the animations: one pass over
     `liveSlots`, blending top with under by the fader's factor, except snap channels
     (`channel.snap`: wheels, prism, shutters, macros; `families.js` `snapOf`, set by
@@ -256,7 +260,8 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   live ticker (set in `main.js`). `read` gives `active`, `value` and `waiting` (a chase or Master
   row pressed before its Quantize or the transport: `Chase.waiting`, runtime only). A cue target
   is its hand play only (`state`, `handCovered`, `toggle`, `assertHand`), never what its chase
-  items play; the cue pool keeps `trigger()`. `lighting.fade` is a level in `steps` (with
+  items play; the cue pool keeps `trigger()`. A held press is momentary (`hold` / `letGoHold`:
+  `heldPlay`, the release stops only what the press started). `lighting.fade` is a level in `steps` (with
   `reset`, `read` adds `text`), `lighting.fade.snap` a held trigger.
 
 ## Known debt (don't copy these patterns)

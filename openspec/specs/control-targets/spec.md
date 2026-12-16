@@ -64,13 +64,17 @@ Driving a target SHALL have exactly the effect of the app's own control, with th
 (families, Mode, Quantize, the masters):
 - a cue: pressing it plays it by hand (with its fades, timed by the Fade master), or stops that
   play when it plays; it SHALL NOT act on what the cue's chase items play or left; a Temporary
-  cue plays while pressed and stops when released, with its own fades; a Hold key's press and
-  release play and stop the cue with its own fades, the Fade master aside;
+  cue plays while pressed and stops when released, with its own fades; a held press (a Hold key)
+  is momentary: it plays the cue with its own fades and its release stops what the press
+  started, so a cue already playing stays on;
 - a chase: pressing it starts or stops it as its cell's play button does, on its Quantize;
 - a Master row: pressing it does what the row's button does;
-- a cue (not Temporary) played by hand, a chase or a Master row playing covered: pressing it
-  **asserts** it: it ranks as pressed now and takes the stage back where it has got to, without
-  restarting; what covered it turns off if it is Replace, and plays under it otherwise;
+- a chase or a Master row playing covered: pressing it **asserts** it: it ranks as pressed now and
+  takes the stage back where it has got to, without restarting; what covered it turns off if it
+  is Replace, and plays under it otherwise;
+- a cue (not Temporary) played by hand and covered: pressing it asserts it, fading it back in
+  from the stage over its Fade In (the Fade master's time when not at Cue); a held press on it
+  does the same and leaves it playing;
 - Release: pressing it does what the group's **Release** does; Release all, every group's;
 - a level: setting it sets the knob, the grand master or the BPM to that value (clamped); the
   Fade master to the nearest step;
@@ -111,6 +115,16 @@ unsaved; setting the BPM SHALL behave as the BPM field does.
 #### Scenario: Set the Fade master
 - **WHEN** the Fade master's target is set between ½ and 1 bar, nearer ½
 - **THEN** the Fade master is at ½ bar
+
+#### Scenario: A covered cue fades back
+- **GIVEN** Red Out playing, covered by Cold Out played over it (both with a 1-bar Fade In)
+- **WHEN** Red Out's target is pressed
+- **THEN** Red Out comes back on top over 1 bar from the look on stage, without a cut
+
+#### Scenario: A held press on a cue already playing
+- **GIVEN** Red Out played by hand
+- **WHEN** a held press on Red Out's target is made, then released
+- **THEN** Red Out stays on throughout
 
 ### Requirement: Targets show their live state
 Each target SHALL report its live state as the app shows it: for a trigger, whether its cue,
