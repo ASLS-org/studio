@@ -83,7 +83,9 @@ playing a cue, holding a flash, starting a chase or a section. There is no prior
   them rest.
 - **Fades start where the stage is.** Stop a cue halfway through its fade, press it again while it
   fades out, or start another over it mid-fade: each fade carries on from what the fixtures show,
-  never jumping (wheels and shutters still switch at once).
+  never jumping (wheels and shutters still switch at once). A cue that takes its group's family
+  but doesn't reach some of its fixtures (blinders only, in a group of washes and blinders) lets
+  those fixtures rest along its fade-in, and gives them back along its fade-out.
 - **A family nobody holds rests.** Intensity goes back to where the fixture started (its dimmer
   at 0, its shutter as its file sets it), whatever a recorded or opened scene left there;
   colour, position and beam stay as they were when their last
