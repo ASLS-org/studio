@@ -2,7 +2,9 @@
 
 A chase plays a group's cues on a timeline, in time with the show's tempo: a scene on the first
 bar, an effect over the next two, another scene at the end. Each group has its own chases, in its
-column of the **Group Pool**; a group plays one chase at a time.
+column of the **Group Pool**. A group's chases can play together, a colour chase over a movement
+chase for example; one started over another with the same families replaces it
+([What plays together](/concepts/timing#what-plays-together)).
 
 Chases are how a show runs by itself: instead of clicking cues on the beat, you lay them out once,
 and the chase plays them in time, at whatever tempo the music is.
@@ -92,11 +94,12 @@ change what the lights show (the cue pool's NOW always tells).
 In a **Loop** chase, an item that runs to the chase's end carries on into the cue's item at its
 start: the cue plays on across the loop, with no fade out at the end and no fade in at the start
 (the item draws flat there). A look held over the whole chase stays lit, and a cue you start on
-top of it by hand stays on top until you release it, or until the chase starts another item of
-that family. Only the chase's first pass fades in.
+top of it by hand stays on top until you stop it: the chase looping or moving on to its next item
+never takes it back. Only the chase's first pass fades in.
 
 Stopping a chase hands back what its items hold, and so does a **One Shot** chase reaching its
-end. To finish on a known look, start that scene from the cue pool as the chase ends: it stays on.
+end; cues you played by hand play on. To finish on a known look, start that scene from the cue
+pool as the chase ends: it stays on.
 
 ## Deleting a Chase
 

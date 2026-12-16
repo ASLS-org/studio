@@ -16,7 +16,7 @@ knob moves that knob. Widgets always play, whether the console is locked or not.
 
 | Widget | Bound to | To play it |
 | --- | --- | --- |
-| **Button** | A cue, a chase, a Master row, a group's **Isolate** or **Blackout**, **DBO**, **Play/Pause**, **Tap** | Click or touch it. In **Toggle** mode each press acts once (start, then stop); in **Hold** mode it acts while you hold it and acts back when you let go |
+| **Button** | A cue, a chase, a Master row, a group's **Isolate**, **Blackout** or **Release**, **DBO**, **Release all**, **Play/Pause**, **Tap** | Click or touch it. In **Toggle** mode each press acts once (start, then stop); in **Hold** mode it acts while you hold it and acts back when you let go; **As the cue** (the default) holds a **Temporary** cue and toggles anything else |
 | **Fader** | A group's knob, the grand master, the BPM | Drag up or down anywhere on it, or scroll over it |
 | **Knob** | The same as a fader | Drag up or down anywhere on it, or scroll over it |
 
@@ -33,7 +33,13 @@ Its **light**, at the top right, tells you its target's state:
 | --- | --- |
 | Up, light off | Its target is off |
 | Pressed in, light on in its colour | Its target plays, or is on |
-| Pressed in, light blinking | Its target is started and waits to begin: a chase, or a Master row, waits for its **Quantize** (or for the show to play) |
+| Pressed in, light pulsing | Its target is started and waits to begin: a chase, or a Master row, waits for its **Quantize** (or for the show to play) |
+| Pressed in, dimmed, light dim | Its target plays but shows nothing: what you pressed after it holds everything it plays. Rest the pointer on it to read what covers it |
+
+A press does what the button shows: it starts its target when off, cancels it while it waits,
+stops it when on, and when it is covered, **asserts** it: it takes the stage back, where it has got
+to, without restarting (what covered it turns off if it is **Replace**, and plays under it if it is
+**Layer**). Press again to stop it.
 
 Playing the console never changes your show: nothing is marked unsaved, and nothing goes into
 **Undo**. What plays together, and what takes over what, follows the same rules as in Program:
@@ -57,7 +63,7 @@ A widget's settings:
 | --- | --- |
 | **Kind** | Button, Fader or Knob |
 | **Target** | What it plays. Click the field to open the target picker: choose a place on the left (the show's clock, masters and Master rows; each group's master, chases, and cues by family), then a target on the right, with its picture; type to search. Double-click it, or **OK** |
-| **Mode** | Buttons only: **Toggle** (each press acts once) or **Hold** (it acts while held) |
+| **Mode** | Buttons only: **As the cue** (the default: held for a **Temporary** cue, else once per press), **Toggle** (each press acts once) or **Hold** (it acts while held) |
 | **Label** | Its name on the console. Left empty, it shows the target's name |
 | **Colour** | Its light: the target's group colour, a colour of the palette, or a custom one |
 

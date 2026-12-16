@@ -135,8 +135,12 @@ Parked channels are saved with the show, and the fixtures read **· parked** in 
 ## Chases
 
 In the group pool, click a chase's play button to start it, and again to stop it. A chase starts on
-its **Quantize** boundary (the next bar with **1/1**), and starting it stops the group's other
-chase. The chase shows its progress while it plays.
+its **Quantize** boundary (the next bar with **1/1**): until then its stop icon fades in and out.
+The chase shows its progress while it plays.
+
+A group's chases play together: start a colour chase while a movement chase runs and you get
+both. A chase started over another with the same families takes over when it begins, and the
+other one stops ([What plays together](/concepts/timing#what-plays-together)).
 
 <LivePreview preset="chase-play" />
 
@@ -158,7 +162,9 @@ row 0 of the master plays both verses together, row 1 both choruses, on the same
 Moving to the next row is seamless: the row playing keeps going until the new row's chases begin
 (on their [Quantize](/programming/chases#chase-settings)), then each group hands over, as when
 you start a chase in a group. A group with nothing on the new row stops as the new row begins, so
-the whole stage changes section together. Clicking the row that is playing stops it at once.
+the whole stage changes section together, and the other chases of each group the row starts stop
+with it. Clicking the row that is playing stops it at once. Cues you play over a row stay on top
+of it until you stop them, or **Release** them.
 
 <LivePreview preset="master-row" />
 
@@ -172,6 +178,7 @@ hold, and they aren't saved: a show always opens with every knob at full and eve
 | **Dimmer** knob | Scales the group's playback: at half, every level its cues and chases send goes out at half. Other groups' cues on the same fixtures and your [programmer](#the-programmer) values aren't affected. Double-click it to put it back to full |
 | **Isolate** | Only isolated groups' playback is sent: every other group goes dark. Isolate several groups to keep them all. Turn the last one off to bring everyone back |
 | **Blackout** | Sends the group's playback dark at once, without moving its knob. Off, it comes back at once |
+| **Release** | Turns off, with their fade out, the group's cues you played by hand (a flash you hold stays): the group goes back to its chases, still running where they had got to, else rests |
 | Activity dots | Light from the bottom with the highest level the group sends: bright up to what goes out, faint up to what its cues ask for. A group playing at full with its knob at 40 % shows one bright dot and four faint. Hover them to read the level |
 
 Masters only touch levels: a fixture's dimmer, or its red, green, blue, white and amber when it has
@@ -188,7 +195,8 @@ At the bottom of the **Master** column:
 - the **grand master** knob scales everything Studio sends, after the group knobs, your programmer
   values included: a group at half under a grand master at half goes out at a quarter;
 - **Blackout** (DBO, "dead blackout") sends every level dark at once, without moving the grand
-  master; only parked channels stay. Off, everything comes back at once.
+  master; only parked channels stay. Off, everything comes back at once;
+- **Release** does every group's **Release** at once: the whole rig goes back to its chases.
 
 The Master column's dots show the whole rig. Double-click the grand master to put it back to full.
 

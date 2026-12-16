@@ -17,7 +17,7 @@ map; each region's own page explains it in full.
 
 The thin column of icons down the left edge is the **mode rail**. Each mode lays the window out
 for one job; click an icon to switch, or press its keys. Its name and keys show when you rest the
-pointer on it, and the current mode is lit.
+pointer on it, and the current mode is lit in its own colour (Program green, Console violet).
 
 | Mode | Keys | The window shows |
 | --- | --- | --- |

@@ -6,6 +6,7 @@ The terms this manual uses, in alphabetical order.
 | --- | --- |
 | **Address** | Where a fixture listens in its universe: the first of its channels, from 1 to 512 as on the fixture's display. [Patching](/programming/patching#patch-settings) |
 | **Art-Net** | A protocol that carries DMX universes over a computer network. Studio's gateway sends it; an Art-Net node turns it back into DMX on a cable. [Outputs](/rig/outputs) |
+| **Assert** | What a press on a console button does when its target is covered: it takes the stage back, as if pressed now, where it has got to. [The Console](/interface/console#playing-the-console) |
 | **Bar** | Four beats. Cue and chase durations are counted in bars, so they follow the tempo: at 120 BPM a bar lasts 2 s. [Timing](/concepts/timing) |
 | **Blind** | How the cue pool programs: a click on a cue opens it without playing it, and editing a cue that isn't playing doesn't change the stage; its play button plays it. [Programming blind](/programming/scenes#programming-blind) |
 | **BPM** | Beats per minute: the show's tempo, set in the toolbar or with **Tap Tempo**. [Timing](/concepts/timing) |
@@ -14,6 +15,7 @@ The terms this manual uses, in alphabetical order.
 | **Chase** | A timeline of a group's cues, measured in bars: each cue item plays a cue from a point, for a length. [Chases](/programming/chases) |
 | **Clear** | Empties the [programmer](/programming/playback#the-programmer): the channels go back to what playback gives them, at once. Parked channels stay. |
 | **Console** | Your show's own control surface: pages of buttons, faders and knobs on a grid, each one playing a target. A mode of its own. [The Console](/interface/console) |
+| **Covered** | Playing, but showing nothing: what you pressed after it holds every family it plays. A covered chase runs on underneath and shows again when that stops. [What plays together](/concepts/timing#what-plays-together) |
 | **Cue** | Something a group does: a scene or an effect, kept in the group's cue pool. [Show structure](/concepts/#cue) |
 | **Cue item** | One entry on a chase's timeline: a cue, where it starts and how long it lasts. [Chases](/programming/chases#the-timeline) |
 | **DBO** | Dead blackout: the Master column's **Blackout**. Every level goes dark at once without moving the grand master; parked channels stay. [Grand Master and DBO](/programming/playback#grand-master-and-dbo) |
@@ -42,9 +44,11 @@ The terms this manual uses, in alphabetical order.
 | **Patch** | Telling Studio which lights you have, at which addresses, in which universes. [Patching](/programming/patching) |
 | **Phase** | Where a fixture is on an effect's waveform, in degrees. Spreading phases makes a movement travel across the rig. [Effects](/programming/effects#how-an-effect-moves) |
 | **Preset** | A named colour or position, saved once and put on fixtures in one click. Scenes that use it stay linked and change when it is overwritten. [Presets](/programming/palettes) |
+| **Press** | Playing a cue, holding a flash, starting a chase or a Master row. In each family, what you pressed last wins; a chase is one press, its steps aren't. [What plays together](/concepts/timing#what-plays-together) |
 | **Programmer** | Where the values you set by hand in the universe view go: they win over every cue until you **Clear** them, and aren't saved. [The programmer](/programming/playback#the-programmer) |
 | **Quantize** | When a chase you start actually begins: at once, or on the next bar, half bar, beat or half beat. [Chases](/programming/chases#chase-settings) |
 | **Record** | Saves the values you set by hand (the programmer) into a group's scenes, one per family. The scenes play at once and the programmer lets go, so the stage doesn't change. [Recording from the stage](/programming/scenes#recording-from-the-stage) |
+| **Release** | A group button (in the Master column: every group's): turns off the cues you played by hand, giving the stage back to the chases. [Group Controls](/programming/playback#group-controls) |
 | **Replace** | A cue **Mode** (new cues): the cue turns off the cue it takes over once faded in. [What plays together](/concepts/timing#what-plays-together) |
 | **Rest** | Where a family goes when no cue holds it: Intensity back to where the fixture started (dimmer at 0, shutter as its file sets it), colour, position and beam where they are (**kept**) until another cue takes them. [What plays together](/concepts/timing#what-plays-together) |
 | **Port-address** | An Art-Net universe number, written Net.Subnet.Universe (0.1.2). [Outputs](/rig/outputs#_3-route-a-universe) |
