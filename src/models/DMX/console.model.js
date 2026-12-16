@@ -32,7 +32,7 @@ export const BUTTON_MODES = {
  * @constant {Object} WIDGET_SIZES
  */
 export const WIDGET_SIZES = {
-  [WIDGET_KINDS.BUTTON]: { w: 6, h: 6 },
+  [WIDGET_KINDS.BUTTON]: { w: 7, h: 7 },
   [WIDGET_KINDS.FADER]: { w: 6, h: 18 },
   [WIDGET_KINDS.KNOB]: { w: 12, h: 12 },
 };

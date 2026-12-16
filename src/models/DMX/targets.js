@@ -1,6 +1,7 @@
 import { LIVE_STATES } from './live.model';
 import { CUE_TRIGGER_STYLES, CUE_TYPES } from './cue.model';
 import { FAMILY_KEYS } from './families';
+import Timing, { FADE_STEPS } from './timing';
 import { toRaw } from '../utils/reactivity';
 
 /**
@@ -48,6 +49,9 @@ const LEVEL_RANGE = { min: 0, max: 255 };
 
 /** The BPM target's range: what a knob or fader sweeps */
 const BPM_RANGE = { min: 20, max: 300 };
+
+/** The Fade master's range: its steps' indexes (0: Cue) */
+const FADE_RANGE = { min: 0, max: FADE_STEPS.length - 1 };
 
 const PREFIX = 'lighting';
 
@@ -159,7 +163,8 @@ function groupTargets(group) {
  * @returns {Array<Object>} targets: address, name, kind, color (a group's), label (the name
  *   without the group: "Halo", "Isolate"), group and groupId (its group's, or null), category
  *   (`TARGET_CATEGORIES`), a cue's family and `scene` (a scene, else an effect), and for levels
- *   min and max; a Temporary cue's `temporary` is true (pressed, it plays until released)
+ *   min and max (the Fade master's `steps` names and `reset`, its double-click value); a Temporary
+ *   cue's and Snap's `temporary` is true (pressed, it acts until released)
  */
 function list(show) {
   return [
@@ -189,6 +194,17 @@ function list(show) {
     target(`${PREFIX}.tap`, 'Tap', TARGET_KINDS.TRIGGER, { category: TARGET_CATEGORIES.CLOCK }),
     target(`${PREFIX}.bpm`, 'BPM', TARGET_KINDS.LEVEL, {
       ...BPM_RANGE, category: TARGET_CATEGORIES.CLOCK,
+    }),
+    // Live timing: a level in steps (a widget moves by them and shows their names; `reset` is
+    // where a double-click puts it), and a key holding it at 0
+    target(`${PREFIX}.fade`, 'Fade master', TARGET_KINDS.LEVEL, {
+      ...FADE_RANGE,
+      steps: FADE_STEPS.map((s) => s.name),
+      reset: 0,
+      category: TARGET_CATEGORIES.CLOCK,
+    }),
+    target(`${PREFIX}.fade.snap`, 'Snap', TARGET_KINDS.TRIGGER, {
+      temporary: true, category: TARGET_CATEGORIES.CLOCK,
     }),
   ];
 }
@@ -220,7 +236,10 @@ function locate(show, address) {
   if (kind === 'master' && parts.length === 3 && (a === 'level' || a === 'blackout')) {
     return { part: `master.${a}` };
   }
-  if (parts.length === 2 && ['play', 'tap', 'bpm', 'release'].includes(kind)) return { part: kind };
+  if (parts.length === 2 && ['play', 'tap', 'bpm', 'release', 'fade'].includes(kind)) {
+    return { part: kind };
+  }
+  if (kind === 'fade' && a === 'snap' && parts.length === 3) return { part: 'fade.snap' };
   if (kind === 'sections' && parts.length === 3 && (a === 'go' || a === 'back')) {
     return { part: `sections.${a}` };
   }
@@ -258,9 +277,9 @@ function rowChases(show, row) {
  * @param {Object} item a cue or chase (`coveredBy`)
  * @returns {Array<{family: String, name: String, group: ?String}>}
  */
-export function coverNames(show, item) {
+export function coverNames(show, item, covers = item.coveredBy) {
   const seen = new Set();
-  return item.coveredBy.flatMap(({ family, cue, token }) => {
+  return covers.flatMap(({ family, cue, token }) => {
     // A cue, or a chase owning the family between its steps
     const by = cue || token.chase;
     const key = `${family}/${by.uid}`;
@@ -308,16 +327,20 @@ const Targets = {
    * @public
    * @param {Object} show
    * @param {String} address
+   * @param {Object} [options]
+   * @param {Boolean} [options.held=false] a Hold key's press or release: a cue plays or stops with
+   *   its own fades, the Fade master aside
    * @returns {Boolean} whether something was driven
    */
-  press(show, address) {
+  press(show, address, { held = false } = {}) {
     const at = locate(show, address);
     if (!at) return false;
     switch (at.part) {
       case 'cue':
+        // The hand play only: what the cue's chase items play or left is theirs
         if (at.item.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY) at.item.hold();
-        else if (at.item.covered) at.item.assert();
-        else at.item.trigger();
+        else if (at.item.state && at.item.handCovered) at.item.assertHand();
+        else at.item.toggle({ held });
         break;
       case 'chase':
         if (at.item.covered) at.item.assert();
@@ -336,6 +359,7 @@ const Targets = {
       case 'sections.back': show.master.back(); break;
       case 'play': show.togglePlay(); break;
       case 'tap': show.tapTempo(); break;
+      case 'fade.snap': Timing.snap = true; break;
       default: return false;
     }
     this.onDrive();
@@ -343,7 +367,7 @@ const Targets = {
   },
 
   /**
-   * Releases a pressed target: a Temporary cue stops; other targets ignore it
+   * Releases a pressed target: a Temporary cue stops, Snap lets go; other targets ignore it
    *
    * @public
    * @param {Object} show
@@ -352,6 +376,11 @@ const Targets = {
    */
   release(show, address) {
     const at = locate(show, address);
+    if (at && at.part === 'fade.snap') {
+      Timing.snap = false;
+      this.onDrive();
+      return true;
+    }
     if (!at || at.part !== 'cue' || at.item.triggerStyle !== CUE_TRIGGER_STYLES.TEMPORARY) {
       return false;
     }
@@ -376,6 +405,7 @@ const Targets = {
       case 'group.level': at.group.master = Math.round(clamp(value, LEVEL_RANGE)); break;
       case 'master.level': show.master.level = Math.round(clamp(value, LEVEL_RANGE)); break;
       case 'bpm': show.bpm = Math.round(clamp(value, BPM_RANGE)); break;
+      case 'fade': Timing.setStep(value); break;
       default: return false;
     }
     this.onDrive();
@@ -387,14 +417,15 @@ const Targets = {
    * toggle on), `value` (a level), `waiting` (a chase or Master row started but not playing
    * yet: its Quantize, or the transport, hasn't come) and `covered` (a cue, chase or Master row
    * playing while what was pressed after it holds all it plays; `coveredBy` names what, per
-   * family). Read at the reader's pace, never per tick
+   * family). A cue reads its hand play only (its chase items aside); the Fade master gives
+   * `text`, its step's name. Read at the reader's pace, never per tick
    *
    * @public
    * @param {Object} show
    * @param {String} address
    * @returns {?{active: Boolean, value: ?Number, waiting: Boolean, covered: Boolean,
-   *   coveredBy: Array<{family: String, name: String, group: ?String}>}} null when the address
-   *   doesn't resolve
+   *   coveredBy: Array<{family: String, name: String, group: ?String}>, text: ?String}} null when
+   *   the address doesn't resolve
    */
   read(show, address) {
     const at = locate(show, address);
@@ -406,9 +437,11 @@ const Targets = {
       ? { covered: true, coveredBy: coverNames(show, item) } : {});
     switch (at.part) {
       case 'cue': {
+        // Its hand play only: a chase playing its items doesn't light it
         const cue = at.item;
-        const active = cue.state || cue.chaseActive || cue.holdsItem;
-        return state(active, null, active ? covers(cue) : {});
+        if (!cue.state) return state(false);
+        return state(true, null, cue.handCovered
+          ? { covered: true, coveredBy: coverNames(show, cue, cue.handCoveredBy) } : {});
       }
       case 'chase': {
         const chase = at.item;
@@ -433,6 +466,8 @@ const Targets = {
       case 'sections.go': return state(false, null, { disabled: show.master.nextRow < 0 });
       case 'sections.back': return state(false, null, { disabled: show.master.previousRow < 0 });
       case 'bpm': return state(true, show.bpm);
+      case 'fade': return state(Timing.step > 0, Timing.step, { text: FADE_STEPS[Timing.step].name });
+      case 'fade.snap': return state(Timing.snap);
       default: return null;
     }
   },

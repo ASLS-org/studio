@@ -2,6 +2,7 @@ import ukColors from '@/views/components/uikit/colors/uikit.colors';
 import Live from './live.model';
 import Fade from './fade.model';
 import Claims from './claims';
+import Timing from './timing';
 import { FAMILY_KEYS, noFamilies } from './families';
 import { markRaw, toRaw } from '../utils/reactivity';
 import History from './history';
@@ -131,6 +132,10 @@ class Cue {
       this.fadeFrom = 0;
       this.releasing = false;
       this.releaseFrom = 1;
+      // The hand play's fade times in bars, read from the Fade master when it starts and when
+      // it is let go (null: the cue's own fades)
+      this.handIn = null;
+      this.handOut = null;
       // Its progress when it last stopped (runtime): a kept cue's row shows it, frozen
       this.stopProgress = 1;
       // Chase item playback (runtime, raw): a play per chase lane playing the cue (`Cue.newPlay`,
@@ -365,6 +370,39 @@ class Cue {
   }
 
   /**
+   * Whether its hand play plays but shows nothing (held everywhere by cues pressed after it); its
+   * chase items aside. Playback state, read by console keys
+   *
+   * @readonly
+   * @type {Boolean}
+   */
+  get handCovered() {
+    const token = toRaw(this).claim;
+    return !!token && token.alive && token.families.some(Boolean) && Claims.covered(token);
+  }
+
+  /**
+   * What covers its hand play, per family (see `Claims.coverOf`)
+   *
+   * @readonly
+   * @type {Array<{family: Number, cue: Object}>}
+   */
+  get handCoveredBy() {
+    const token = toRaw(this).claim;
+    return token ? Claims.coverOf(token) : [];
+  }
+
+  /**
+   * Assert of its hand play only: it takes the stage back as if pressed now (a console key)
+   *
+   * @public
+   */
+  assertHand() {
+    const token = toRaw(this).claim;
+    if (token) Claims.assert(token, Claims.press());
+  }
+
+  /**
    * Lets go of one of its claims (a Replace cue covered it entirely): the standalone play stops at
    * once, a chase item's claim is released
    *
@@ -456,6 +494,26 @@ class Cue {
   }
 
   /**
+   * The hand play's fade-in time in ms: the Fade master's when it started, else the cue's own
+   *
+   * @readonly
+   * @type {Number}
+   */
+  get handInMS() {
+    return (this.handIn ?? this.fadeIn.duration) * Live.barDuration;
+  }
+
+  /**
+   * The hand play's fade-out time in ms: the Fade master's when it was let go, else the cue's own
+   *
+   * @readonly
+   * @type {Number}
+   */
+  get handOutMS() {
+    return (this.handOut ?? this.fadeOut.duration) * Live.barDuration;
+  }
+
+  /**
    * Fade-in and fade-out times within a chase item, shrunk in proportion when they don't fit it.
    * An edge where the item continues across a Loop chase's loop has no fade
    *
@@ -514,8 +572,12 @@ class Cue {
    *
    * @public
    * @param {Boolean} state cue's cueing state
+   * @param {Object} [options]
+   * @param {Boolean} [options.held=false] a hit held down (a flash, a Hold key): the cue's own
+   * fades, whatever the Fade master and Snap; else timed by them
    */
-  cue(state) {
+  cue(state, { held = false } = {}) {
+    const bars = held ? null : Timing.bars();
     if (state && this.releasing) {
       // Cued again while fading out: fades back in from where the fade-out got to, from what it
       // was handing back to
@@ -536,6 +598,8 @@ class Cue {
       raw.elapsed = 0;
       raw.fadeStart = 0;
       raw.fadeFrom = 0;
+      raw.handIn = bars;
+      raw.handOut = null;
       toRaw(raw.fadeIn).t = 0;
       toRaw(raw.fadeOut).t = 0;
       this.animationId = Live.add(raw._update.bind(raw));
@@ -544,7 +608,8 @@ class Cue {
     }
     // A running cue stops whatever the argument (the cue pool toggles with cue(true)); a cue
     // fading out and stopped again stops at once
-    if (this.animationId != null && !this.releasing && this.fadeOut.duration > 0) {
+    if (this.animationId != null && !this.releasing) toRaw(this).handOut = bars;
+    if (this.animationId != null && !this.releasing && this.handOutMS > 0) {
       // Shown stopped at once, where it had got to; keeps running while it fades out
       toRaw(this).stopProgress = this.progress;
       this.releasing = true;
@@ -589,7 +654,7 @@ class Cue {
   computeFadeFactor(t) {
     let factor = 1;
     if (this.releasing) {
-      const duration = this.fadeOutMS;
+      const duration = this.handOutMS;
       const time = t - this.fadeStart;
       if (time >= duration) {
         factor = 0;
@@ -597,7 +662,7 @@ class Cue {
         this.fadeOut.t = 1;
       } else factor = this.releaseFrom * (1 - this.fadeOut.getValue(time, duration));
     } else {
-      const duration = this.fadeInMS;
+      const duration = this.handInMS;
       const time = t - this.fadeStart;
       if (time < duration) {
         const from = this.fadeFrom;
@@ -739,7 +804,7 @@ class Cue {
    * @public
    */
   hold() {
-    if (this.animationId == null || this.releasing) this.cue(true);
+    if (this.animationId == null || this.releasing) this.cue(true, { held: true });
   }
 
   /**
@@ -748,7 +813,19 @@ class Cue {
    * @public
    */
   letGoHold() {
-    if (this.animationId != null) this.cue(false);
+    if (this.animationId != null) this.cue(false, { held: true });
+  }
+
+  /**
+   * A console key's press: plays the cue by hand, or stops that play, never acting on what its
+   * chase items play or left (unlike `trigger`)
+   *
+   * @public
+   * @param {Object} [options]
+   * @param {Boolean} [options.held=false] a Hold key's press or release: the cue's own fades
+   */
+  toggle({ held = false } = {}) {
+    this.cue(!this.state, { held });
   }
 
   /**
@@ -793,8 +870,10 @@ class Cue {
     this.time = t - this.deltaStart;
     const { time } = this;
     if (time > this.endMS && this.endsAfterDuration && !this.releasing) {
-      // A One Shot effect at its end: fades out when it has a Fade Out, else stops at once
-      if (this.fadeOut.duration > 0) {
+      // A One Shot effect at its end: fades out when it has a Fade Out (the Fade master's when
+      // it started), else stops at once
+      if (this.handOut === null) this.handOut = this.handIn;
+      if (this.handOutMS > 0) {
         this.stopProgress = this.progress;
         this.releasing = true;
         this.releaseFrom = this.fadeFactor;
