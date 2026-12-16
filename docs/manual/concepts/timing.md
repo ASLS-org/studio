@@ -49,6 +49,10 @@ Fades start from what the fixtures show and end on what takes over: see
 [How a scene fades](/programming/scenes#how-a-scene-fades) and
 [Fading in and out](/programming/effects#fading-in-and-out).
 
+While you play, the **Fade master** can retime the cues you turn on and off by hand (faster,
+slower, or at once) without editing them; chases and the hits you hold keep their own fades. See
+[Timing changes live](/interface/console#timing-changes-live).
+
 ## What Plays Together
 
 Every channel belongs to a **family**: **Intensity** (dimmer, shutter, strobe), **Colour**

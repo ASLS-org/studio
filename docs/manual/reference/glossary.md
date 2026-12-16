@@ -22,6 +22,7 @@ The terms this manual uses, in alphabetical order.
 | **DMX (DMX512)** | The standard language of stage lights: 512 values per universe, sent many times a second. [How Studio works](/introduction/overview) |
 | **Effect** | A cue that moves channels along a waveform between a minimum and a maximum, offset from fixture to fixture. [Effects](/programming/effects) |
 | **Fade** | How a cue moves into its values (**Fade in**) or out of them into what is underneath (**Fade out**), over its own time in bars, along its curve. [Scenes](/programming/scenes#fade-in-and-fade-out) |
+| **Fade master** | A console knob or fader that sets how long the cues you turn on or off by hand fade (**Cue**: their own fades; 0 to 4 bars), read when you press. Chases and held hits keep their own fades. Not saved. [Timing changes live](/interface/console#timing-changes-live) |
 | **Family** | What a channel does on stage: **Intensity** (dimmer, shutter, strobe), **Colour**, **Position** (pan and tilt) or **Beam** (zoom, focus, gobos, prisms, iris, frost). A cue sets one family, and a group plays one cue per family at a time; each family has its column in the cue pool. [What plays together](/concepts/timing#what-plays-together) |
 | **Fixture** | One light in the show, patched at an address in a universe, in a mode. [Show structure](/concepts/#fixture) |
 | **Gateway** | The small program that receives Studio's output and sends it to your lights (as Art-Net). Built into the desktop app; run on its own with the browser version. Studio connects to it, and reconnects on its own. [Outputs](/rig/outputs#_2-connect-studio-to-the-gateway) |
@@ -57,6 +58,7 @@ The terms this manual uses, in alphabetical order.
 | **Scene** | A cue that brings channels to set values, with a fade. [Scenes](/programming/scenes) |
 | **Section** | A row of the group pool: one chase per group started together, named and coloured in the Sections column; in order, your show's running order. [Sections](/programming/playback#sections) |
 | **Showfile** | A show saved as a file (`.json`): everything you programmed, for the web and desktop versions. [Showfiles](/rig/showfiles) |
+| **Snap** | A console key: while held, the **Fade master** acts as 0, so the looks you switch change at once. [Timing changes live](/interface/console#timing-changes-live) |
 | **Spread** | Values spaced evenly across several fixtures, in the order you picked them: beams fanning along a path, a colour gradient, rising dimmers. [Spreading values](/programming/playback#spreading-values) |
 | **Target** | What a console widget plays: a cue, a chase, a section, GO or Back, a group's knob, Isolate or Blackout, the grand master, DBO, Play/Pause, Tap or the BPM. [The Console](/interface/console#playing-the-console) |
 | **Undo step** | One change **Edit → Undo** takes back: a gesture, such as a drag, a field, a delete or a popup's **OK**. [Undo and Redo](/getting-started/interface#undo-and-redo) |

@@ -224,3 +224,6 @@ A simple way to run a night:
    begins: it lands on the next bar.
 4. Keep a scene for the stops (a blackout, a warm wash for speeches) in each group's cue pool, to
    click by hand between songs.
+5. To change a look faster or slower than programmed, set the console's **Fade master** before
+   you press, or hold **Snap** for a cut: see
+   [Timing changes live](/interface/console#timing-changes-live).
