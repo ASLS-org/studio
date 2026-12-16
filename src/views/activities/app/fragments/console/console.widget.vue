@@ -400,7 +400,8 @@ export default {
       this.setLevel(value + ((y - e.clientY) / sweep) * range);
     },
     /**
-     * A release: a Hold button acts back (a Temporary cue stops, anything else is pressed again)
+     * A release: a Hold button acts back (a cue lets go of what its press started, anything else
+     * is pressed again)
      *
      * @public
      */
@@ -410,8 +411,10 @@ export default {
       this.dragFrom = null;
       if (this.widget.kind !== WIDGET_KINDS.BUTTON) return;
       if (!this.holds || !this.target) return;
-      if (!this.target.temporary) Targets.press(this.$show, this.widget.target, { held: true });
-      else Targets.release(this.$show, this.widget.target);
+      // A cue (or Snap) lets go of what the press started; anything else is pressed again
+      if (!Targets.release(this.$show, this.widget.target)) {
+        Targets.press(this.$show, this.widget.target);
+      }
     },
     /**
      * A double-click on a fader or knob puts a target that has one back at its reset value (the

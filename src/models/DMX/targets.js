@@ -328,8 +328,8 @@ const Targets = {
    * @param {Object} show
    * @param {String} address
    * @param {Object} [options]
-   * @param {Boolean} [options.held=false] a Hold key's press or release: a cue plays or stops with
-   *   its own fades, the Fade master aside
+   * @param {Boolean} [options.held=false] a held press (a Hold key): a cue plays while held with
+   *   its own fades, the Fade master aside, until `release`
    * @returns {Boolean} whether something was driven
    */
   press(show, address, { held = false } = {}) {
@@ -337,10 +337,11 @@ const Targets = {
     if (!at) return false;
     switch (at.part) {
       case 'cue':
-        // The hand play only: what the cue's chase items play or left is theirs
-        if (at.item.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY) at.item.hold();
+        // The hand play only: what the cue's chase items play or left is theirs. A held press
+        // (a Temporary cue, a Hold key) is momentary
+        if (at.item.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY || held) at.item.hold();
         else if (at.item.state && at.item.handCovered) at.item.assertHand();
-        else at.item.toggle({ held });
+        else at.item.toggle();
         break;
       case 'chase':
         if (at.item.covered) at.item.assert();
@@ -367,7 +368,8 @@ const Targets = {
   },
 
   /**
-   * Releases a pressed target: a Temporary cue stops, Snap lets go; other targets ignore it
+   * Releases a pressed target: a cue lets go of what its held press started (a Temporary cue
+   * stops), Snap lets go; other targets ignore it (a Hold key presses them again)
    *
    * @public
    * @param {Object} show
@@ -381,9 +383,7 @@ const Targets = {
       this.onDrive();
       return true;
     }
-    if (!at || at.part !== 'cue' || at.item.triggerStyle !== CUE_TRIGGER_STYLES.TEMPORARY) {
-      return false;
-    }
+    if (!at || at.part !== 'cue') return false;
     at.item.letGoHold();
     this.onDrive();
     return true;

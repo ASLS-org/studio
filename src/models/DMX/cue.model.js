@@ -136,6 +136,9 @@ class Cue {
       // it is let go (null: the cue's own fades)
       this.handIn = null;
       this.handOut = null;
+      // Whether a held press (a flash, a Hold key) started the hand play: its release stops only
+      // what it started (runtime)
+      this.heldPlay = false;
       // Its progress when it last stopped (runtime): a kept cue's row shows it, frozen
       this.stopProgress = 1;
       // Chase item playback (runtime, raw): a play per chase lane playing the cue (`Cue.newPlay`,
@@ -393,13 +396,25 @@ class Cue {
   }
 
   /**
-   * Assert of its hand play only: it takes the stage back as if pressed now (a console key)
+   * Assert of its hand play only (a console key): it ranks as pressed now and fades back in from
+   * the stage over its Fade In (the Fade master's time when not at Cue)
    *
    * @public
+   * @param {Object} [options]
+   * @param {Boolean} [options.held=false] a held press: the cue's own Fade In
    */
-  assertHand() {
-    const token = toRaw(this).claim;
-    if (token) Claims.assert(token, Claims.press());
+  assertHand({ held = false } = {}) {
+    const raw = toRaw(this);
+    const token = raw.claim;
+    if (!token || !token.alive) return;
+    // Its fade-in again, from 0: the merge's hand-over then starts it from what the stage shows
+    raw.handIn = held ? null : Timing.bars();
+    raw.fadeFrom = 0;
+    raw.fadeStart = raw.elapsed;
+    raw.fadeFactor = 0;
+    toRaw(raw.fadeIn).t = 0;
+    token.factor = 0;
+    Claims.assert(token, Claims.press());
   }
 
   /**
@@ -804,7 +819,16 @@ class Cue {
    * @public
    */
   hold() {
-    if (this.animationId == null || this.releasing) this.cue(true, { held: true });
+    const raw = toRaw(this);
+    if (this.animationId == null || this.releasing) {
+      this.cue(true, { held: true });
+      raw.heldPlay = true;
+      return;
+    }
+    // Already playing: a Temporary cue still stops at the release; anything else stays on (a
+    // momentary press), brought back on top when covered
+    raw.heldPlay = raw.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY;
+    if (!raw.heldPlay && this.handCovered) this.assertHand({ held: true });
   }
 
   /**
@@ -813,7 +837,11 @@ class Cue {
    * @public
    */
   letGoHold() {
-    if (this.animationId != null) this.cue(false, { held: true });
+    const raw = toRaw(this);
+    if (raw.heldPlay && this.animationId != null && !this.releasing) {
+      this.cue(false, { held: true });
+    }
+    raw.heldPlay = false;
   }
 
   /**
@@ -821,11 +849,11 @@ class Cue {
    * chase items play or left (unlike `trigger`)
    *
    * @public
-   * @param {Object} [options]
-   * @param {Boolean} [options.held=false] a Hold key's press or release: the cue's own fades
    */
-  toggle({ held = false } = {}) {
-    this.cue(!this.state, { held });
+  toggle() {
+    // A toggle owns the play from now: a hold's release won't stop it
+    toRaw(this).heldPlay = false;
+    this.cue(!this.state);
   }
 
   /**
