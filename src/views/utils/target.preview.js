@@ -14,6 +14,7 @@ const ICONS = [
   [(a) => a.endsWith('.level') || a === 'lighting.master.level', 'knob'],
   [(a) => a.endsWith('.isolate'), 'focus'],
   [(a) => a.endsWith('.blackout'), 'hide'],
+  [(a) => a.endsWith('.release') || a === 'lighting.release', 'undo'],
   [(a) => a.startsWith('lighting.master.row.'), 'grid'],
   [(a) => a === 'lighting.play', 'play'],
   [(a) => a === 'lighting.tap', 'tap'],

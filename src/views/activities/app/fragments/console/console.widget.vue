@@ -2,7 +2,7 @@
   <div
     class="console_widget"
     :class="{
-      lit, waiting, unbound: !target, selected, locked, pressed, [widget.kind]: true,
+      lit, waiting, covered, unbound: !target, selected, locked, pressed, [widget.kind]: true,
     }"
     :style="{ '--widget-color': color }"
     :title="title"
@@ -141,7 +141,7 @@ import live from '@/views/mixins/live.mixin';
 import Targets from '@/models/DMX/targets';
 import { WIDGET_KINDS, BUTTON_MODES } from '@/models/DMX/console.model';
 import { maskClass } from '@/views/components/uikit/icons/icon.mask';
-import { contextOf, typeOf } from '@/views/utils/target.tree';
+import { contextOf, coverText, typeOf } from '@/views/utils/target.tree';
 import { itemOf, previewOf } from '@/views/utils/target.preview';
 
 /** A widget's colour when its target has none (Master rows, the masters, the clock) */
@@ -217,12 +217,30 @@ export default {
       return this.widget.kind === WIDGET_KINDS.BUTTON && !!this.state?.active;
     },
     /**
+     * Whether a button acts while held: Hold, or As the cue on a Temporary cue
+     *
+     * @type {Boolean}
+     */
+    holds() {
+      if (this.widget.mode === BUTTON_MODES.HOLD) return true;
+      return this.widget.mode === BUTTON_MODES.CUE && !!this.target?.temporary;
+    },
+    /**
      * Whether a button's target is started but waits to begin (a chase's Quantize, the transport)
      *
      * @type {Boolean}
      */
     waiting() {
       return this.lit && !!this.state?.waiting;
+    },
+    /**
+     * Whether a button's target plays but shows nothing: what was pressed after it holds all it
+     * plays
+     *
+     * @type {Boolean}
+     */
+    covered() {
+      return this.lit && !!this.state?.covered;
     },
     /**
      * A fader's or knob's value
@@ -295,7 +313,7 @@ export default {
       if (!this.target || this.widget.kind !== WIDGET_KINDS.BUTTON) return null;
       const legend = {
         type: typeOf(this.target),
-        hold: this.widget.mode === BUTTON_MODES.HOLD,
+        hold: this.holds,
       };
       return legend.type || legend.hold ? legend : null;
     },
@@ -307,9 +325,10 @@ export default {
     title() {
       if (!this.target) return null;
       if (this.widget.kind !== WIDGET_KINDS.BUTTON) return `${this.target.name}: drag up or down, or scroll`;
-      const hold = this.widget.mode === BUTTON_MODES.HOLD ? ' while held' : '';
+      const hold = this.holds ? ' while held' : '';
       const waits = this.waiting ? ' (waiting to start)' : '';
-      return `${this.target.name}${hold}${waits}`;
+      const covers = this.covered ? `\n${coverText(this.state.coveredBy)}` : '';
+      return `${this.target.name}${hold}${waits}${covers}`;
     },
   },
   beforeUnmount() {
@@ -351,7 +370,10 @@ export default {
       e.currentTarget.setPointerCapture?.(e.pointerId);
       this.pressed = true;
       if (this.widget.kind === WIDGET_KINDS.BUTTON) {
-        Targets.press(this.$show, this.widget.target);
+        // Toggled, a Temporary cue playing is let go: holding it again would keep it on
+        if (!this.holds && this.target.temporary && this.state?.active) {
+          Targets.release(this.$show, this.widget.target);
+        } else Targets.press(this.$show, this.widget.target);
         return;
       }
       const track = this.$el.querySelector('.console_widget_fader');
@@ -383,7 +405,7 @@ export default {
       this.pressed = false;
       this.dragFrom = null;
       if (this.widget.kind !== WIDGET_KINDS.BUTTON) return;
-      if (this.widget.mode !== BUTTON_MODES.HOLD || !this.target) return;
+      if (!this.holds || !this.target) return;
       if (!this.target.temporary) Targets.press(this.$show, this.widget.target);
       else Targets.release(this.$show, this.widget.target);
     },
@@ -635,16 +657,36 @@ export default {
   background: var(--widget-color);
   box-shadow: none;
 }
-/* Started but waiting to begin: the LED blinks, on and off as a hardware LED (no fade) */
+/* Covered (it plays, what was pressed after it shows instead): a sleeping key, still down, its
+   top, text and picture dimmed, its LED at a quarter of its colour */
+.console_widget.button.covered .console_widget_cap::before {
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--primary-dark) 45%, transparent),
+      color-mix(in srgb, var(--primary-dark) 45%, transparent)
+    ),
+    var(--console-cap-top);
+}
+.console_widget.button.covered .console_widget_text,
+.console_widget.button.covered .console_widget_line {
+  opacity: 0.45;
+}
+.console_widget.button.covered .console_widget_led {
+  background: color-mix(in srgb, var(--widget-color) 35%, var(--primary-dark));
+}
+/* Started but waiting to begin: the LED breathes between dim and lit until it begins */
 .console_widget.button.waiting .console_widget_led {
-  animation: console_led_blink 0.5s steps(1, end) infinite;
+  animation: console_led_blink 0.6s ease-in-out infinite alternate;
 }
 @keyframes console_led_blink {
-  50% {
-    background: var(--primary-dark);
-    box-shadow: inset 0 0 0 var(--border-width) var(--secondary-darker);
+  from {
+    background: color-mix(in srgb, var(--widget-color) 25%, var(--primary-dark));
+  }
+  to {
+    background: var(--widget-color);
   }
 }
+
 .console_widget.button .console_widget_context_row {
   padding-right: calc(var(--space-6) + var(--space-2));
 }

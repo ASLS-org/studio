@@ -67,6 +67,21 @@ export function contextOf(target) {
 }
 
 /**
+ * What covers something playing, as a hover line: "Colour covered by Deep Blue (Ring)", one part
+ * per family and cue
+ *
+ * @param {Array<{family: String, name: String, group: ?String}>} coveredBy
+ *   (`Targets.read`, `coverNames`)
+ * @returns {String} empty when nothing covers it
+ */
+export function coverText(coveredBy) {
+  return (coveredBy || []).map(({ family, name, group }) => {
+    const what = FAMILY_LOOKS[family]?.label || family;
+    return `${what} covered by ${name}${group ? ` (${group})` : ''}`;
+  }).join('; ');
+}
+
+/**
  * What a target plays, when it plays something: a cue's type, a chase, a Master row
  *
  * @param {Object} target a target

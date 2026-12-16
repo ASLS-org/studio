@@ -118,7 +118,7 @@ const drives = (kind) => (kind === WIDGET_KINDS.BUTTON
 
 /** A new widget's settings */
 const NEW_WIDGET = {
-  kind: WIDGET_KINDS.BUTTON, target: null, mode: BUTTON_MODES.TOGGLE, label: null, color: null,
+  kind: WIDGET_KINDS.BUTTON, target: null, mode: BUTTON_MODES.CUE, label: null, color: null,
 };
 
 /**
@@ -151,8 +151,12 @@ export default {
     return {
       kindKeys: Object.values(WIDGET_KINDS),
       kindOptions: Object.values(WIDGET_KINDS).map((k) => KIND_NAMES[k]),
-      modeKeys: [BUTTON_MODES.TOGGLE, BUTTON_MODES.HOLD],
-      modeOptions: ['Toggle: acts once per press', 'Hold: acts while held'],
+      modeKeys: [BUTTON_MODES.CUE, BUTTON_MODES.TOGGLE, BUTTON_MODES.HOLD],
+      modeOptions: [
+        'As the cue: held for a Temporary cue, else once per press',
+        'Toggle: acts once per press',
+        'Hold: acts while held',
+      ],
       /**
        * The target picker shown
        */
@@ -263,7 +267,7 @@ export default {
       else if (index <= PALETTE.length) [, this.draft.color] = PALETTE[index - 1];
     },
     /**
-     * A target chosen; a Temporary cue's button holds
+     * A target chosen (a button's mode As the cue follows it)
      *
      * @public
      * @param {Object} target
@@ -271,9 +275,6 @@ export default {
     setTarget(target) {
       if (!target) return;
       this.draft.target = target.address;
-      if (this.draft.kind === WIDGET_KINDS.BUTTON && target.temporary) {
-        this.draft.mode = BUTTON_MODES.HOLD;
-      }
     },
     /**
      * A kind chosen: a target it can't drive is let go

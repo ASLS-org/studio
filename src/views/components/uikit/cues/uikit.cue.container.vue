@@ -42,7 +42,10 @@
             :key="'A' + chaseIndex"
             class="uikit_chase master"
             :style="{ top: `${chaseIndex * rowHeight}px` }"
-            :class="{ playing: masterPlayingRow == chaseIndex }"
+            :class="{
+              playing: masterPlayingRow == chaseIndex,
+              waiting: masterPlayingRow == chaseIndex && !!rowState?.waiting,
+            }"
           >
             <p class="uikit_chase_title">
               C - {{ chaseIndex }}
@@ -97,7 +100,11 @@
             :key="'B' + chaseIndex"
             class="uikit_chase"
             :style="{ background: chase.color, top: `${chase.id * rowHeight}px` }"
-            :class="{ playing: live(chase.state), selected: selectedChaseId === chase.id }"
+            :class="{
+              playing: live(chase.state),
+              waiting: live(chase.waiting),
+              selected: selectedChaseId === chase.id,
+            }"
             @mousedown="(e) => startDragChase(e, chase)"
             @mouseup="(e) => stopDragChase(e, chase)"
             @click.stop="selectChase(chase)"
@@ -186,6 +193,16 @@
           label="blackout"
           toggleable
         />
+        <!-- Release: the cues played by hand turn off, the stage goes back to the chases (the
+          master column's: every group's, as its Blackout is DBO) -->
+        <uk-button
+          style="width: 90px"
+          label="release"
+          :title="master
+            ? 'Turn off every cue played by hand, in every group: back to the chases'
+            : 'Turn off the cues played by hand: back to the chase'"
+          @click="release"
+        />
       </uk-flex>
     </div>
   </div>
@@ -195,6 +212,7 @@
 import LiveMixin from '@/views/mixins/live.mixin';
 import { toRaw } from '@/models/utils/reactivity';
 import { CHASE_ROW_HEIGHT } from '@/views/utils/geometry';
+import Targets from '@/models/DMX/targets';
 
 export default {
   name: 'UkCueContainer',
@@ -261,6 +279,16 @@ export default {
      */
     masterPlayingRow() {
       return this.live(this.$show.master.playingRow);
+    },
+    /**
+     * The playing Master row's state (waiting), read live; null when no row plays
+     *
+     * @type {?Object}
+     */
+    rowState() {
+      const row = this.masterPlayingRow;
+      if (!this.master || row < 0) return null;
+      return this.live(Targets.read(this.$show, `lighting.master.row.${row}`));
     },
     /**
      * What the knob and Blackout drive: a group's dimmer knob and Blackout, or on the master
@@ -427,6 +455,16 @@ export default {
      */
     toggle(chase) {
       this.group.toggleChase(chase);
+    },
+    /**
+     * Release (the master column: Release all): cues played by hand turn off
+     *
+     * @public
+     */
+    release() {
+      if (this.master) this.$show.release();
+      else this.group.release();
+      this.$liveTicker.bump();
     },
     /**
      * Toggles whole master row of chases state ON/OFF
@@ -632,6 +670,19 @@ export default {
 }
 .uikit_chase.master {
   border: none !important;
+}
+/* Pressed, not begun (its Quantize, or the show paused): its stop icon fades softly in and out
+   until it begins */
+.uikit_chase.waiting .uikit_chase_icon {
+  animation: uikit_chase_wait 0.7s ease-in-out infinite alternate !important;
+}
+@keyframes uikit_chase_wait {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.25;
+  }
 }
 .uikit_chase.master .uikit_chase_title {
   cursor: auto;

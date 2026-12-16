@@ -57,7 +57,7 @@ views/
   playback outside Vue: read them through `views/mixins/live.mixin.js` (`live(value)`), which
   refreshes with `$liveTicker` (25 Hz while playing; `$liveTicker.bump()` after edits).
 - **Modes** (`$view.mode`, `MODES` in `view.state.js`): Program, Console (Timeline later), chosen
-  on the rail (`fragments/rail/`, Alt+digit). The mode is the one `$view` value kept on the device
+  on the rail (`fragments/rail/`, Alt+digit), each lit in its own `color` (never a family's). The mode is the one `$view` value kept on the device
   (`localStorage` `asls.app.mode`), never in the show. `app.activity.vue` keeps one layout tree:
   the visualizer is never unmounted or moved (its WebGL state survives), Program's regions are
   hidden with `v-show` inside `app.live.region.vue`, whose live widgets stop refreshing while
@@ -137,7 +137,11 @@ views/
   (`consolePageId`, `consoleLocked`, kept on the device); layout edits go through
   `models/DMX/console.model.js` in `History.step`s, playing goes through `Targets` and is never
   an undo step. A widget's Target field is an `external` `uk-select-input` opening the target
-  picker popup.
+  picker popup. A key shows Off, On, Waiting (LED pulsing) and Covered (dimmed, its title naming
+  what covers it); a press on a covered target asserts it (`Targets.press`). Its mode **As the
+  cue** (`BUTTON_MODES.CUE`, default) holds a Temporary cue and toggles anything else. Covered is
+  shown on console keys only (playback decisions D1–D10, `openspec/epics/console.md`); the group
+  pool shows waiting chases (a soft icon fade) and Release.
 - The patch bay lists top-level media items (DMX universes; other media types later, added
   through its **New** popup, `popup.media.vue`), each unfolding to its fixtures.
 - `uk-popup` opens in the injected `popupHost` element when one is provided (the manual's
