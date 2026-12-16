@@ -76,6 +76,14 @@ class Channel {
      */
     this.snap = false;
     /**
+     * How far the stage was from the merge's blend at the last hand-over of its slot
+     * (models/DMX/claims.js `anchor`): added back, shrinking to 0 by the fade's end, so a fade
+     * starts where the stage is. Runtime only
+     *
+     * @type {Number}
+     */
+    this.fadeOffset = 0;
+    /**
      * A value set by hand in the universe view (models/DMX/programmer.js), DMX 0-255, else null.
      * It goes out instead of what playback writes, until cleared. Runtime only.
      *

@@ -143,6 +143,55 @@ function valueOf(token, channel) {
 }
 
 /**
+ * The merge's blend of a slot's channel at a fade factor: the top's value (rest when nobody holds
+ * it), faded from what is under it (else rest while the top fades out, else the stage when the
+ * slot last changed hands). A snap channel takes the top's value at once
+ *
+ * @param {Object} slot
+ * @param {Object} channel one of its channels
+ * @param {Number} k the fader's factor
+ * @returns {Number}
+ */
+function blend(slot, channel, k) {
+  const { top, under } = slot;
+  const rest = channel.family === FAMILIES.INTENSITY ? channel.restValue : channel.fromValue;
+  const target = top ? valueOf(top, channel) : rest;
+  if (k >= 1 || channel.snap) return target;
+  let base = channel.fromValue;
+  if (under) base = valueOf(under, channel);
+  else if (top && top.releasing) base = rest;
+  return base + (target - base) * k;
+}
+
+/**
+ * The fader's factor of a slot: 1 when nothing fades it
+ *
+ * @param {Object} slot
+ * @returns {Number}
+ */
+function faderOf(slot) {
+  const { fader } = slot;
+  return fader && fader.alive ? fader.factor : 1;
+}
+
+/**
+ * A hand-over of a slot (a new top, a top fading out, a top fading back in): each fading channel
+ * keeps how far the stage is from the new blend, so the fade starts where the stage is; `settle`
+ * shrinks it to nothing by the fade's end
+ *
+ * @param {Object} slot
+ */
+function anchor(slot) {
+  const k = faderOf(slot);
+  slot.k0 = k;
+  const { channels } = slot;
+  for (let j = 0; j < channels.length; j++) {
+    const channel = channels[j];
+    channel.fadeOffset = channel.snap ? 0 : current(channel) - blend(slot, channel, k);
+  }
+}
+
+/**
  * Removes an item from an array, if there
  *
  * @param {Array} list
@@ -405,6 +454,7 @@ const Claims = {
     if (token.releasing !== token.wasReleasing) {
       token.wasReleasing = token.releasing;
       if (token.releasing) this.handBack(token);
+      else this.fadeBack(token);
     }
   },
 
@@ -493,7 +543,10 @@ const Claims = {
     this.tokens.forEach((token) => { token.alive = false; });
     this.tokens.clear();
     this.pendingOff.clear();
-    this.liveSlots.forEach((slot) => { slot.live = false; });
+    this.liveSlots.forEach((slot) => {
+      slot.live = false;
+      slot.channels.forEach((channel) => { channel.fadeOffset = 0; });
+    });
     this.liveSlots.length = 0;
     this.writer = null;
   },
@@ -509,22 +562,24 @@ const Claims = {
     const slots = this.liveSlots;
     for (let i = slots.length - 1; i >= 0; i--) {
       const slot = slots[i];
-      const { top, under, fader } = slot;
-      const k = fader && fader.alive ? fader.factor : 1;
+      const { top } = slot;
+      const k = faderOf(slot);
       const releasing = !!top && top.releasing;
+      // How much of a hand-over's correction is left: all of it at the hand-over, none at the
+      // fade's end (0 when fading out, 1 when fading in)
+      let left = 0;
+      if (releasing) left = slot.k0 > 0 ? k / slot.k0 : 0;
+      else left = slot.k0 < 1 ? (1 - k) / (1 - slot.k0) : 0;
+      if (left > 1) left = 1;
       const { channels } = slot;
       for (let j = 0; j < channels.length; j++) {
         const channel = channels[j];
-        const rest = channel.family === FAMILIES.INTENSITY ? channel.restValue : channel.fromValue;
-        const target = top ? valueOf(top, channel) : rest;
-        let value = target;
         // A snap channel (a wheel, a shutter) never fades: the top's value at once while it fades
         // in, still its value while it fades out (the next top's once it has let go)
-        if (k < 1 && !channel.snap) {
-          let base = channel.fromValue;
-          if (under) base = valueOf(under, channel);
-          else if (releasing) base = rest;
-          value = base + (target - base) * k;
+        let value = blend(slot, channel, k);
+        if (channel.fadeOffset !== 0) {
+          if (left > 0) value += channel.fadeOffset * left;
+          else channel.fadeOffset = 0;
         }
         writeChannel(channel, value);
       }
@@ -532,6 +587,7 @@ const Claims = {
         // At rest: free for edits until a cue takes it again
         slot.live = false;
         slot.fader = null;
+        for (let j = 0; j < channels.length; j++) channels[j].fadeOffset = 0;
         slots[i] = slots[slots.length - 1];
         slots.pop();
       }
@@ -615,6 +671,7 @@ const Claims = {
       // that left
       if (f !== FAMILIES.INTENSITY && prev) slot.keptFrom = prev.cue;
     }
+    anchor(slot);
     if (!slot.live) {
       slot.live = true;
       this.liveSlots.push(slot);
@@ -656,6 +713,19 @@ const Claims = {
     slot.under = best;
     slot.fader = token;
     for (let j = 0; j < channels.length; j++) channels[j].fromValue = current(channels[j]);
+    anchor(slot);
+  },
+
+  /**
+   * A token fading out is played again: each slot it holds fades back in from the stage
+   *
+   * @private
+   * @param {ClaimToken} token
+   */
+  fadeBack(token) {
+    token.slots.forEach((slot) => {
+      if (slot.top === token) anchor(slot);
+    });
   },
 
   /**

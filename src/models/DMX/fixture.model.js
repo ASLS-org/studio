@@ -920,6 +920,9 @@ class Fixture {
           live: false,
           // The cue whose value it keeps once nobody holds it (Colour, Position, Beam)
           keptFrom: null,
+          // The fader's factor at its last hand-over (Claims.anchor): its channels' fade
+          // corrections shrink from there to the end of the fade
+          k0: 1,
         });
       }
       slots[channel.family].channels.push(channel);
