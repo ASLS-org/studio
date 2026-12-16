@@ -171,7 +171,23 @@ function blend(slot, channel, k) {
  */
 function faderOf(slot) {
   const { fader } = slot;
-  return fader && fader.alive ? fader.factor : 1;
+  if (!fader || !fader.alive) return 1;
+  return slot.inverse ? 1 - fader.factor : fader.factor;
+}
+
+/**
+ * Whether a token holds its family in its group for a slot: it tops its group's stack, or it is
+ * next under a top fading out that doesn't reach the slot's fixture (it shows again as that fades)
+ *
+ * @param {ClaimToken} token
+ * @param {Object} slot
+ * @returns {Boolean}
+ */
+function heads(token, slot) {
+  const stack = token.stage[slot.family];
+  if (stack[0] === token) return true;
+  const head = stack[0];
+  return !!head && head.releasing && stack[1] === token && !slot.cands.includes(head);
 }
 
 /**
@@ -527,6 +543,7 @@ const Claims = {
         for (let j = 0; j < slot.channels.length; j++) {
           slot.channels[j].fromValue = current(slot.channels[j]);
         }
+        anchor(slot);
       }
     });
     this.refresh(affected, token.stage);
@@ -638,10 +655,14 @@ const Claims = {
     let best = null;
     for (let i = 0; i < cands.length; i++) {
       const token = cands[i];
-      if (token.stage[f][0] === token && (!best || outranks(token, best))) best = token;
+      if (heads(token, slot) && (!best || outranks(token, best))) best = token;
     }
     const prev = slot.top;
-    if (best === prev) return;
+    if (best === prev) {
+      // Still fading out: what it hands back to may have changed (a look under it came back)
+      if (best && best.releasing) this.retarget(slot, best);
+      return;
+    }
     // A holder that ended its fade-out landed on what it handed back to: keep that value (the
     // stage may not have been written at the fade's end yet)
     const handedBack = !!prev && !prev.alive && prev.releasing;
@@ -660,6 +681,21 @@ const Claims = {
       slot.keptFrom = null;
       slot.under = prev && prev.alive ? prev : null;
       slot.fader = best;
+      slot.inverse = false;
+      const head = best.stage[f][0];
+      // Shown again under a top fading out that doesn't reach this fixture: it comes back along
+      // that fade-out
+      if (head !== best) {
+        slot.fader = head;
+        slot.inverse = true;
+      }
+      // Its group's family went to a cue that doesn't reach this fixture, so another group's
+      // cue shows again: it comes back along that cue's fade-in (as a slot left to rest does)
+      const taker = prev && prev.alive ? prev.stage[f][0] : null;
+      if (head === best && taker && taker !== prev && taker !== best && taker.alive
+        && best.factor > 0.99 && taker.factor < 0.99) {
+        slot.fader = taker;
+      }
       if (best.releasing) this.retarget(slot, best);
     } else {
       // Its group's family went to a cue that doesn't reach this fixture: it rests along that
@@ -667,6 +703,7 @@ const Claims = {
       const taker = prev && prev.alive ? prev.stage[f][0] : null;
       slot.under = null;
       slot.fader = taker && taker !== prev ? taker : null;
+      slot.inverse = false;
       // Intensity goes back to its start values; the other families keep the value of the cue
       // that left
       if (f !== FAMILIES.INTENSITY && prev) slot.keptFrom = prev.cue;
@@ -689,6 +726,25 @@ const Claims = {
     token.slots.forEach((slot) => {
       if (slot.top === token) this.retarget(slot, token);
     });
+    this.revealUnder(token);
+  },
+
+  /**
+   * A group top starting (or stopping) to fade out: the fixtures it doesn't reach show the look
+   * under it again along its fade-out (or go back to rest)
+   *
+   * @private
+   * @param {ClaimToken} token
+   */
+  revealUnder(token) {
+    const affected = new Set();
+    for (let f = 0; f < FAMILY_COUNT; f++) {
+      if (token.families[f] && token.stage[f][0] === token) {
+        this.stackSlots(token.stage[f], f, affected);
+      }
+    }
+    token.slots.forEach((slot) => affected.delete(slot));
+    if (affected.size) this.refresh(affected, token.stage);
   },
 
   /**
@@ -712,6 +768,7 @@ const Claims = {
     }
     slot.under = best;
     slot.fader = token;
+    slot.inverse = false;
     for (let j = 0; j < channels.length; j++) channels[j].fromValue = current(channels[j]);
     anchor(slot);
   },
@@ -726,6 +783,7 @@ const Claims = {
     token.slots.forEach((slot) => {
       if (slot.top === token) anchor(slot);
     });
+    this.revealUnder(token);
   },
 
   /**

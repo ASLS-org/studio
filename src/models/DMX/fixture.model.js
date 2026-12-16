@@ -923,6 +923,8 @@ class Fixture {
           // The fader's factor at its last hand-over (Claims.anchor): its channels' fade
           // corrections shrink from there to the end of the fade
           k0: 1,
+          // Its fader counts down (Claims.faderOf): a look shown again as a cue above it fades out
+          inverse: false,
         });
       }
       slots[channel.family].channels.push(channel);
