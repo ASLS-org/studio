@@ -81,6 +81,9 @@ playing a cue, holding a flash, starting a chase or a section. There is no prior
   its families back when you stop it. A chase is never turned off by a cue: it is only covered.
 - **Turning a cue off** hands each of its families to what is still playing under it, else lets
   them rest.
+- **Fades start where the stage is.** Stop a cue halfway through its fade, press it again while it
+  fades out, or start another over it mid-fade: each fade carries on from what the fixtures show,
+  never jumping (wheels and shutters still switch at once).
 - **A family nobody holds rests.** Intensity goes back to where the fixture started (its dimmer
   at 0, its shutter as its file sets it), whatever a recorded or opened scene left there;
   colour, position and beam stay as they were when their last

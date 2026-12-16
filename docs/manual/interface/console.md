@@ -16,7 +16,7 @@ knob moves that knob. Widgets always play, whether the console is locked or not.
 
 | Widget | Bound to | To play it |
 | --- | --- | --- |
-| **Button** | A cue, a chase, a section, **GO** or **Back**, a group's **Isolate**, **Blackout** or **Release**, **DBO**, **Release all**, **Play/Pause**, **Tap**, **Snap** | Click or touch it. In **Toggle** mode each press acts once (start, then stop); in **Hold** mode it acts while you hold it and acts back when you let go; **As the cue** (the default) holds a **Temporary** cue and toggles anything else |
+| **Button** | A cue, a chase, a section, **GO** or **Back**, a group's **Isolate**, **Blackout** or **Release**, **DBO**, **Release all**, **Play/Pause**, **Tap**, **Snap** | Click or touch it. In **Toggle** mode each press acts once (start, then stop); in **Hold** mode it acts while you hold it and acts back when you let go (a cue already playing stays on); **As the cue** (the default) holds a **Temporary** cue and toggles anything else |
 | **Fader** | A group's knob, the grand master, the BPM, the **Fade master** | Drag up or down anywhere on it, or scroll over it |
 | **Knob** | The same as a fader | Drag up or down anywhere on it, or scroll over it |
 
@@ -37,9 +37,10 @@ Its **light**, at the top right, tells you its target's state:
 | Pressed in, dimmed, light dim | Its target plays but shows nothing: what you pressed after it holds everything it plays. Rest the pointer on it to read what covers it |
 
 A press does what the button shows: it starts its target when off, cancels it while it waits,
-stops it when on, and when it is covered, **asserts** it: it takes the stage back, where it has got
-to, without restarting (what covered it turns off if it is **Replace**, and plays under it if it is
-**Layer**). Press again to stop it.
+stops it when on, and when it is covered, **asserts** it: it takes the stage back (what covered
+it turns off if it is **Replace**, and plays under it if it is **Layer**). A cue fades back in over
+its Fade In (or the Fade master's time) from the look on stage; a chase or a section shows again
+where it has got to, without restarting. Press again to stop it.
 
 ## Timing Changes Live
 

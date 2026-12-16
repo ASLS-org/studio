@@ -6,7 +6,7 @@ The terms this manual uses, in alphabetical order.
 | --- | --- |
 | **Address** | Where a fixture listens in its universe: the first of its channels, from 1 to 512 as on the fixture's display. [Patching](/programming/patching#patch-settings) |
 | **Art-Net** | A protocol that carries DMX universes over a computer network. Studio's gateway sends it; an Art-Net node turns it back into DMX on a cable. [Outputs](/rig/outputs) |
-| **Assert** | What a press on a console button does when its target is covered: it takes the stage back, as if pressed now, where it has got to. [The Console](/interface/console#playing-the-console) |
+| **Assert** | What a press on a console button does when its target is covered: it takes the stage back, as if pressed now; a cue fades back in from the stage, a chase shows again where it has got to. [The Console](/interface/console#playing-the-console) |
 | **Bar** | Four beats. Cue and chase durations are counted in bars, so they follow the tempo: at 120 BPM a bar lasts 2 s. [Timing](/concepts/timing) |
 | **Blind** | How the cue pool programs: a click on a cue opens it without playing it, and editing a cue that isn't playing doesn't change the stage; its play button plays it. [Programming blind](/programming/scenes#programming-blind) |
 | **BPM** | Beats per minute: the show's tempo, set in the toolbar or with **Tap Tempo**. [Timing](/concepts/timing) |
