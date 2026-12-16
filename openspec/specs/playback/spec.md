@@ -73,8 +73,9 @@ family doesn't cover SHALL rest in that family.
 ### Requirement: Replace turns off what it takes over
 
 A cue SHALL turn off by itself once each family it uses is held in its group by a **Replace** cue
-started after it, when those have faded in. A cue that still holds a family
-SHALL keep playing. A turned-off cue SHALL NOT come back when the Replace cues stop.
+pressed after it, when those have faded in. A cue that still holds a family SHALL keep playing. A
+turned-off cue SHALL NOT come back when the Replace cues stop. A chase's item SHALL only be turned
+off by the chase's own later items (see chases); cues pressed by hand cover it.
 
 #### Scenario: Second effect over the first
 
@@ -106,8 +107,8 @@ Deleting a playing cue and stopping a chase SHALL hand back the same way.
 ### Requirement: Shared fixtures across groups
 
 When cues of different groups hold the same family on a fixture, the fixture SHALL follow the one
-started last. Each cue SHALL keep the family on its other
-fixtures.
+pressed last (a chase's items with their chase's press). Each cue SHALL keep the family on its
+other fixtures.
 
 #### Scenario: A group inside another
 
@@ -207,9 +208,8 @@ are made. Its play button SHALL play and stop it with its fades.
 
 Cue Settings SHALL show, in two columns, the cue's **Family** and its **Mode** (Replace or Layer,
 saved as before: Absolute is Replace, Relative is Layer), each with a hint when the pointer rests on
-it. Cues SHALL
-have no priority: among the cues holding a family, the one started last wins, and a priority saved
-by an older show SHALL be ignored.
+it. Cues SHALL have no priority: among the cues holding a family, the one pressed last wins, and a
+priority saved by an older show SHALL be ignored.
 
 #### Scenario: Older cue's mode
 
@@ -523,3 +523,41 @@ part of its range strobes.
   strobe and its pan from 0° to 90°
 - **WHEN** the fade is a quarter through
 - **THEN** the shutter sends the strobe value and the pan is about a quarter of the way
+
+### Requirement: The last press wins
+
+Among the cues holding a family, the one **pressed** last SHALL win. A press is the operator's
+action: playing a cue (its play button, a console button, a target), holding a Temporary cue, or
+starting a chase or a Master row. A chase or Master row SHALL count as pressed once, when it is
+pressed, even when it begins later on its Quantize: every item of it SHALL take its families with
+that press, so a loop or a later item never takes over from something pressed after it. Within a
+chase, its items SHALL follow each other as they start.
+
+#### Scenario: An override stays through the loop
+- **GIVEN** a Loop chase in group Ring playing a red Colour item at bar 1 of each loop
+- **WHEN** the operator plays a blue Colour scene of Ring by hand, and the chase loops
+- **THEN** Ring stays blue: the red item doesn't take Colour back
+
+#### Scenario: A chase pressed after a cue
+- **GIVEN** a blue Colour scene of Ring playing, started by hand
+- **WHEN** the operator starts a chase of Ring whose items play Colour
+- **THEN** its Colour items take Colour over, and the blue scene turns off once they have faded
+  in (it is Replace)
+
+#### Scenario: Pressed, not begun
+- **GIVEN** a chase on Quantize **1/1**, pressed half a bar before the next bar
+- **WHEN** the operator plays a Colour scene by hand before that bar
+- **THEN** the scene keeps Colour when the chase begins on the bar
+
+### Requirement: Letting go reveals what's underneath
+
+A chase covered by cues pressed after it SHALL keep running underneath: its items SHALL keep
+playing, holding nothing on stage, and a cue pressed by hand SHALL NOT turn a chase's item off.
+When the covering cues stop, each family SHALL go back to the chase's item playing at that moment,
+where it has got to, blending over the stopped cue's Fade Out.
+
+#### Scenario: Back to the chase mid-item
+- **GIVEN** a chase of Ring whose 4-bar red Colour item plays, covered by a blue Colour scene
+  pressed by hand
+- **WHEN** the operator stops the blue scene at bar 2 of the item
+- **THEN** Ring blends back to red over the scene's Fade Out, and the item goes on to its end

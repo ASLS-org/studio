@@ -2,8 +2,8 @@
 
 Branch: `epic/console` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-14):** units 1 to 3 archived; units 4 and 5 proposed. Each unit refines its specs,
-design and tasks on its own branch, starting with screen mockups (sketch before building).
+**Status (2026-12-16):** units 1 to 4 archived; units 5 to 7 proposed. Each unit refines its specs, design and tasks on its own branch, starting with screen
+mockups (sketch before building).
 
 ## Goal
 
@@ -37,13 +37,42 @@ the two foundations both modes share: a mode switch and one list of control targ
   over the visualizer in Edit; Pad and Button merged into one kind (Toggle or Hold).
 - **Saved with the show and undoable**, like any show edit. Playing a widget is never an undo
   step and never marks the show unsaved.
-- **Three playback rules** (explored 2026-12-14 against grandMA, Eos, Hog, MagicQ, Titan and
-  Ableton's Session view, for `clarify-playback-rules`): last pressed wins; a chase or Master
-  row counts as pressed once, when pressed, so its steps and loops never take over from a later
-  press; a covered chase keeps running and shows again when the override stops. **Release** per
-  group and for the show. Operator-set priorities were rejected as a learning curve; greying out
-  incompatible widgets too: every control stays usable and its state (Off, On, Covered, Waiting)
-  says what it does, the same in the console, group pool and cue pool.
+### The show model (rethought 2026-12-15, with the user)
+
+Studio had the right pieces (groups, family cues, bar chases, rows, masters) but each level replaced
+by its own scope (a cue its family, a chase its group, a row the show), and the show itself had no
+object. Explored against grandMA, Eos, Hog, MagicQ, Onyx, Titan, Lightkey and Ableton; the
+decisions keep the concepts few, so beginners still read the show at a glance.
+
+- **D1 · Last press wins, everywhere.** Each family goes to what the operator pressed last; a
+  chase or Master row is one press, at the press (not its Quantize), and its items rank with it,
+  so a loop never takes over from a later press (unit 4).
+- **D2 · Chases of a group play together.** A chase stops by itself when chases pressed later
+  hold, Replace and faded in, every family it plays (as Hog releases an overridden list); cues
+  played by hand only cover it, and stopping them reveals it. Rejected: one chase per group
+  (Ableton's track rule; lights merge per family), a per-chase "exclusive" option (unit 4).
+- **D3 · No override tier.** Overrides are presses: Replace cues get replaced by a later press,
+  Layer cues sleep under it (their console key shows Covered and one press asserts them back),
+  Hold keys stay on top while held, Release gives everything back. Rejected: an Override layer
+  above chases (a concept with its own failure: a forgotten override pinning the stage) (unit 4).
+- **D4 · Sections.** Master rows become named, coloured, ordered **Sections**, the show's running
+  order, with GO and Back targets; an empty cell is explicit: **stop** (default, as today) or
+  **keep**; launching a section is one press handing over group by group (unit 5).
+- **D5 · Sections stay positional.** A cell is the chase on that row (Ableton's session grid);
+  reuse is a duplicate. Rejected: sections referencing chases (abstract in a grid) (unit 5).
+- **D6 · No Look object.** A look is a one-step chase; **Record → New chase** captures the stage
+  in one click, a lane per family (unit 6). Rejected: a Look type (a second word for one thing).
+- **D7 · The group pool is the session grid.** Groups as columns, sections as rows, several lit
+  cells per column, waiting cells blinking, Release under each column; the Timeline is its
+  arrangement view, on the same clips (unit 5 for the section header; the timeline epic).
+- **D8 · Covered on console keys only.** Other chases taking a chase stop it (D2), so a lit chase
+  doing nothing only happens under hand cues covering everything; who holds what stays on
+  demand where values are (channel sources, the cue pool's NOW), as on the desks. Rejected:
+  darkened cells, per-family marks on clips, outlines on stage (the visualizer is optional).
+- **D9 · The surface decides flash or toggle.** A key's mode is **As the cue** (default: Hold
+  for a Temporary cue), **Toggle** or **Hold** (unit 4).
+- **D10 · Vocabulary.** Master rows become **Sections** in the UI and the manual; their
+  addresses (`lighting.master.row.<n>`) stay, so bindings don't break (unit 5).
 - **Where it plays can override how** (`add-live-timing`): fade times come from the button or
   chase item if set, else the live Fade master (in bars) if not at *Cue*, else the cue's own
   fades. Buttons carry times only (curves stay the cue's, edited in Program); Hold buttons snap
@@ -56,13 +85,16 @@ the two foundations both modes share: a mode switch and one list of control targ
 | 1 | `add-app-modes` | A mode rail (Program, Console; Timeline later), a layout per mode, the visualizer in all; the mode per device; Alt+digit shortcuts | Archived (branch `feat/add-app-modes`, PR into `epic/console`) |
 | 2 | `add-control-targets` | The show's playback controls as addressable targets (kind, live state), driven by the app's own rules; a permanent hidden id per cue and chase, so bindings follow them | Archived (branch `feat/add-control-targets`, stacked on 1) |
 | 3 | `add-console` | Pages of buttons (Toggle, Hold), faders and knobs on a grid of cells, bound to targets; unlocked editing (double-click to add, bar to move, corner to resize, popup with a target picker), Lock; saved and undoable; a demo page | Archived (branch `feat/add-console`, stacked on 2) |
-| 4 | `clarify-playback-rules` | Last pressed wins; chase steps aren't presses; letting go reveals the chase underneath; Release targets; Off / On / Covered / Waiting shown alike everywhere | Proposed |
-| 5 | `add-live-timing` | The timing ladder (button or item → Fade master → cue); a button's Fade; Fade master and Snap targets; Hold buttons snap | Proposed |
+| 4 | `clarify-playback-rules` | D1, D2, D3, D8, D9: last press wins, chase steps aren't presses, a covered chase reveals, chases of a group play together (auto-stop when taken entirely), Release, console keys Covered (Assert) and Waiting, waiting cells, a key's mode As the cue | Archived (branch `feat/clarify-playback-rules`, stacked on 3) |
+| 5 | `add-sections` | D4, D5, D7, D10: Master rows as named, coloured, ordered Sections; stop or keep per empty cell; GO and Back targets; the session grid's section header | Proposed (mockups first) |
+| 6 | `add-record-chase` | D6: Record → New chase from the stage, a lane per family | Proposed |
+| 7 | `add-live-timing` | The timing ladder (button or item → Fade master → cue); a button's Fade; Fade master and Snap targets; Hold buttons snap | Proposed |
 
 ## Order and dependencies
 
 - 1 and 2 are independent; 3 needs both; 4 needs 3 (Covered on buttons, after Waiting); 5 needs
-  4 (a release fades by the ladder).
+  4 (a section press is one press, chases play together); 6 needs 4 (a recorded chase layers);
+  7 needs 4 (a release fades by the ladder) and 5 (GO's timing).
 - The timeline epic needs unit 1 (its mode) and unit 2 (timelines become targets), so this epic
   goes into `develop` first.
 - Each unit runs lint and its own `app:check` scenarios; the full `app:check` and
@@ -70,9 +102,9 @@ the two foundations both modes share: a mode switch and one list of control targ
 
 ## Open questions (settled when a unit is refined)
 
-- Unit 4: how Covered looks on each surface (mockups first); whether a Master row's press
-  also releases hand-fired cues in the groups it starts.
-- Unit 5: the Fade master's steps and where it sits on the demo console.
+- Unit 5: the section header's look (mockups first); what GO does past the last section (stop,
+  or nothing); whether GO also takes a section's own Quantize or each chase's.
+- Unit 7: the Fade master's steps and where it sits on the demo console.
 
 ## Candidates (not planned yet)
 

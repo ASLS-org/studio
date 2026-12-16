@@ -1,6 +1,6 @@
 # Proposal
 
-Epic: `openspec/epics/console.md`, unit 5.
+Epic: `openspec/epics/console.md`, unit 7.
 
 ## Why
 

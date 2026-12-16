@@ -12,8 +12,10 @@ app's own controls. The console and, later, controller mapping and WSC control u
 The show SHALL offer one list of control targets, rebuilt from the show whenever it is read:
 - every cue of every group, and every chase of every group (kind **trigger**);
 - every Master row that holds a chase in at least one group (kind **trigger**);
-- each group's knob (kind **level**, DMX 0–255), Isolate and Blackout (kind **toggle**);
-- the grand master (kind **level**, DMX 0–255) and DBO (kind **toggle**);
+- each group's knob (kind **level**, DMX 0–255), Isolate and Blackout (kind **toggle**), and
+  Release (kind **trigger**);
+- the grand master (kind **level**, DMX 0–255), DBO (kind **toggle**) and Release all (kind
+  **trigger**);
 - Play/Pause (kind **toggle**), Tap (kind **trigger**) and BPM (kind **level**, 20 to 300 BPM).
 Each target SHALL have an address, a name as the app shows it (a cue's or chase's name with its
 group's, "Master row 3", "Ring · Knob", "Grand master") and, for a group's targets, the group's
@@ -24,7 +26,8 @@ targets.
 - **GIVEN** the demo show
 - **WHEN** the targets are listed
 - **THEN** every cue and chase of every group, every Master row with a chase, each group's knob,
-  Isolate and Blackout, the grand master, DBO, Play/Pause, Tap and BPM are listed once each
+  Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap and BPM are
+  listed once each
 
 ### Requirement: Addresses last
 A target's address SHALL stay the same across save and load, renames, reordering (a chase
@@ -55,6 +58,10 @@ Driving a target SHALL have exactly the effect of the app's own control, with th
   released;
 - a chase: pressing it starts or stops it as its cell's play button does, on its Quantize;
 - a Master row: pressing it does what the row's button does;
+- a cue (not Temporary), a chase or a Master row playing covered: pressing it **asserts** it: it
+  ranks as pressed now and takes the stage back where it has got to, without restarting; what
+  covered it turns off if it is Replace, and plays under it otherwise;
+- Release: pressing it does what the group's **Release** does; Release all, every group's;
 - a level: setting it sets the knob, the grand master or the BPM to that value (clamped);
 - a toggle: pressing it flips it, as its button does;
 - Tap: pressing it taps the tempo, as **TAP TEMPO** does.
@@ -78,11 +85,18 @@ unsaved; setting the BPM SHALL behave as the BPM field does.
 - **THEN** Ring's knob shows 128, Ring's Intensity is sent at 128/255 of its value, and the show
   isn't marked unsaved
 
+#### Scenario: Assert a covered chase
+- **GIVEN** Sweep, a Colour chase of Ring, covered by a Replace Colour scene Blue played by hand
+- **WHEN** Sweep's target is pressed
+- **THEN** Sweep's item shows again where it had got to, Blue turns off, and Sweep keeps playing
+
 ### Requirement: Targets show their live state
 Each target SHALL report its live state as the app shows it: for a trigger, whether its cue,
 chase or Master row plays; for a toggle, whether it's on; for a level, its value. A chase or
 Master row started but not playing yet (waiting for its Quantize, or for the transport) SHALL
-also report that it waits. Reading the state SHALL cost nothing per tick when nobody reads it.
+also report that it waits. A cue, chase or Master row that plays while cues pressed after it hold
+every family it plays on stage SHALL report that it is covered, and by what, per family. Reading
+the state SHALL cost nothing per tick when nobody reads it.
 
 #### Scenario: A chase started from its cell
 - **WHEN** the operator starts chase Sweep from its cell in the group pool
@@ -92,3 +106,8 @@ also report that it waits. Reading the state SHALL cost nothing per tick when no
 - **GIVEN** chase Sweep with a Quantize of one bar, the show playing
 - **WHEN** the operator starts it mid-bar
 - **THEN** Sweep's target reports it playing and waiting until the bar ends, then playing only
+
+#### Scenario: A covered chase
+- **GIVEN** Sweep, a Colour-only chase of Ring, playing
+- **WHEN** a Colour scene Blue of Ring is played by hand
+- **THEN** Sweep's target reports it playing and covered, Colour by Blue

@@ -149,15 +149,24 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
     Position, Beam (else -1: newest writer wins). `Fixture.setupFamilies()` gives each fixture one
     raw **slot** per family. Family sets are arrays of 4 booleans (lint forbids bitwise ops).
   - **Tokens.** Each play (`cue(true)`, a chase item entering in `playItem`) takes a raw token
-    (`Claims.take(cue, { layer, temporary })`): start stamp (the newest wins; no priority), fade
-    state, and a `values` Map of what the cue last wrote. `Cue.play` wraps `update(t)` in
+    (`Claims.take(cue, { layer, temporary, stamp, chase })`): its rank is `(stamp, seq)`, the
+    **press** (`Claims.press()`: a cue played, a flash held, a chase or Master row started; a
+    chase's items pass its `press`, so steps and loops never outrank a later press) then take
+    order; no priority. Plus fade state and a `values` Map of what the cue last wrote. `Cue.play` wraps `update(t)` in
     `Claims.open/close`;
     `Fixture.setChannel` then only stores values (`Claims.write`), so skipped ticks keep them.
   - **Events, not ticks.** `close()` places a token in its group's `familyStacks` (newest
     first) and its slots when what it writes changes; `release()` takes it out. Each slot's
     `top` = the best group holder reaching that fixture; `under` = what it fades from or hands
     back to. A Replace token turns off cues it covers entirely once faded in (`pendingOff` →
-    `Cue.letGo`); Layer and Temporary tokens never do.
+    `Cue.letGo`); Layer and Temporary tokens never do, and a chase's tokens are only turned off
+    by their own chase's (a cue played by hand covers a chase, which runs on and shows again).
+  - **Owners.** A chase that begins places an owner token (`Claims.own`, no values, no slots,
+    ranked with its press) in its group's stacks for its Replace lanes' families: it holds them
+    between its steps too, so an earlier chase never shows through. Owners only cover (never
+    turn off, never turned off); released when the chase stops. `Group.handOver` stops a chase
+    whose owned families chases pressed later all own. `Claims.assert` re-ranks a token as
+    pressed now (a console press on a covered target); `covered` / `coverOf` are read by the UI.
   - **Settle.** `Live.update` calls `Claims.settle()` after the animations: one pass over
     `liveSlots`, blending top with under by the fader's factor, except snap channels
     (`channel.snap`: wheels, prism, shutters, macros; `families.js` `snapOf`, set by
@@ -196,19 +205,26 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
     Duration, fading out first when it has a Fade Out.
   - `cue()` on a running cue stops it, whatever the argument (the cue pool toggles with
     `cue(true)`).
-- **Chase items:** `Chase.update` calls `CueItem.update` → `Cue.playItem(t, lengthMS)` for the item
-  under the playhead, and `cue.endItem()` once the item is left (faded out: released; else its
-  token keeps its families until taken, the chase stops, or NOW naming it is clicked). It tags
-  `cue.itemChase` for NOW.
-  - An item token a Replace cue turns off (`Cue.letGo`) sets `itemCut`: the item stays off until
-    the cue's next item (re-taking at once made two overlapping Replace items swap every tick).
-  - The factor comes from `itemFades(lengthMS)`, the fades shrunk to fit; `itemOut` marks the
+- **Chase items:** chases of a group play together, so item state lives **per lane**, never on the
+  cue: each `CueItemPool` gets a raw `play` (`Cue.newPlay(chase)`: claim, active, time, length,
+  carry, out, cut). `Chase.update` calls `CueItem.update(t, continues, runsOn, play)` →
+  `Cue.playItem(..., play)` for the item under the playhead, and `cue.endItem(play)` once the
+  item is left (faded out: released; else its token keeps its families until taken, the chase
+  stops, or NOW naming it is clicked). The cue keeps its `plays`; `chaseActive`, `holdsItem`,
+  `claims` and `itemClaim` are getters over them; `play(token, t, factor, releasing)` passes the
+  fade state. Tokens carry their `chase` (NOW names it).
+  - An item token a later Replace item of its chase turns off (`Cue.letGo`) sets its play's
+    `cut`: the item stays off until the cue's next item (re-taking at once made two overlapping
+    Replace items swap every tick).
+  - The factor comes from `itemFades(lengthMS)`, the fades shrunk to fit; `play.out` marks the
     item's fade-out as releasing.
   - Items never call `cue()`. The timeline's item preview uses the same `itemFades`.
   - In a Loop chase an item reaching the end and its cue's item at tick 0 play as one
-    (`Chase.runsOn` / `continues`): same claim, no fade at the join, time carried (`itemCarry`),
+    (`Chase.runsOn` / `continues`): same claim, no fade at the join, time carried (`play.carry`),
     so a whole-loop look holds and an override on top stays on top. The wrap tick plays from 0.
-  - A chase stopped, by hand or at a One Shot end, releases its items' tokens.
+  - A chase stopped, by hand or at a One Shot end, releases its lanes' plays and its owner; the
+    cues' own plays by hand go on. `Group.release()` / `Show.release()` turn off cues played by
+    hand (Release).
 - **Pools:** `addRaw`, `addExisting`, `getFromId` (throws), `delete`, `clearAll`, plus a `listable`
   getter that shapes data for `uk-list`. New pools follow the same API.
 - **Ids:** numeric and unique per pool. Getters coerce with `Number(id)`. A fixture or universe
