@@ -8529,10 +8529,11 @@ SCENARIOS.smooth = async (page) => {
     const worst = { excess: 0 };
     let label = 'start';
     const id = Live.onFrame(() => {
-      const now = performance.now();
+      const now = Live.time;
       const values = channels.map((c) => c.value.DMX);
       if (last) {
-        const dt = now - last.t;
+        // At least one tick: the engine's clock moves by ticks
+        const dt = Math.max(now - last.t, 16.7);
         values.forEach((v, i) => {
           const excess = Math.abs(v - last.values[i]) - (8 + rate * dt);
           if (excess > worst.excess) {
@@ -8588,9 +8589,23 @@ SCENARIOS.smooth = async (page) => {
     await pause(bar * 0.3);
     hit(tungsten, 'tungsten back mid fade');
     await pause(bar * 1.3);
-    Live.offFrame(id);
     [tungsten, blue, red, cold].forEach((c) => { if (c.animationId != null) c.stopNow(); });
     [tungsten.relative, blue.relative] = modes;
+    [tungsten, blue].forEach((c) => { if (c.animationId != null) c.stopNow(); });
+    // A group's family taken by a cue that doesn't reach the wash, then let go: the wash rests
+    // along its fade-in and comes back along its fade-out
+    const dim = cue('Dim');
+    const swell = cue('Blinder Swell');
+    hit(dim, 'dim on the whole group');
+    await pause(bar * 2.5);
+    hit(swell, 'blinder swell takes the group (not the wash)');
+    await pause(bar * 1.5);
+    hit(swell, 'blinder swell let go: the wash comes back');
+    await pause(bar * 0.5);
+    r.comesBack = wash.channels.some((c) => /dimmer/i.test(c.type || '') && c.value.DMX > 0);
+    await pause(bar * 2);
+    Live.offFrame(id);
+    [dim, swell].forEach((c) => { if (c.animationId != null) c.stopNow(); });
     r.worst = worst;
     return r;
   });
@@ -8601,6 +8616,11 @@ SCENARIOS.smooth = async (page) => {
   );
   check('a covered cue pressed again fades back in from the stage', out.fadesBack, out);
   check('a Hold key on a look already on leaves it on at its release', out.holdKeeps, out);
+  check(
+    'a wash a group\'s newer cue doesn\'t reach comes back along that cue\'s fade-out, not at its end',
+    out.comesBack,
+    out,
+  );
 };
 
 /**
