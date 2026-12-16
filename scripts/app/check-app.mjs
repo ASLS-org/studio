@@ -13,8 +13,8 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, camera, outline, demo (rows, colours, camera, outline and demo open the
- *            real demo show, the others the test show)
+ *            colours, camera, outline, timing, demo (rows, colours, camera, outline, timing and
+ *            demo open the real demo show, the others the test show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -3846,16 +3846,16 @@ const SCENARIOS = {
       offered,
     );
 
-    // The master column has Blackout (DBO) and Release (every group's), no Isolate (masters); no
-    // HELD tile anywhere
+    // The master column has Back (◀, an icon) and GO where groups have Isolate, Blackout (DBO) and
+    // Release (every group's); no HELD tile anywhere
     const master = await ev(() => ({
       buttons: [...document.querySelectorAll('.group_pool .uikit_cue_container.master .uikit_button')]
         .map((e) => e.textContent.trim().toLowerCase()),
       held: document.querySelectorAll('.master_release').length,
     }));
     check(
-      'The master column has Blackout (DBO) and Release, no Isolate, and no tile shows HELD',
-      same(master.buttons, ['blackout', 'release']) && master.held === 0,
+      'The master column has Back and GO, Blackout (DBO) and Release, no Isolate, and no tile shows HELD',
+      same(master.buttons, ['', 'go', 'blackout', 'release']) && master.held === 0,
       master,
     );
     const errors = await ev(() => [...window.__check.errors, ...window.__appErrors]);
@@ -8092,7 +8092,7 @@ SCENARIOS.targets = async (page) => {
     const rows = new Set(groups.flatMap((g) => g.chasePool.chases.map((c) => c.id))).size;
     return {
       count: targets.length,
-      expected: cues + chases + groups.length * 4 + rows + 8,
+      expected: cues + chases + groups.length * 4 + rows + 10,
       unique: new Set(targets.map((t) => t.address)).size === targets.length,
       kinds: [...new Set(targets.map((t) => t.kind))].sort(),
       sample: targets.filter((t, i) => i < 2 || /master|play|tap|bpm/.test(t.address))
@@ -8101,7 +8101,7 @@ SCENARIOS.targets = async (page) => {
     };
   }, TARGETS);
   check(
-    'every cue, chase, section, GO and Back, group knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap and BPM are targets once each',
+    'every cue, chase, section, GO and Back, group knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap, BPM, the Fade master and Snap are targets once each',
     listed.count === listed.expected && listed.unique && listed.everyResolves
       && same(listed.kinds, ['level', 'toggle', 'trigger']),
     listed,
@@ -8312,6 +8312,189 @@ SCENARIOS.targets = async (page) => {
     return active;
   }, TARGETS);
   check('a chase started from its cell reads as playing', fromCell, fromCell);
+  // A cue's target is its hand play: a chase playing its items doesn't light it, a press plays it
+  // by hand and a second press stops that play while the chase plays on
+  const hand = await page.evaluate(async (targetsPath) => {
+    const Targets = (await window.__check.module(targetsPath)).default;
+    const { show } = window.__check;
+    show.state = 1;
+    const group = show.groupPool.groups.find((g) => g.chasePool.chases.some((c) => c.cues
+      .some((p) => p.items.length && p.cue.triggerStyle === 0)));
+    const chase = group.chasePool.chases.find((c) => c.cues
+      .some((p) => p.items.length && p.cue.triggerStyle === 0));
+    const { cue } = chase.cues.find((p) => p.items.length && p.cue.triggerStyle === 0);
+    const at = `lighting.cue.${cue.uid}`;
+    group.toggleChase(chase);
+    await new Promise((r) => { setTimeout(r, 2500); });
+    const out = {
+      itemPlays: cue.chaseActive || cue.holdsItem,
+      unlit: !Targets.read(show, at).active,
+    };
+    Targets.press(show, at);
+    out.pressed = !!cue.state && Targets.read(show, at).active;
+    Targets.press(show, at);
+    out.stopped = !cue.state && !Targets.read(show, at).active && !!chase.state;
+    group.toggleChase(chase);
+    return out;
+  }, TARGETS);
+  check(
+    'a cue a chase plays reads off; a press plays it by hand and a second press stops that play, the chase playing on',
+    hand.itemPlays && hand.unlit && hand.pressed && hand.stopped,
+    hand,
+  );
+};
+
+/**
+ * Live timing (models/DMX/timing.js): the Fade master times cues toggled by hand, read when a play
+ * starts and when it is let go; Snap holds it at 0; hits held down and chase items keep their own
+ * fades; never saved
+ */
+SCENARIOS.timing = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'program');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const TARGETS = '/src/models/DMX/targets.js';
+  const TIMING = '/src/models/DMX/timing.js';
+  const LIVE = '/src/models/DMX/live.model.js';
+  const out = await page.evaluate(async (targetsPath, timingPath, livePath) => {
+    const Targets = (await window.__check.module(targetsPath)).default;
+    const Timing = (await window.__check.module(timingPath)).default;
+    const Live = (await window.__check.module(livePath)).default;
+    const { show } = window.__check;
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const near = (a, b) => Math.abs(a - b) < 1;
+    show.state = 1;
+    const bar = Live.barDuration;
+    const r = { bar };
+    const group = show.groupPool.groups.find((g) => g.chasePool.chases.length
+      && g.cuePool.cues.filter((c) => c.triggerStyle === 0 && c.type === 0).length > 1);
+    const [blue, red] = group.cuePool.cues.filter((c) => c.triggerStyle === 0 && c.type === 0);
+    const at = (c) => `lighting.cue.${c.uid}`;
+    const saved = { blueIn: blue.fadeIn.duration, blueOut: blue.fadeOut.duration };
+    blue.fadeIn.duration = 2;
+    blue.fadeOut.duration = 2;
+    show.refreshSaveState();
+    // Faster than programmed: ½ bar, along the cue's curve, really over ½ bar
+    Targets.set(show, 'lighting.fade', 3.4);
+    r.step = Timing.step === 3 && Targets.read(show, 'lighting.fade').text === '½ bar';
+    Targets.press(show, at(blue));
+    r.halfIn = near(blue.handInMS, bar / 2);
+    await pause(bar * 0.5 + 400);
+    r.fadedIn = blue.fadeFactor === 1;
+    // Timed when let go: the master at 1 bar when stopped
+    Targets.set(show, 'lighting.fade', 4);
+    Targets.press(show, at(blue));
+    r.outAtLetGo = blue.releasing && near(blue.handOutMS, bar);
+    blue.stopNow();
+    // At Cue: the cue's own 2 bars
+    Targets.set(show, 'lighting.fade', 0);
+    Targets.press(show, at(blue));
+    r.atCue = near(blue.handInMS, 2 * bar);
+    blue.stopNow();
+    // Moved during a fade: the fade keeps its time, the next play snaps
+    Targets.set(show, 'lighting.fade', 6);
+    Targets.press(show, at(blue));
+    Targets.set(show, 'lighting.fade', 1);
+    r.keeps = near(blue.handInMS, 4 * bar);
+    Targets.press(show, at(red));
+    r.nextSnaps = red.handInMS === 0;
+    blue.stopNow();
+    red.stopNow();
+    // Release: every hand play fades out over the master's time
+    Targets.set(show, 'lighting.fade', 4);
+    blue.cue(true);
+    red.cue(true);
+    Targets.press(show, `lighting.group.${group.id}.release`);
+    r.release = [blue, red].every((c) => !c.state && c.releasing && near(c.handOutMS, bar));
+    blue.stopNow();
+    red.stopNow();
+    // Snap: 0 while held, the step back after
+    Targets.set(show, 'lighting.fade', 5);
+    Targets.press(show, 'lighting.fade.snap');
+    r.snapRead = Targets.read(show, 'lighting.fade.snap').active;
+    Targets.press(show, at(blue));
+    r.snapped = blue.handInMS === 0;
+    Targets.release(show, 'lighting.fade.snap');
+    r.snapBack = Timing.step === 5 && !Timing.snap;
+    Targets.press(show, at(red));
+    r.afterSnap = near(red.handInMS, 2 * bar);
+    blue.stopNow();
+    red.stopNow();
+    // Hits held down keep the cue's own fades, the master at 2 bars and Snap held: a blinder hit
+    // (in at once, out over 1 bar), a Hold key on a 2-bar cue
+    const redFades = {
+      style: red.triggerStyle, in: red.fadeIn.duration, out: red.fadeOut.duration,
+    };
+    red.triggerStyle = 1;
+    red.fadeIn.duration = 0;
+    red.fadeOut.duration = 1;
+    Targets.press(show, 'lighting.fade.snap');
+    Targets.press(show, at(red));
+    r.flashIn = red.handInMS === 0;
+    Targets.release(show, at(red));
+    r.flashOut = red.releasing && near(red.handOutMS, bar);
+    Targets.press(show, at(blue), { held: true });
+    r.holdIn = near(blue.handInMS, 2 * bar);
+    Targets.press(show, at(blue), { held: true });
+    r.holdOut = blue.releasing && near(blue.handOutMS, 2 * bar);
+    Targets.release(show, 'lighting.fade.snap');
+    red.stopNow();
+    blue.stopNow();
+    red.triggerStyle = redFades.style;
+    red.fadeIn.duration = redFades.in;
+    red.fadeOut.duration = redFades.out;
+    // Chase items keep their programmed fades: the master isn't read for items
+    const lane = group.chasePool.chases.flatMap((c) => c.cues).find((l) => l.items.length);
+    Targets.set(show, 'lighting.fade', 0);
+    const own = JSON.stringify(lane.cue.itemFades(bar * 2));
+    Targets.set(show, 'lighting.fade', 1);
+    Targets.press(show, 'lighting.fade.snap');
+    r.items = JSON.stringify(lane.cue.itemFades(bar * 2)) === own;
+    Targets.release(show, 'lighting.fade.snap');
+    // Never saved: the show stays saved
+    blue.fadeIn.duration = saved.blueIn;
+    blue.fadeOut.duration = saved.blueOut;
+    show.refreshSaveState();
+    Targets.set(show, 'lighting.fade', 5);
+    show.refreshSaveState();
+    r.notSaved = show.saveState;
+    show.persistLocally();
+    return r;
+  }, TARGETS, TIMING, LIVE);
+  check('the Fade master moves by steps and reads its step\'s name', out.step, out);
+  check(
+    'off Cue, a cue played by hand fades in over the master\'s time (½ bar), along its own curve',
+    out.halfIn && out.fadedIn,
+    out,
+  );
+  check('at Cue, a cue keeps its own fades', out.atCue, out);
+  check(
+    'a fade keeps the time it started with when the master moves; the next play takes the new time',
+    out.keeps && out.nextSnaps,
+    out,
+  );
+  check('a stop is timed when it is let go, and Release fades out over the master\'s time', out.outAtLetGo && out.release, out);
+  check(
+    'Snap holds the master at 0 while pressed, then puts its step back',
+    out.snapRead && out.snapped && out.snapBack && out.afterSnap,
+    out,
+  );
+  check(
+    'hits held down keep their own fades whatever the master and Snap: a blinder hit comes in at once and decays over 1 bar, a Hold key plays its cue\'s 2 bars',
+    out.flashIn && out.flashOut && out.holdIn && out.holdOut,
+    out,
+  );
+  check('chase items keep their programmed fades', out.items, out);
+  check('the Fade master doesn\'t mark the show unsaved', out.notSaved, out);
+  await restart(page);
+  const reopened = await page.evaluate(async (timingPath) => {
+    const Timing = (await window.__check.module(timingPath)).default;
+    return Timing.step === 0 && !Timing.snap;
+  }, TIMING);
+  check('the show opens with the Fade master at Cue', reopened, reopened);
 };
 
 /**
@@ -8790,7 +8973,7 @@ SCENARIOS.console = async (page) => {
   });
   check(
     'the demo opens saved in Console with its Main and Sections pages as tabs, Main\'s widgets on the grid',
-    opened.saved && same(opened.pages, ['Main:25', 'Sections:6']) && opened.tiles === 25
+    opened.saved && same(opened.pages, ['Main:27', 'Sections:6']) && opened.tiles === 27
       && same(opened.tabs, ['Main', 'Sections']),
     opened,
   );
@@ -9204,9 +9387,10 @@ SCENARIOS.console = async (page) => {
   await dragPart('.console_widget_corner', UNIT * 6, 0);
   const resized = await last();
   check(
-    'its top bar moves it on the 14 px grid ("Move Widget"), never onto another; the corner resizes it ("Resize Widget")',
+    'a new button is 7 x 7; its top bar moves it on the 14 px grid ("Move Widget"), never onto another; the corner resizes it ("Resize Widget")',
     moved.col === atSpot.col + 6 && movedLabel === 'Move Widget' && stayed.col === moved.col
-      && stayed.row === atSpot.row && resized.w === 12 && (await label()) === 'Resize Widget',
+      && stayed.row === atSpot.row && moved.w === 7 && moved.h === 7 && resized.w === 13
+      && (await label()) === 'Resize Widget',
     {
       atSpot, moved, movedLabel, stayed, resized,
     },
@@ -9401,6 +9585,75 @@ SCENARIOS.console = async (page) => {
   });
   const repeated = Object.entries(perStep).filter(([, n]) => n >= 2).map(([step]) => step);
   check(`no console press blocks the main thread over ${MAX_BLOCK_MS} ms while the demo plays`, !repeated.length, blocks.join('; ') || 'none');
+  // Live timing: the Fade master knob turns by steps and resets on a double-click
+  const stepText = () => page.evaluate(() => [...document.querySelectorAll('.console_widget')]
+    .find((e) => e.querySelector('.console_widget_label').textContent.trim() === 'Fade master')
+    .querySelector('.console_widget_line').textContent.trim());
+  const fadeKnob = await tile('Fade master');
+  await page.mouse.move(fadeKnob.x, fadeKnob.y);
+  for (let i = 0; i < 3; i += 1) {
+    await page.mouse.wheel({ deltaY: -100 });
+    await wait(120);
+  }
+  await wait(300);
+  const turned = await stepText();
+  await page.mouse.click(fadeKnob.x, fadeKnob.y, { clickCount: 2 });
+  await wait(300);
+  const reset = await stepText();
+  check('the Fade master knob turns by steps ("½ bar" three notches up) and a double-click puts it back at Cue', turned === '½ bar' && reset === 'Cue', { turned, reset });
+  // A Hold key keeps its cue's own fades, the master at 2 bars: Blinder Hit decays over 1 bar
+  await page.evaluate(async () => {
+    (await window.__check.module('/src/models/DMX/timing.js')).default.step = 5;
+  });
+  const hit = await tile('Blinder Hit');
+  await page.mouse.move(hit.x, hit.y);
+  await page.mouse.down();
+  await wait(200);
+  const hitIn = await page.evaluate(() => {
+    const c = window.__check.show.groupPool.groups.find((x) => x.name === 'Live').cuePool.cues
+      .find((x) => x.name === 'Blinder Hit');
+    return { state: c.state, inMS: c.handInMS };
+  });
+  await page.mouse.up();
+  await wait(100);
+  const hitOut = await page.evaluate(async () => {
+    const c = window.__check.show.groupPool.groups.find((x) => x.name === 'Live').cuePool.cues
+      .find((x) => x.name === 'Blinder Hit');
+    (await window.__check.module('/src/models/DMX/timing.js')).default.step = 0;
+    const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+    return { releasing: c.releasing, outBars: c.handOutMS / Live.barDuration };
+  });
+  check(
+    'a Hold key keeps its cue\'s own fades whatever the Fade master: Blinder Hit comes in at once and decays over 1 bar',
+    hitIn.state && hitIn.inMS === 0 && hitOut.releasing && Math.abs(hitOut.outBars - 1) < 0.01,
+    { hitIn, hitOut },
+  );
+  // A key bound to a cue a chase plays stays unlit; a press plays it by hand and lights it
+  const rebound = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const group = show.groupPool.groups.find((g) => g.chasePool.chases.some((c) => c.cues
+      .some((l) => l.items.length && l.cue.triggerStyle === 0)));
+    const chase = group.chasePool.chases.find((c) => c.cues
+      .some((l) => l.items.length && l.cue.triggerStyle === 0));
+    const { cue } = chase.cues.find((l) => l.items.length && l.cue.triggerStyle === 0);
+    if (!chase.state) group.toggleChase(chase);
+    // The demo's Dim key, bound to it
+    show.console.pages[0].widgets.find((w) => w.id === 11).target = `lighting.cue.${cue.uid}`;
+    await new Promise((r) => { setTimeout(r, 2500); });
+    return { name: cue.name, items: cue.chaseActive || cue.holdsItem };
+  });
+  await wait(300);
+  const chased = await tile(rebound.name);
+  await page.mouse.click(chased.x, chased.y);
+  await wait(400);
+  const pressedKey = await tile(rebound.name);
+  await page.mouse.click(chased.x, chased.y);
+  await wait(400);
+  check(
+    'a key bound to a cue a chase plays stays unlit; a press plays it by hand and lights the key',
+    rebound.items && chased && !chased.lit && pressedKey.lit,
+    { rebound, chased: chased && chased.lit, pressed: pressedKey && pressedKey.lit },
+  );
   await page.evaluate(() => {
     localStorage.setItem('asls.app.mode', 'program');
     localStorage.removeItem('asls.console.locked');
