@@ -1,5 +1,8 @@
 import { toRaw } from '../utils/reactivity';
 import Claims from './claims';
+import { FAMILIES } from './families';
+import History from './history';
+import Sections from './sections.model';
 
 /**
  * A master at full, DMX
@@ -21,20 +24,26 @@ function factorOf(level) {
 }
 
 /**
- * The master factor of a family slot: that of the group whose cue it shows, blended by the fade
- * while it crosses from another cue; a kept value follows the cue that left it
+ * The master factor of a family slot, folded as its values are (claims.js `settle`): from the
+ * layer it starts from (else the cue that left a kept value, else full) up through the layers
+ * above, each by its fade
  *
  * @param {?Object} slot the channel's family slot (claims.js)
  * @returns {Number} 0-1
  */
 function groupFactor(slot) {
   if (!slot) return 1;
-  const { top, under, fader } = slot;
-  if (!top) return slot.keptFrom && slot.keptFrom.output ? slot.keptFrom.output.factor : 1;
-  const own = top.output.factor;
-  if (!fader || !fader.alive || fader.factor >= 1 || !under) return own;
-  const from = under.output.factor;
-  return from + (own - from) * fader.factor;
+  const { layers } = slot;
+  const b = slot.base < layers.length ? slot.base : layers.length - 1;
+  let m = 1;
+  if (b >= 0 && !layers[b].owner) m = layers[b].output.factor;
+  else if (slot.keptFrom && slot.keptFrom.output) m = slot.keptFrom.output.factor;
+  const keeps = slot.kept && slot.family !== FAMILIES.INTENSITY;
+  for (let k = b + 1; k < layers.length; k++) {
+    const layer = layers[k];
+    if (!(keeps && layer.releasing)) m += (layer.output.factor - m) * layer.factor;
+  }
+  return m;
 }
 
 /**
@@ -92,6 +101,10 @@ class Master {
     this.groupPool = groupPoolHandle;
     this.fixturePool = fixturePoolHandle;
     this.playingRow = -1;
+    // The last section started (GO and Back go on from it when none plays); runtime
+    this.lastRow = -1;
+    // The show's sections (sections.model.js), set by the show: kept groups, names
+    this.sections = null;
     this.onEnd = () => {};
     /**
      * Grand master, DMX 0-255: scales every level sent, the programmer included. Never saved
@@ -206,20 +219,6 @@ class Master {
   }
 
   /**
-   * Assert: the playing row's chases rank as pressed now, as one press (see `Chase.assert`)
-   *
-   * @public
-   * @param {Number} rowIndex the row (chase id)
-   */
-  assertRow(rowIndex) {
-    const press = Claims.press();
-    this.groupPool.groups.forEach((group) => {
-      const chase = group.chasePool.chases.find((c) => c.id === rowIndex);
-      if (chase && chase.state) chase.assert(press);
-    });
-  }
-
-  /**
    * Starts or stops a Master row: the chase with that row's id in every group. Clicking the
    * playing row stops its chases at once. Starting a row hands over group by group, as starting a
    * chase does: a group's playing chase stops when its chase on the new row begins (after its
@@ -254,8 +253,11 @@ class Master {
     const rowStarts = () => {
       if (started) return;
       started = true;
-      // The whole stage changes section together: groups with nothing on the row stop now
-      groups.forEach((group, i) => { if (!chases[i]) group.stopAllChases(); });
+      // The whole stage changes section together: groups with nothing on the row stop now,
+      // unless the section keeps them
+      groups.forEach((group, i) => {
+        if (!chases[i] && !this.sections?.keeps(rowIndex, group.id)) group.stopAllChases();
+      });
     };
     groups.forEach((group, i) => {
       const chase = chases[i];
@@ -279,7 +281,94 @@ class Master {
       });
     });
     this.playingRow = rowIndex;
+    this.lastRow = rowIndex;
     return this.playingRow;
+  }
+
+  /**
+   * The rows holding a chase in some group, in order (the sections GO and Back step through)
+   *
+   * @readonly
+   * @type {Array<Number>}
+   */
+  get rows() {
+    const ids = new Set();
+    this.groupPool.groups.forEach((g) => g.chasePool.chases.forEach((c) => ids.add(c.id)));
+    return [...ids].sort((a, b) => a - b);
+  }
+
+  /**
+   * Where GO and Back go on from: the section playing, else the last one started, else none
+   *
+   * @private
+   * @returns {Number}
+   */
+  get fromRow() {
+    return this.playingRow >= 0 ? this.playingRow : this.lastRow;
+  }
+
+  /**
+   * The section GO would start: the first after the one playing (else the last started, else
+   * the first), or -1 past the last
+   *
+   * @readonly
+   * @type {Number}
+   */
+  get nextRow() {
+    return this.rows.find((r) => r > this.fromRow) ?? -1;
+  }
+
+  /**
+   * The section Back would start: the last before the one playing (else the last started), or -1
+   *
+   * @readonly
+   * @type {Number}
+   */
+  get previousRow() {
+    const from = this.fromRow;
+    if (from < 0) return -1;
+    return [...this.rows].reverse().find((r) => r < from) ?? -1;
+  }
+
+  /**
+   * GO: starts the next section (a section's press); nothing past the last
+   *
+   * @public
+   * @returns {Number} the playing row
+   */
+  go() {
+    const row = this.nextRow;
+    return row < 0 ? this.playingRow : this.cueRow(row);
+  }
+
+  /**
+   * Back: starts the section before; nothing before the first
+   *
+   * @public
+   * @returns {Number} the playing row
+   */
+  back() {
+    const row = this.previousRow;
+    return row < 0 ? this.playingRow : this.cueRow(row);
+  }
+
+  /**
+   * Moves a section to another place, as a list's row: its data and its chases in every group,
+   * the sections between shifting by one. One undoable change; the section playing keeps playing
+   * where it went
+   *
+   * @public
+   * @param {Number} from
+   * @param {Number} to
+   */
+  moveSection(from, to) {
+    if (from === to || !this.sections) return;
+    const move = (a, b) => () => {
+      this.sections.moveRow(a, b, this.groupPool.groups);
+      if (this.playingRow >= 0) this.playingRow = Sections.moved(this.playingRow, a, b);
+      if (this.lastRow >= 0) this.lastRow = Sections.moved(this.lastRow, a, b);
+    };
+    History.change(move(to, from), move(from, to), move(from, to), 'Move Section');
   }
 }
 

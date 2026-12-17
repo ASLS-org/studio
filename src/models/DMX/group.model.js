@@ -2,11 +2,13 @@ import ukColors from '@/views/components/uikit/colors/uikit.colors';
 import EventBus from '../../plugins/eventbus';
 import CuePool from './cue.pool.model';
 import ChasePool from './chase.pool.model';
+import Chase from './chase.model';
 import Modifier from './modifier.model';
 import FixturePool from './fixture.pool.model';
 import { markRaw, toRaw } from '../utils/reactivity';
 import { FAMILY_COUNT, FAMILY_KEYS } from './families';
 import History from './history';
+import Claims from './claims';
 import { CUE_TRIGGER_STYLES } from './cue.model';
 
 /**
@@ -67,8 +69,8 @@ class Group {
   }
 
   /**
-   * Group color. Its chases still in the previous colour follow it; chases given a colour of their
-   * own keep it. The colour it already has changes nothing
+   * Group color. Its chases with no colour of their own follow it (outside named sections). The
+   * colour it already has changes nothing
    *
    * @type {String}
    */
@@ -77,9 +79,6 @@ class Group {
     if (color === previous) return;
     if (History.on) History.record(this, 'color');
     this._color = color;
-    this.chasePool.chases.forEach((chase) => {
-      if (chase.color === previous) chase.color = this.color;
-    });
   }
 
   get color() {
@@ -105,10 +104,14 @@ class Group {
    * the stage goes back to the group's chase, else rests. Playback only: no undo step
    *
    * @public
+   * @param {Object} [options]
+   * @param {Boolean} [options.timed=false] from the console or a target: timed by the Fade master
    */
-  release() {
+  release({ timed = false } = {}) {
     this.cuePool.cues.forEach((cue) => {
-      if (cue.state && cue.triggerStyle !== CUE_TRIGGER_STYLES.TEMPORARY) cue.cue(false);
+      if (cue.state && cue.triggerStyle !== CUE_TRIGGER_STYLES.TEMPORARY) {
+        cue.cue(false, { timed });
+      }
     });
   }
 
@@ -298,7 +301,11 @@ class Group {
    * split cue's lane is copied for each part, with the same items
    */
   addChase(chase, parts) {
-    chase.color = chase.color || this.color;
+    // Older shows saved a colour for every chase: the palette's by its row, or its group's. Those
+    // read as Automatic, so the chase follows its section or its group
+    if (chase.color === Chase.legacyColor(chase.id) || chase.color === this.color) {
+      chase.color = null;
+    }
     chase.cues = chase.cues ? chase.cues.flatMap((lane) => {
       const cues = (parts && parts.get(lane.cue)) || [this.cuePool.getFromId(lane.cue)];
       return cues.map((cue, i) => ({
@@ -353,22 +360,28 @@ class Group {
   }
 
   /**
-   * A chase has begun: each other chase of the group whose owned families are all owned by chases
-   * pressed after it stops (switching between looks); one owning a family nobody later owns plays
-   * on, under the later ones. A chase of Layer lanes only owns nothing and plays until stopped
+   * A chase has begun: each other chase of the group whose owned fixtures and families are all
+   * owned by chases pressed after it is taken over, and stops once nothing of it shows (the later
+   * chases' items in at full over it: switching between looks). One owning a fixture or family
+   * nobody later owns plays on, under the later ones. A chase of Layer lanes only owns nothing
+   * and plays until stopped
    *
    * @public
    * @param {Object} chase the chase that began
    */
   handOver(chase) {
-    const chases = this.chasePool.chases.filter((c) => c.state && toRaw(c).owner);
-    chases.forEach((other) => {
+    const playing = this.chasePool.chases.filter((c) => c.state && toRaw(c).owner);
+    playing.forEach((other) => {
       const raw = toRaw(other);
       if (raw === toRaw(chase)) return;
-      const later = chases.map(toRaw).filter((c) => c !== raw && c.press > raw.press);
-      const taken = raw.owner.families
-        .every((owned, f) => !owned || later.some((c) => c.owner.families[f]));
-      if (taken) other.cue(false);
+      const later = playing.filter((c) => toRaw(c) !== raw && toRaw(c).press > raw.press);
+      if (!later.length) return;
+      const owned = new Set();
+      later.forEach((c) => toRaw(c).owner.reach.forEach((slot) => owned.add(slot)));
+      const { reach } = raw.owner;
+      if (reach.size && [...reach].every((slot) => owned.has(slot))) {
+        Claims.stopWhenHidden(other, later);
+      }
     });
   }
 

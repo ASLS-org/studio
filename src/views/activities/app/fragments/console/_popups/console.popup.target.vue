@@ -160,7 +160,7 @@ export default {
      * @returns {{picture?: Object, swatch?: String, icon?: String}}
      */
     previewOf(target) {
-      return previewOf(target, this.byAddress.get(target.address));
+      return previewOf(target, this.byAddress.get(target.address), this.$show);
     },
     /**
      * A category chosen in the tree (a section only unfolds)

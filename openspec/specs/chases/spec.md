@@ -82,9 +82,17 @@ usual.
 
 #### Scenario: Steps still take over
 
+- **GIVEN** a blue Layer Colour scene playing
+- **WHEN** a 1-bar Loop chase stepping white then red Colour scenes each half bar is started on the
+  same fixtures
+- **THEN** its steps take Colour from blue, one after the other
+
+#### Scenario: Steps don't take over from a later press
+
 - **GIVEN** a 1-bar Loop chase stepping white then red Colour scenes each half bar
 - **WHEN** a blue Layer Colour scene is started on the same fixtures
-- **THEN** the next step of the chase takes Colour back from blue
+- **THEN** the fixtures stay blue through the chase's next steps until the blue scene is released,
+  then follow the chase (a chase's steps rank with its press: see playback, The last press wins)
 
 ### Requirement: Cues fade in chases as they do on their own
 
@@ -197,13 +205,14 @@ Mode, and what covers or turns it off, from when.
 
 ### Requirement: Chases of a group play together
 
-Starting a chase SHALL NOT stop the group's other chases: they play together, each family going
-to the one pressed last (see playback). From its start (its Quantize come) until it stops, a chase
-SHALL hold every family its Replace lanes play, between its steps too: there, those families rest
-or keep as for a chase alone, and a chase pressed before it never shows through. A cue SHALL play
-apart in each chase that plays it. A chase SHALL stop by itself when it starts or later, once
-chases pressed after it hold every family it holds: a chase started over another with the same
-families takes over on its Quantize and the first one stops. A chase of Layer lanes only holds
+Starting a chase SHALL NOT stop the group's other chases: they play together, each fixture's
+family going to the one pressed last (see playback). From its start (its Quantize come) until it
+stops, a chase SHALL hold every family its Replace lanes play, on the fixtures those lanes reach,
+between its steps too: there, those families rest or keep as for a chase alone, and a chase
+pressed before it never shows through. A cue SHALL play apart in each chase that plays it. A chase
+SHALL stop by itself when it starts or later, once chases pressed after it hold every family it
+holds on every fixture it holds it: a chase started over another with the same families and
+fixtures takes over on its Quantize and the first one stops. A chase of Layer lanes only holds
 nothing and plays until stopped. A chase covered by cues played by hand SHALL NOT stop: it is what
 they hand back to. Stopping a chase SHALL NOT stop its cues played by hand. A Master row's start
 SHALL still stop the other chases of each group it starts (see master).
@@ -224,3 +233,8 @@ SHALL still stop the other chases of each group it starts (see master).
 - **GIVEN** a chase of Ring playing Intensity and Colour items
 - **WHEN** the operator starts another chase of Ring playing Intensity and Colour items (Replace)
 - **THEN** the second one takes over on its Quantize and the first one stops by itself
+
+#### Scenario: A chase on part of the group
+- **GIVEN** a chase of Live playing Intensity on the washes
+- **WHEN** a chase of Live playing Intensity on the blinders only starts
+- **THEN** both play, each on its own fixtures, and neither stops

@@ -15,7 +15,7 @@ export const ALL_TARGETS = 'all';
 const SHOW_CATEGORIES = [
   { key: TARGET_CATEGORIES.CLOCK, name: 'Clock', icon: 'tap' },
   { key: TARGET_CATEGORIES.MASTERS, name: 'Masters', icon: 'knob' },
-  { key: TARGET_CATEGORIES.ROWS, name: 'Master rows', icon: 'grid' },
+  { key: TARGET_CATEGORIES.ROWS, name: 'Sections', icon: 'grid' },
 ];
 
 /** A group's categories, in order (cues come after, one per family) */
@@ -91,7 +91,8 @@ export function typeOf(target) {
   switch (target.category) {
     case TARGET_CATEGORIES.CUES: return target.scene ? 'Scene' : 'Effect';
     case TARGET_CATEGORIES.CHASES: return 'Chase';
-    case TARGET_CATEGORIES.ROWS: return 'Row';
+    case TARGET_CATEGORIES.ROWS:
+      return /\.row\.\d+$/.test(target.address) ? 'Section' : '';
     default: return '';
   }
 }

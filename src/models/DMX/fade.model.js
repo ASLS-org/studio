@@ -357,6 +357,28 @@ class Fade {
   }
 
   /**
+   * Where on the curve (0 to 1, a share of its duration) its value first reaches a level: a fade
+   * reversed midway starts there, over the time left. A level the curve never reaches gives its
+   * nearest end
+   *
+   * @public
+   * @param {Number} level 0 to 1
+   * @returns {Number} 0 to 1
+   */
+  positionOf(level) {
+    if (!(level > 0)) return 0;
+    if (level >= 1) return 1;
+    let low = 0;
+    let high = 1;
+    for (let i = 0; i < 24; i++) {
+      const mid = (low + high) / 2;
+      if (this.getValue(mid, 1) < level) low = mid;
+      else high = mid;
+    }
+    return (low + high) / 2;
+  }
+
+  /**
    * Point of the curve, as drawn from the current control points, at a fade progress. For
    * display only (it allocates): playback uses getValue().
    *

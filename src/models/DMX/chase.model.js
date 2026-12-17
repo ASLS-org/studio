@@ -102,17 +102,31 @@ class Chase {
   }
 
   /**
-   * Chase color
+   * Its own colour, or null (Automatic: its section's colour once the section is named, else its
+   * group's; views/utils/chase.colour.js resolves it)
    *
-   * @type {String}
+   * @type {?String}
    */
   set color(color) {
     if (History.on) History.record(this, 'color');
-    this._color = color;
+    this._color = color || null;
   }
 
   get color() {
-    return this._color || ukColors[Object.keys(ukColors)[this.id % Object.keys(ukColors).length]];
+    return this._color || null;
+  }
+
+  /**
+   * The colour older shows saved for a chase given none: the palette's, by its row. Read as
+   * Automatic on load
+   *
+   * @public
+   * @param {Number} id its row
+   * @returns {String}
+   */
+  static legacyColor(id) {
+    const keys = Object.keys(ukColors);
+    return ukColors[keys[Number(id) % keys.length]];
   }
 
   /**
@@ -148,22 +162,6 @@ class Chase {
   }
 
   /**
-   * Assert: the chase ranks as pressed now (its items playing take the stage back, where they have
-   * got to; its next items rank with this press)
-   *
-   * @public
-   * @param {Number} [press] the press (a Master row's, shared by its chases); a new one when
-   *   missing
-   */
-  assert(press = Claims.press()) {
-    const raw = toRaw(this);
-    raw.press = press;
-    // Its ownership first, its items over it
-    Claims.assert(raw.owner, press);
-    raw.cues.forEach((lane) => { if (lane.play) Claims.assert(lane.play.claim, press); });
-  }
-
-  /**
    * What covers the chase's items, per family (see `Claims.coverOf`)
    *
    * @readonly
@@ -178,8 +176,34 @@ class Chase {
   }
 
   /**
-   * Takes the families its Replace lanes play, for as long as it plays (`Claims.own`): a chase
-   * pressed later holds them between its steps too, and an earlier one never shows through
+   * The slots its Replace lanes reach: each lane's cue's family on each of its fixtures (an
+   * effect's fixtures turned off aside)
+   *
+   * @public
+   * @returns {Set<Object>}
+   */
+  reach() {
+    const slots = new Set();
+    toRaw(this).cues.forEach((lane) => {
+      if (!lane.items.length) return;
+      const cue = toRaw(lane.cue);
+      if (cue.relative) return;
+      const f = familyIndex(cue.family);
+      // A scene lists its fixtures, an effect its FXFixtures (`handle`, `active`)
+      (cue.fixtures || []).forEach((entry) => {
+        if (!entry || entry.active === false) return;
+        const fixture = toRaw(entry.handle || entry);
+        const slot = fixture && fixture.slots ? fixture.slots[f] : null;
+        if (slot) slots.add(slot);
+      });
+    });
+    return slots;
+  }
+
+  /**
+   * Takes the families its Replace lanes play on the fixtures they reach, for as long as it plays
+   * (`Claims.own`): a chase pressed later holds them between its steps too, and an earlier one
+   * never shows through
    *
    * @public
    */
@@ -195,7 +219,7 @@ class Chase {
     });
     Claims.release(raw.owner);
     raw.owner = stage && families.some(Boolean)
-      ? Claims.own(stage, families, raw.press, raw) : null;
+      ? Claims.own(stage, families, raw.press, raw, this.reach()) : null;
   }
 
   /**
