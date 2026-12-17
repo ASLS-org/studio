@@ -50,8 +50,9 @@ class Channel {
       model: 0,
     };
     // Merge state (models/DMX/claims.js), runtime only: its family and its fixture's slot for it
-    // (set by Fixture.setupFamilies), the newest writer of a channel with no family, its value
-    // when its slot changed hands, and the Intensity level it goes back to at rest
+    // (set by Fixture.setupFamilies), the newest writer of a channel with no family, the value it
+    // keeps at rest (Colour, Position, Beam: what the stage showed when the last cue let go), and
+    // the Intensity level it goes back to at rest
     this.family = -1;
     this.slot = null;
     this.owner = null;

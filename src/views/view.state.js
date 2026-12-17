@@ -16,21 +16,36 @@ export const PANELS = {
 export const APP_OWNER = 'app';
 
 /**
- * The app's modes, in the rail's order: each has its own layout. A mode shows on the rail only
- * once it has content (`available`)
+ * The app's modes, in the rail's order: each has its own layout and colour (its rail tab). A mode
+ * shows on the rail only once it has content (`available`)
  *
- * @constant {Array<{key: String, name: String, icon: String, shortcut: String,
+ * @constant {Array<{key: String, name: String, icon: String, color: String, shortcut: String,
  *   available: Boolean}>} MODES
  */
 export const MODES = [
   {
-    key: 'program', name: 'Program', icon: 'patch', shortcut: 'Alt+1', available: true,
+    key: 'program',
+    name: 'Program',
+    icon: 'patch',
+    color: 'var(--accent-sea-green)',
+    shortcut: 'Alt+1',
+    available: true,
   },
   {
-    key: 'timeline', name: 'Timeline', icon: 'waveform', shortcut: 'Alt+2', available: false,
+    key: 'timeline',
+    name: 'Timeline',
+    icon: 'waveform',
+    color: 'var(--accent-amber)',
+    shortcut: 'Alt+2',
+    available: false,
   },
   {
-    key: 'console', name: 'Console', icon: 'mixer', shortcut: 'Alt+3', available: true,
+    key: 'console',
+    name: 'Console',
+    icon: 'mixer',
+    color: 'var(--accent-violet)',
+    shortcut: 'Alt+3',
+    available: true,
   },
 ];
 

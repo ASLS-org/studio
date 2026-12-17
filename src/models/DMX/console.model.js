@@ -20,6 +20,8 @@ export const WIDGET_KINDS = {
  * @enum {String}
  */
 export const BUTTON_MODES = {
+  // As the cue: Hold for a Temporary cue, Toggle for everything else
+  CUE: 'cue',
   TOGGLE: 'toggle',
   HOLD: 'hold',
 };
@@ -30,7 +32,7 @@ export const BUTTON_MODES = {
  * @constant {Object} WIDGET_SIZES
  */
 export const WIDGET_SIZES = {
-  [WIDGET_KINDS.BUTTON]: { w: 6, h: 6 },
+  [WIDGET_KINDS.BUTTON]: { w: 7, h: 7 },
   [WIDGET_KINDS.FADER]: { w: 6, h: 18 },
   [WIDGET_KINDS.KNOB]: { w: 12, h: 12 },
 };
@@ -80,6 +82,7 @@ export class ConsoleWidget {
    * @param {String} data.kind a `WIDGET_KINDS` value
    * @param {?String} data.target the bound target's address
    * @param {String} [data.mode] a button's `BUTTON_MODES` value
+   * @param {Boolean} [data.followFade] a button held on a cue follows the Fade master
    * @param {?String} [data.label] its own label (null: the target's name)
    * @param {?String} [data.color] its own colour (null: the target's)
    * @param {Number} data.col first column (0-based)
@@ -94,6 +97,7 @@ export class ConsoleWidget {
     const size = WIDGET_SIZES[this.kind];
     this.target = data.target ?? null;
     this.mode = data.mode;
+    this.followFade = data.followFade;
     this.label = data.label ?? null;
     this.color = data.color ?? null;
     this.col = data.col;
@@ -117,17 +121,34 @@ export class ConsoleWidget {
   }
 
   /**
-   * A button's mode (Toggle when unknown); faders and knobs keep Toggle
+   * A button's mode: As the cue (a Temporary cue's held, anything else toggled; the default and
+   * what an unknown value reads as), Toggle or Hold. Faders and knobs ignore it
    *
    * @type {String}
    */
   set mode(mode) {
     if (History.on) History.record(this, 'mode');
-    this._mode = mode === BUTTON_MODES.HOLD ? BUTTON_MODES.HOLD : BUTTON_MODES.TOGGLE;
+    this._mode = Object.values(BUTTON_MODES).includes(mode) ? mode : BUTTON_MODES.CUE;
   }
 
   get mode() {
     return this._mode;
+  }
+
+  /**
+   * Whether a button that holds a cue (Hold, or As the cue on a Temporary cue) follows the Fade
+   * master and Snap instead of the cue's own fades (false: a hit stays as programmed). A toggled
+   * press always follows the master
+   *
+   * @type {Boolean}
+   */
+  set followFade(value) {
+    if (History.on) History.record(this, 'followFade');
+    this._followFade = !!value;
+  }
+
+  get followFade() {
+    return this._followFade;
   }
 
   /**
@@ -225,6 +246,7 @@ export class ConsoleWidget {
       kind: this.kind,
       target: this.target,
       mode: this.mode,
+      followFade: this.followFade,
       label: this.label,
       color: this.color,
       col: this.col,

@@ -47,6 +47,20 @@
           @update:model-value="(i) => { draft.mode = modeKeys[i]; }"
         />
       </div>
+      <div
+        v-if="holdsCue"
+        class="console_panel_row"
+      >
+        <div class="console_panel_label">
+          Fades
+        </div>
+        <uk-select-input
+          class="console_panel_field console_panel_fades"
+          :model-value="draft.followFade ? 1 : 0"
+          :options="fadeOptions"
+          @update:model-value="(i) => { draft.followFade = i === 1; }"
+        />
+      </div>
       <div class="console_panel_row">
         <div class="console_panel_label">
           Label
@@ -59,7 +73,10 @@
           @update:model-value="(label) => { draft.label = label || null; }"
         />
       </div>
-      <div class="console_panel_row">
+      <div
+        v-if="draft.kind !== 'button'"
+        class="console_panel_row"
+      >
         <div class="console_panel_label">
           Colour
         </div>
@@ -118,14 +135,19 @@ const drives = (kind) => (kind === WIDGET_KINDS.BUTTON
 
 /** A new widget's settings */
 const NEW_WIDGET = {
-  kind: WIDGET_KINDS.BUTTON, target: null, mode: BUTTON_MODES.TOGGLE, label: null, color: null,
+  kind: WIDGET_KINDS.BUTTON,
+  target: null,
+  mode: BUTTON_MODES.CUE,
+  followFade: false,
+  label: null,
+  color: null,
 };
 
 /**
  * @component The console's widget popup: a new widget's settings, or a widget's, as a draft
- * (kind, target from a filterable list, mode, label, colour from the palette, its target's or a
- * custom one). OK hands the draft over (the console makes it one undo step); Cancel or closing
- * drops it.
+ * (kind, target from a filterable list, mode, a held cue's fades, label, and for faders and
+ * knobs a colour from the palette, its target's or a custom one). OK hands the draft over (the
+ * console makes it one undo step); Cancel or closing drops it.
  */
 export default {
   name: 'ConsolePopupWidget',
@@ -151,8 +173,16 @@ export default {
     return {
       kindKeys: Object.values(WIDGET_KINDS),
       kindOptions: Object.values(WIDGET_KINDS).map((k) => KIND_NAMES[k]),
-      modeKeys: [BUTTON_MODES.TOGGLE, BUTTON_MODES.HOLD],
-      modeOptions: ['Toggle: acts once per press', 'Hold: acts while held'],
+      modeKeys: [BUTTON_MODES.CUE, BUTTON_MODES.TOGGLE, BUTTON_MODES.HOLD],
+      modeOptions: [
+        'As the cue: held for a Temporary cue, else once per press',
+        'Toggle: acts once per press',
+        'Hold: acts while held',
+      ],
+      fadeOptions: [
+        "The cue's own",
+        'Fade master',
+      ],
       /**
        * The target picker shown
        */
@@ -184,6 +214,19 @@ export default {
      */
     target() {
       return this.targets.find((t) => t.address === this.draft.target) || null;
+    },
+    /**
+     * Whether the draft is a button holding a cue (Hold, or As the cue on a Temporary cue): its
+     * Fades setting shows
+     *
+     * @type {Boolean}
+     */
+    holdsCue() {
+      const { target } = this;
+      if (this.draft.kind !== WIDGET_KINDS.BUTTON || !target) return false;
+      if (!target.address.startsWith('lighting.cue.')) return false;
+      return this.draft.mode === BUTTON_MODES.HOLD
+        || (this.draft.mode === BUTTON_MODES.CUE && !!target.temporary);
     },
     /**
      * The label shown when the widget has none of its own
@@ -233,7 +276,12 @@ export default {
         if (!open) return;
         const w = this.widget;
         this.draft = w ? {
-          kind: w.kind, target: w.target, mode: w.mode, label: w.label, color: w.color,
+          kind: w.kind,
+          target: w.target,
+          mode: w.mode,
+          followFade: w.followFade,
+          label: w.label,
+          color: w.color,
         } : { ...NEW_WIDGET };
         this.customPicked = false;
       },
@@ -263,7 +311,7 @@ export default {
       else if (index <= PALETTE.length) [, this.draft.color] = PALETTE[index - 1];
     },
     /**
-     * A target chosen; a Temporary cue's button holds
+     * A target chosen (a button's mode As the cue follows it)
      *
      * @public
      * @param {Object} target
@@ -271,9 +319,6 @@ export default {
     setTarget(target) {
       if (!target) return;
       this.draft.target = target.address;
-      if (this.draft.kind === WIDGET_KINDS.BUTTON && target.temporary) {
-        this.draft.mode = BUTTON_MODES.HOLD;
-      }
     },
     /**
      * A kind chosen: a target it can't drive is let go

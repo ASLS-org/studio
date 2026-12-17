@@ -2,7 +2,17 @@
   <div
     class="console_widget"
     :class="{
-      lit, waiting, unbound: !target, selected, locked, pressed, [widget.kind]: true,
+      lit,
+      waiting,
+      covered,
+      fading: fade !== null,
+      rising: fade !== null && lit,
+      falling: fade !== null && !lit,
+      unbound: !target,
+      selected,
+      locked,
+      pressed,
+      [widget.kind]: true,
     }"
     :style="{ '--widget-color': color }"
     :title="title"
@@ -11,6 +21,7 @@
     @pointerup="up"
     @pointercancel="up"
     @wheel="wheel"
+    @dblclick="reset"
     @contextmenu="open"
   >
     <!-- Its face: a button's hole, else the tile itself -->
@@ -78,11 +89,13 @@
           :max="target.max"
           :color="color"
         />
-        <!-- A button's LED, as a keyboard's Caps Lock: lit while its target is live, blinking
-             while it waits to start (a chase's Quantize) -->
+        <!-- A button's LED, as a keyboard's Caps Lock: green while its target is live, blinking
+             while it waits to start (a chase's Quantize); amber rising while its cue fades in,
+             red dimming while it fades out -->
         <span
           v-if="widget.kind === 'button'"
           class="console_widget_led"
+          :style="fade !== null ? { '--led-level': `${ledLevel}%` } : null"
         />
         <!-- A level's value; on a button, what it plays (SCENE, EFFECT, CHASE, ROW) and HOLD
              when it acts while held, as a keycap's legend -->
@@ -141,7 +154,7 @@ import live from '@/views/mixins/live.mixin';
 import Targets from '@/models/DMX/targets';
 import { WIDGET_KINDS, BUTTON_MODES } from '@/models/DMX/console.model';
 import { maskClass } from '@/views/components/uikit/icons/icon.mask';
-import { contextOf, typeOf } from '@/views/utils/target.tree';
+import { contextOf, coverText, typeOf } from '@/views/utils/target.tree';
 import { itemOf, previewOf } from '@/views/utils/target.preview';
 
 /** A widget's colour when its target has none (Master rows, the masters, the clock) */
@@ -149,6 +162,13 @@ const NEUTRAL = 'var(--secondary-lighter)';
 
 /** Pointer travel (px) that sweeps a knob's whole range; a fader's is its own height */
 const KNOB_SWEEP = 160;
+/**
+ * A fading LED's least share of its colour, in percent: visibly on from the press to the fade's
+ * end
+ *
+ * @constant {Number} LED_FLOOR
+ */
+const LED_FLOOR = 20;
 
 /**
  * @component A console widget: a button, fader or knob bound to a control target. A button is a
@@ -217,12 +237,48 @@ export default {
       return this.widget.kind === WIDGET_KINDS.BUTTON && !!this.state?.active;
     },
     /**
+     * How far a button's cue has faded in (0 to 1, in time; counting down while it fades out),
+     * else null
+     *
+     * @type {?Number}
+     */
+    fade() {
+      if (this.widget.kind !== WIDGET_KINDS.BUTTON) return null;
+      return this.state?.fade ?? null;
+    },
+    /**
+     * The LED's share of its colour while fading, in percent: never quite dark until it stops
+     *
+     * @type {Number}
+     */
+    ledLevel() {
+      return Math.round(LED_FLOOR + (100 - LED_FLOOR) * this.fade);
+    },
+    /**
+     * Whether a button acts while held: Hold, or As the cue on a Temporary cue
+     *
+     * @type {Boolean}
+     */
+    holds() {
+      if (this.widget.mode === BUTTON_MODES.HOLD) return true;
+      return this.widget.mode === BUTTON_MODES.CUE && !!this.target?.temporary;
+    },
+    /**
      * Whether a button's target is started but waits to begin (a chase's Quantize, the transport)
      *
      * @type {Boolean}
      */
     waiting() {
       return this.lit && !!this.state?.waiting;
+    },
+    /**
+     * Whether a button's target plays but shows nothing: what was pressed after it holds all it
+     * plays
+     *
+     * @type {Boolean}
+     */
+    covered() {
+      return this.lit && !!this.state?.covered;
     },
     /**
      * A fader's or knob's value
@@ -233,7 +289,8 @@ export default {
       return this.state?.value ?? 0;
     },
     /**
-     * Its colour: its own, else its target's group's, else neutral
+     * A fader's or knob's colour: its own, else its target's group's, else neutral (a button's
+     * LED takes its state's colour instead)
      *
      * @type {String}
      */
@@ -264,7 +321,7 @@ export default {
      */
     preview() {
       if (!this.target) return {};
-      return previewOf(this.target, itemOf(this.$show, this.widget.target));
+      return previewOf(this.target, itemOf(this.$show, this.widget.target), this.$show);
     },
     /**
      * Whether it has a preview to show
@@ -282,7 +339,10 @@ export default {
      */
     line() {
       if (!this.target) return this.widget.label || '';
-      if (this.widget.kind !== WIDGET_KINDS.BUTTON) return String(Math.round(this.level));
+      if (this.widget.kind !== WIDGET_KINDS.BUTTON) {
+        // A level in steps (the Fade master) shows its step's name
+        return this.state?.text ?? String(Math.round(this.level));
+      }
       return '';
     },
     /**
@@ -295,7 +355,7 @@ export default {
       if (!this.target || this.widget.kind !== WIDGET_KINDS.BUTTON) return null;
       const legend = {
         type: typeOf(this.target),
-        hold: this.widget.mode === BUTTON_MODES.HOLD,
+        hold: this.holds,
       };
       return legend.type || legend.hold ? legend : null;
     },
@@ -307,9 +367,10 @@ export default {
     title() {
       if (!this.target) return null;
       if (this.widget.kind !== WIDGET_KINDS.BUTTON) return `${this.target.name}: drag up or down, or scroll`;
-      const hold = this.widget.mode === BUTTON_MODES.HOLD ? ' while held' : '';
+      const hold = this.holds ? ' while held' : '';
       const waits = this.waiting ? ' (waiting to start)' : '';
-      return `${this.target.name}${hold}${waits}`;
+      const covers = this.covered ? `\n${coverText(this.state.coveredBy)}` : '';
+      return `${this.target.name}${hold}${waits}${covers}`;
     },
   },
   beforeUnmount() {
@@ -351,7 +412,14 @@ export default {
       e.currentTarget.setPointerCapture?.(e.pointerId);
       this.pressed = true;
       if (this.widget.kind === WIDGET_KINDS.BUTTON) {
-        Targets.press(this.$show, this.widget.target);
+        // Toggled, a Temporary cue playing is let go: holding it again would keep it on
+        if (!this.holds && this.target.temporary && this.state?.active) {
+          Targets.release(this.$show, this.widget.target);
+        } else {
+          Targets.press(this.$show, this.widget.target, {
+            held: this.holds, timed: this.widget.followFade,
+          });
+        }
         return;
       }
       const track = this.$el.querySelector('.console_widget_fader');
@@ -374,7 +442,8 @@ export default {
       this.setLevel(value + ((y - e.clientY) / sweep) * range);
     },
     /**
-     * A release: a Hold button acts back (a Temporary cue stops, anything else is pressed again)
+     * A release: a Hold button acts back (a cue lets go of what its press started, anything else
+     * is pressed again)
      *
      * @public
      */
@@ -383,21 +452,34 @@ export default {
       this.pressed = false;
       this.dragFrom = null;
       if (this.widget.kind !== WIDGET_KINDS.BUTTON) return;
-      if (this.widget.mode !== BUTTON_MODES.HOLD || !this.target) return;
-      if (!this.target.temporary) Targets.press(this.$show, this.widget.target);
-      else Targets.release(this.$show, this.widget.target);
+      if (!this.holds || !this.target) return;
+      // A cue (or Snap) lets go of what the press started; anything else is pressed again
+      if (!Targets.release(this.$show, this.widget.target, { timed: this.widget.followFade })) {
+        Targets.press(this.$show, this.widget.target);
+      }
     },
     /**
-     * The wheel over a fader or knob: a step per notch (1/50 of its range)
+     * A double-click on a fader or knob puts a target that has one back at its reset value (the
+     * Fade master at Cue)
+     *
+     * @public
+     */
+    reset() {
+      if (!this.target || this.widget.kind === WIDGET_KINDS.BUTTON) return;
+      if (this.target.reset == null) return;
+      Targets.set(this.$show, this.widget.target, this.target.reset);
+    },
+    /**
+     * The wheel over a fader or knob: a step per notch (1/50 of its range). A level in steps (the
+     * Fade master) ignores it, so scrolling the page never moves it
      *
      * @public
      * @param {WheelEvent} e
      */
     wheel(e) {
-      if (!this.target || this.widget.kind === WIDGET_KINDS.BUTTON) return;
+      if (!this.target || this.widget.kind === WIDGET_KINDS.BUTTON || this.target.steps) return;
       e.preventDefault();
-      const step = (this.target.max - this.target.min) / 50;
-      this.setLevel(this.level - Math.sign(e.deltaY) * step);
+      this.setLevel(this.level - Math.sign(e.deltaY) * ((this.target.max - this.target.min) / 50));
     },
     /**
      * Sets the target once per frame
@@ -619,7 +701,17 @@ export default {
   box-shadow: none;
 }
 /* Its LED, at the top right of the top surface (level with the context line, which leaves it
-   room): dark at rest, in its colour while live or held */
+   room): dark at rest; green while live or held, amber while its cue fades in, red while it fades
+   out (the same on every key: a key's colour is its state's) */
+.console_widget.button {
+  --led-color: var(--accent-green);
+}
+.console_widget.button.rising {
+  --led-color: var(--accent-amber);
+}
+.console_widget.button.falling {
+  --led-color: var(--accent-red);
+}
 .console_widget_led {
   position: absolute;
   right: var(--space-3);
@@ -632,19 +724,44 @@ export default {
 }
 .console_widget.button.lit .console_widget_led,
 .console_widget.button.pressed .console_widget_led {
-  background: var(--widget-color);
+  background: var(--led-color);
   box-shadow: none;
 }
-/* Started but waiting to begin: the LED blinks, on and off as a hardware LED (no fade) */
+/* Fading in or out: the LED by how far the fade has run (up while fading out: still on stage) */
+.console_widget.button.fading .console_widget_led {
+  background: color-mix(in srgb, var(--led-color) var(--led-level), var(--primary-dark));
+  box-shadow: none;
+}
+/* Covered (it plays, what was pressed after it shows instead): a sleeping key, still down, its
+   top, text and picture dimmed, its LED at a quarter of its colour */
+.console_widget.button.covered .console_widget_cap::before {
+  background:
+    linear-gradient(
+      color-mix(in srgb, var(--primary-dark) 45%, transparent),
+      color-mix(in srgb, var(--primary-dark) 45%, transparent)
+    ),
+    var(--console-cap-top);
+}
+.console_widget.button.covered .console_widget_text,
+.console_widget.button.covered .console_widget_line {
+  opacity: 0.45;
+}
+.console_widget.button.covered .console_widget_led {
+  background: color-mix(in srgb, var(--led-color) 35%, var(--primary-dark));
+}
+/* Started but waiting to begin: the LED breathes between dim and lit until it begins */
 .console_widget.button.waiting .console_widget_led {
-  animation: console_led_blink 0.5s steps(1, end) infinite;
+  animation: console_led_blink 0.6s ease-in-out infinite alternate;
 }
 @keyframes console_led_blink {
-  50% {
-    background: var(--primary-dark);
-    box-shadow: inset 0 0 0 var(--border-width) var(--secondary-darker);
+  from {
+    background: color-mix(in srgb, var(--led-color) 25%, var(--primary-dark));
+  }
+  to {
+    background: var(--led-color);
   }
 }
+
 .console_widget.button .console_widget_context_row {
   padding-right: calc(var(--space-6) + var(--space-2));
 }

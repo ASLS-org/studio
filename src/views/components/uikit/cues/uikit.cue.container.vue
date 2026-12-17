@@ -27,7 +27,7 @@
           textAlign: master ? 'right':'left'
         }"
       >
-        {{ master ? "Master" : group.name }}
+        {{ master ? "Sections" : group.name }}
       </h4>
     </div>
     <div class="uikit_cue_container_body">
@@ -41,11 +41,29 @@
             v-if="master"
             :key="'A' + chaseIndex"
             class="uikit_chase master"
-            :style="{ top: `${chaseIndex * rowHeight}px` }"
-            :class="{ playing: masterPlayingRow == chaseIndex }"
+            :style="[{ top: `${chaseIndex * rowHeight}px` }, sectionDragStyle(chaseIndex)]"
+            :class="{
+              playing: masterPlayingRow == chaseIndex,
+              waiting: masterPlayingRow == chaseIndex && !!rowState?.waiting,
+              section_dragged: drag?.active && drag.from === chaseIndex,
+            }"
           >
-            <p class="uikit_chase_title">
-              C - {{ chaseIndex }}
+            <!-- The section: its colour and name (a click, or a right-click, opens its
+              settings) -->
+            <p
+              class="uikit_chase_title section_title"
+              title="Click for its settings"
+              @click.stop="$emit('section-menu', chaseIndex)"
+              @contextmenu.prevent.stop="$emit('section-menu', chaseIndex)"
+            >
+              <span
+                class="section_mark"
+                :style="{ background: $show.sections.colorOf(chaseIndex) }"
+              />
+              <span
+                class="section_name"
+                :class="{ unnamed: !sectionOf(chaseIndex)?.name }"
+              >{{ sectionOf(chaseIndex)?.name || `Section ${chaseIndex}` }}</span>
             </p>
             <div
               class="uikit_chase_btn"
@@ -62,15 +80,33 @@
                 :name="'play'"
               />
             </div>
-            <div class="uikit_chase_btn">
-              <h4>{{ chaseIndex }}</h4>
+            <!-- Its number (its address); hovered, the grip that drags it, as a list's row -->
+            <div
+              class="uikit_chase_btn section_handle"
+              title="Drag to reorder"
+              @pointerdown.stop="pressSection($event, chaseIndex)"
+            >
+              <h4 class="section_number">
+                {{ chaseIndex }}
+              </h4>
+              <span
+                class="section_grip"
+                :class="gripIcon"
+              />
             </div>
           </div>
+          <!-- An empty cell: what its group does when its section starts (stop, its square; keep,
+            dashed); a right-click switches it -->
           <div
             v-else
             :key="chase"
             class="uikit_cue_container_empty_cue"
+            :class="{ kept: keeps(chaseIndex) }"
+            :title="keeps(chaseIndex)
+              ? 'Keeps playing when this section starts (right-click: stop)'
+              : 'Stops when this section starts (right-click: keep playing)'"
             @dblclick="addChase(chaseIndex)"
+            @contextmenu.prevent="toggleKeep(chaseIndex)"
           >
             <div
               class="uikit_cue_container_empty_cue_btn"
@@ -96,8 +132,12 @@
             v-for="(chase, chaseIndex) in chases"
             :key="'B' + chaseIndex"
             class="uikit_chase"
-            :style="{ background: chase.color, top: `${chase.id * rowHeight}px` }"
-            :class="{ playing: live(chase.state), selected: selectedChaseId === chase.id }"
+            :style="{ background: cellColour(chase), top: `${chase.id * rowHeight}px` }"
+            :class="{
+              playing: live(chase.state),
+              waiting: live(chase.waiting),
+              selected: selectedChaseId === chase.id,
+            }"
             @mousedown="(e) => startDragChase(e, chase)"
             @mouseup="(e) => stopDragChase(e, chase)"
             @click.stop="selectChase(chase)"
@@ -175,16 +215,45 @@
           label="isolate"
           toggleable
         />
-        <div
+        <!-- The master column: Back and GO through the sections, in their order -->
+        <uk-flex
           v-else
-          class="uikit_cue_container_isolate_space"
-        />
+          class="sections_go"
+          :gap="4"
+        >
+          <uk-button
+            class="sections_back"
+            style="width: 30px"
+            icon="play"
+            :disabled="!canBack"
+            title="Back: the section before"
+            @click="back"
+          />
+          <uk-button
+            class="sections_go_button"
+            style="width: 56px"
+            label="go"
+            :disabled="!canGo"
+            title="GO: the next section"
+            @click="go"
+          />
+        </uk-flex>
         <uk-button
           v-model="masters.blackout"
           style="width: 90px"
           color="var(--accent-maroon)"
           label="blackout"
           toggleable
+        />
+        <!-- Release: the cues played by hand turn off, the stage goes back to the chases (the
+          master column's: every group's, as its Blackout is DBO) -->
+        <uk-button
+          style="width: 90px"
+          label="release"
+          :title="master
+            ? 'Turn off every cue played by hand, in every group: back to the chases'
+            : 'Turn off the cues played by hand: back to the chase'"
+          @click="release"
         />
       </uk-flex>
     </div>
@@ -195,6 +264,15 @@
 import LiveMixin from '@/views/mixins/live.mixin';
 import { toRaw } from '@/models/utils/reactivity';
 import { CHASE_ROW_HEIGHT } from '@/views/utils/geometry';
+import Targets from '@/models/DMX/targets';
+import History from '@/models/DMX/history';
+import { chaseColour } from '@/views/utils/chase.colour';
+import { maskClass } from '@/views/components/uikit/icons/icon.mask';
+
+/** Pointer travel (px) before a press on a section's grip becomes a drag (as lists) */
+const SECTION_DRAG_THRESHOLD = 3;
+/** The sections sliding apart while one is dragged (as lists) */
+const SECTION_SLIDE = 'transform 0.15s ease';
 
 export default {
   name: 'UkCueContainer',
@@ -239,7 +317,7 @@ export default {
       default: null,
     },
   },
-  emits: ['scrolled', 'poolsize', 'select-chase', 'header-hover'],
+  emits: ['scrolled', 'poolsize', 'select-chase', 'header-hover', 'section-menu'],
   data() {
     return {
       /**
@@ -251,6 +329,11 @@ export default {
        * List of chases contained within the group
        */
       chases: this.master ? [] : this.group?.chasePool.chases,
+      /**
+       * A section being dragged, as a list's row: where from, where to, how far it moved
+       */
+      drag: null,
+      gripIcon: maskClass('drag'),
     };
   },
   computed: {
@@ -261,6 +344,32 @@ export default {
      */
     masterPlayingRow() {
       return this.live(this.$show.master.playingRow);
+    },
+    /**
+     * Whether GO has a section to start
+     *
+     * @type {Boolean}
+     */
+    canGo() {
+      return this.live(this.$show.master.nextRow) >= 0;
+    },
+    /**
+     * Whether Back has a section to start
+     *
+     * @type {Boolean}
+     */
+    canBack() {
+      return this.live(this.$show.master.previousRow) >= 0;
+    },
+    /**
+     * The playing Master row's state (waiting), read live; null when no row plays
+     *
+     * @type {?Object}
+     */
+    rowState() {
+      const row = this.masterPlayingRow;
+      if (!this.master || row < 0) return null;
+      return this.live(Targets.read(this.$show, `lighting.master.row.${row}`));
     },
     /**
      * What the knob and Blackout drive: a group's dimmer knob and Blackout, or on the master
@@ -429,6 +538,136 @@ export default {
       this.group.toggleChase(chase);
     },
     /**
+     * A chase's cell colour: its own, else its section's once named, else the group's
+     *
+     * @public
+     * @param {Object} chase
+     * @returns {String}
+     */
+    cellColour(chase) {
+      return chaseColour(this.$show, chase, this.group);
+    },
+    /**
+     * A row's section, if it has one
+     *
+     * @public
+     * @param {Number} row
+     * @returns {?Object}
+     */
+    sectionOf(row) {
+      return this.$show.sections.find(row);
+    },
+    /**
+     * Whether this group keeps playing when a section starts without a chase of its own
+     *
+     * @public
+     * @param {Number} row
+     * @returns {Boolean}
+     */
+    keeps(row) {
+      return !this.master && this.$show.sections.keeps(row, this.group.id);
+    },
+    /**
+     * Switches what this group does when a section starts without a chase of its own (one step)
+     *
+     * @public
+     * @param {Number} row
+     */
+    toggleKeep(row) {
+      if (this.master) return;
+      const keep = !this.keeps(row);
+      History.step(keep ? 'Keep Group' : 'Stop Group', () => {
+        this.$show.sections.setKeep(row, this.group.id, keep);
+      });
+    },
+    /**
+     * GO: the next section
+     *
+     * @public
+     */
+    go() {
+      this.$show.master.go();
+      this.$liveTicker.bump();
+    },
+    /**
+     * Back: the section before
+     *
+     * @public
+     */
+    back() {
+      this.$show.master.back();
+      this.$liveTicker.bump();
+    },
+    /**
+     * A press on a section's grip: a drag once the pointer moves, as a list's row (it follows the
+     * pointer, the sections it passes slide aside; dropped, it moves there)
+     *
+     * @public
+     * @param {PointerEvent} e
+     * @param {Number} row
+     */
+    pressSection(e, row) {
+      // No preventDefault: it would drop the mouseup the drag cursor's overlay waits for
+      if (e.button !== 0) return;
+      const list = this.$refs.cue_list;
+      this.drag = {
+        from: row, to: row, startY: e.clientY, startScroll: list.scrollTop, dy: 0, active: false,
+      };
+      const move = (ev) => {
+        const { drag } = this;
+        if (!drag) return;
+        if (!drag.active) {
+          if (Math.abs(ev.clientY - drag.startY) < SECTION_DRAG_THRESHOLD) return;
+          drag.active = true;
+          // A closed hand wherever the pointer goes until the drop
+          this.$utils.setCapture(this.$el, 'grabbing');
+        }
+        const max = (this.poolsize - 1 - drag.from) * this.rowHeight;
+        const dy = ev.clientY - drag.startY + (list.scrollTop - drag.startScroll);
+        drag.dy = Math.max(-drag.from * this.rowHeight, Math.min(max, dy));
+        drag.to = Math.round((drag.from * this.rowHeight + drag.dy) / this.rowHeight);
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        const { drag } = this;
+        this.drag = null;
+        if (drag?.active && drag.to !== drag.from) {
+          this.$show.master.moveSection(drag.from, drag.to);
+          this.$liveTicker.bump();
+        }
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    },
+    /**
+     * Where a section is drawn while one is dragged: the dragged one at the pointer, the ones it
+     * passed one row aside to open its place
+     *
+     * @public
+     * @param {Number} row
+     * @returns {?Object} inline style
+     */
+    sectionDragStyle(row) {
+      const { drag } = this;
+      if (!drag?.active) return null;
+      if (row === drag.from) return { transform: `translateY(${drag.dy}px)`, transition: 'none' };
+      let shift = 0;
+      if (drag.from < drag.to && row > drag.from && row <= drag.to) shift = -this.rowHeight;
+      else if (drag.to < drag.from && row >= drag.to && row < drag.from) shift = this.rowHeight;
+      return { transform: `translateY(${shift}px)`, transition: SECTION_SLIDE };
+    },
+    /**
+     * Release (the master column: Release all): cues played by hand turn off
+     *
+     * @public
+     */
+    release() {
+      if (this.master) this.$show.release();
+      else this.group.release();
+      this.$liveTicker.bump();
+    },
+    /**
      * Toggles whole master row of chases state ON/OFF
      *
      * @param {Number} rowIndex Index of the row to be toggled
@@ -514,8 +753,71 @@ export default {
 .uikit_vuemeter_dot.asked {
   background: color-mix(in srgb, var(--dot-color) 30%, var(--secondary-dark));
 }
-.uikit_cue_container_isolate_space {
-  height: var(--button-height);
+/* The master column's Back and GO, where groups have Isolate: as wide as their buttons */
+.sections_go {
+  width: 90px;
+}
+/* Back and GO share the width of one of the column's buttons (uk-button's 70px minimum lifted) */
+.sections_back,
+.sections_go_button {
+  min-width: 0;
+  padding: 0;
+}
+.sections_back :deep(.uikit_button_icon) {
+  transform: scaleX(-1);
+}
+/* A section: its colour mark, then its name (muted while unnamed) */
+.section_title {
+  gap: var(--space-3);
+  cursor: pointer !important;
+}
+.section_mark {
+  flex-shrink: 0;
+  width: var(--space-2);
+  align-self: stretch;
+  margin: var(--space-3) 0;
+}
+.section_name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.section_name.unnamed {
+  color: var(--secondary-light);
+}
+/* Its number; hovered, the grip that drags it (a list's grip) */
+.uikit_chase.master .section_handle {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.section_grip {
+  display: none;
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  background-color: var(--secondary-lighter);
+}
+.uikit_chase.master:hover .section_grip,
+.uikit_chase.master.section_dragged .section_grip {
+  display: block;
+}
+.uikit_chase.master:hover .section_number,
+.uikit_chase.master.section_dragged .section_number {
+  display: none;
+}
+/* The section being dragged: above the others, as a list's dragged row */
+.uikit_chase.master.section_dragged {
+  z-index: 2;
+  opacity: 1 !important;
+  outline: var(--border-width) solid var(--accent-blue);
+  outline-offset: -1px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  cursor: grabbing;
+}
+/* An empty cell its group keeps playing on: a dashed square instead of its stop */
+.uikit_cue_container_empty_cue.kept .uikit_cue_container_empty_cue_btn_icon {
+  fill: transparent;
+  border: var(--border-width) dashed var(--secondary-light);
 }
 .uikit_cue_container {
   display: flex;
@@ -632,6 +934,19 @@ export default {
 }
 .uikit_chase.master {
   border: none !important;
+}
+/* Pressed, not begun (its Quantize, or the show paused): its stop icon fades softly in and out
+   until it begins */
+.uikit_chase.waiting .uikit_chase_icon {
+  animation: uikit_chase_wait 0.7s ease-in-out infinite alternate !important;
+}
+@keyframes uikit_chase_wait {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.25;
+  }
 }
 .uikit_chase.master .uikit_chase_title {
   cursor: auto;

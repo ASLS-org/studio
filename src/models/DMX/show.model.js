@@ -14,9 +14,11 @@ import FixturePool from './fixture.pool.model';
 import Live, { LIVE_STATES } from './live.model';
 import Claims from './claims';
 import Programmer from './programmer';
+import Timing from './timing';
 import OutputPool from './output.pool.model';
 import PalettePool from './palette.pool.model';
 import Console from './console.model';
+import Sections from './sections.model';
 import Palettes from './palettes';
 import ShowStore from './show.store';
 import History from './history';
@@ -70,6 +72,9 @@ class Show extends EventEmitter {
     this.palettePool = new PalettePool();
     // The show's console: pages of widgets bound to control targets (targets.js)
     this.console = new Console();
+    // The show's sections: the Master rows' names, colours and kept groups
+    this.sections = new Sections();
+    this.master.sections = this.sections;
     this.universePool.sink = this.outputPool;
     this.universePool.master = this.master;
     this.running = false;
@@ -119,6 +124,7 @@ class Show extends EventEmitter {
       groups: this.groupPool.groups.map((g) => g.showData),
       palettes: this.palettePool.showData,
       console: this.console.showData,
+      sections: this.sections.showData,
       visualizer: this.visualizerHandle.showData,
       outputs: this.outputPool.showData,
       routes: this.outputPool.routesData,
@@ -228,6 +234,16 @@ class Show extends EventEmitter {
    */
   togglePlay() {
     this.state = this.state === LIVE_STATES.PLAYING ? LIVE_STATES.PAUSED : LIVE_STATES.PLAYING;
+  }
+
+  /**
+   * Release all: every group's Release (cues played by hand turn off, chases go on)
+   *
+   * @public
+   * @param {Object} [options] see `Group.release`
+   */
+  release(options = {}) {
+    this.groupPool.groups.forEach((group) => group.release(options));
   }
 
   /**
@@ -499,10 +515,14 @@ class Show extends EventEmitter {
     this.groupPool.clearAll();
     this.palettePool.clearAll();
     this.console.reset();
+    this.sections.reset();
+    this.master.lastRow = -1;
     // The cleared show's claims on the stage and its programmer go with it
     Claims.reset();
     Programmer.reset();
-    // A show opens with every master at full and DBO off (masters are never saved)
+    // A show opens with every master at full and DBO off, the Fade master at Cue (masters are
+    // never saved)
+    Timing.reset();
     this.master.restore();
     this.universePool.clearAll();
     this.fixturePool.clearAll(true);
@@ -644,6 +664,8 @@ class Show extends EventEmitter {
     this.preparePalettes(showData);
     // After the groups: widgets are bound to their cues and chases (an older show has none)
     this.console.load(showData.console);
+    // After the groups too (its kept groups are group ids; an older show has none)
+    this.sections.load(showData.sections);
 
     this.loading.message = 'Loading outputs';
     this.loading.percentage = 90;
