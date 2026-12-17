@@ -30,7 +30,7 @@ src/
   singletons/show.singleton.js   the one Show instance (exposed as this.$show)
   models/DMX/             show engine (pure-ish JS classes)  → see models/DMX/CLAUDE.md
   models/fixtures/        fixture profiles: library loader, OFL + GDTF adapters, GDTF store (IndexedDB)
-  views/view.state.js     $view: what's in view, selected and open (ids, per-context memory)
+  views/view.state.js     $view: the mode, what's in view, selected and open (ids, memory)
   views/keyboard.js       $keyboard: the one key path (top popup → focused block → shortcuts)
   plugins/router.js       memory router: activities only (`/`, `/visualizer`), no panel routes
   plugins/eventbus.js     mitt bus (app_error, app_ready, visualizer_*)

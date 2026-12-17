@@ -33,15 +33,18 @@ const average = (values) => values.reduce((a, b) => a + b, 0) / values.length;
 const fixturesOf = (group) => (group && group.fixturePool ? group.fixturePool.fixtures : []);
 
 /**
- * How NOW names a token holding a family: the cue, or the cue and its chase
+ * How NOW names a token holding a family: the cue, the cue and its chase (a chase item), or the
+ * chase (owning the family between its steps)
  *
  * @public
  * @param {Object} token claim token (claims.js)
  * @returns {String}
  */
 export function holderName(token) {
-  const { cue } = token;
-  if (token === cue.itemClaim && cue.itemChase) return `${cue.name} · ${cue.itemChase.name}`;
+  const { cue, chase } = token;
+  // A chase owning the family between its steps
+  if (!cue) return chase ? chase.name : '';
+  if (chase) return `${cue.name} · ${chase.name}`;
   return cue.name;
 }
 

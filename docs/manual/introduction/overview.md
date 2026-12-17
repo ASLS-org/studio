@@ -20,7 +20,7 @@ A typical show comes together in this order:
    [Scenes](/programming/scenes), [Effects](/programming/effects)
 4. **Sequence** cues into chases if you want them to follow the music.
    [Chases](/programming/chases)
-5. **Play**: set the tempo, trigger cues, chases and master rows.
+5. **Play**: set the tempo, trigger cues, chases and sections.
    [Playing a show](/programming/playback)
 
 Every page uses the same demo rig: four moving heads, one group, four cues and an 8-bar chase. Its
