@@ -16,6 +16,56 @@ export const PANELS = {
 export const APP_OWNER = 'app';
 
 /**
+ * The app's modes, in the rail's order: each has its own layout and colour (its rail tab). A mode
+ * shows on the rail only once it has content (`available`)
+ *
+ * @constant {Array<{key: String, name: String, icon: String, color: String, shortcut: String,
+ *   available: Boolean}>} MODES
+ */
+export const MODES = [
+  {
+    key: 'program',
+    name: 'Program',
+    icon: 'patch',
+    color: 'var(--accent-sea-green)',
+    shortcut: 'Alt+1',
+    available: true,
+  },
+  {
+    key: 'timeline',
+    name: 'Timeline',
+    icon: 'waveform',
+    color: 'var(--accent-amber)',
+    shortcut: 'Alt+2',
+    available: false,
+  },
+  {
+    key: 'console',
+    name: 'Console',
+    icon: 'mixer',
+    color: 'var(--accent-violet)',
+    shortcut: 'Alt+3',
+    available: true,
+  },
+];
+
+/**
+ * Modes shown on the rail: those with content
+ *
+ * @returns {Array<Object>}
+ */
+export const railModes = () => MODES.filter((mode) => mode.available);
+
+/** Mode Studio opens in when the device has none */
+export const DEFAULT_MODE = 'program';
+
+/** Where the device keeps its mode (never in the show) */
+const MODE_STORAGE_KEY = 'asls.app.mode';
+
+/** Where the device keeps whether its console is locked */
+const CONSOLE_LOCK_KEY = 'asls.console.locked';
+
+/**
  * Finds an item by id in an array, without throwing
  *
  * @param {Array<Object>} items items with an `id`
@@ -45,7 +95,8 @@ const resolveFixtures = (list, memory) => {
  * @classdesc What the app shows: the panel in view, the selection, each group's and universe's
  * last selection (for the session), and the open popups. It holds ids only and resolves them
  * through the show's pools on read, so a deleted item falls back to the first one (or to nothing)
- * wherever it is read, without repair code. Never saved: not in showData, not in localStorage.
+ * wherever it is read, without repair code. Never saved in showData; only the mode, a device
+ * preference, is kept in localStorage (`restoreMode`).
  */
 export default class ViewState {
   /**
@@ -56,6 +107,11 @@ export default class ViewState {
   constructor(show) {
     /** The show whose pools ids resolve against */
     this.show = show;
+    /** The app's mode (`MODES` key): Program until the device's mode is restored */
+    this.mode = DEFAULT_MODE;
+    /** Console: the page in view (its id), whether it is locked (kept on the device) */
+    this.consolePageId = 0;
+    this.consoleLocked = false;
     /** Panel asked for (the `panel` getter falls back when its target is gone) */
     this._panel = PANELS.UNIVERSE;
     /** @type {?Number} universe in view */
@@ -237,8 +293,54 @@ export default class ViewState {
    * @type {{ids: Array<Number>, gizmo: Boolean}}
    */
   get highlight() {
+    if (!this.previewIds && this.mode !== DEFAULT_MODE) return { ids: [], gizmo: false };
     const ids = this.previewIds ? [...this.previewIds] : this.fixtureIds;
     return { ids, gizmo: ids.length > 0 };
+  }
+
+  /* -------------------------------------------------------------------------------------- */
+  /* Modes                                                                                   */
+  /* -------------------------------------------------------------------------------------- */
+
+  /**
+   * Switches the app's mode and keeps it on the device. Leaving Program closes the panel's
+   * popups; nothing that plays, the selection or the panel in view changes
+   *
+   * @public
+   * @param {String} key a mode with content (`MODES`); anything else is ignored
+   */
+  setMode(key) {
+    if (key === this.mode || !railModes().some((mode) => mode.key === key)) return;
+    if (this.mode === DEFAULT_MODE) this.closePanelModals();
+    this.hoverIds = null;
+    this.hoverColor = null;
+    this.mode = key;
+    try {
+      localStorage.setItem(MODE_STORAGE_KEY, key);
+    } catch (e) {
+      // Storage full or blocked: the mode still applies for this session
+    }
+  }
+
+  /**
+   * Opens in the device's last mode (Program when it has none, or one without content), with its
+   * console locked or not as it was
+   *
+   * @public
+   */
+  restoreMode() {
+    let key = null;
+    try {
+      key = localStorage.getItem(MODE_STORAGE_KEY);
+    } catch (e) {
+      key = null;
+    }
+    this.mode = railModes().some((mode) => mode.key === key) ? key : DEFAULT_MODE;
+    try {
+      this.consoleLocked = localStorage.getItem(CONSOLE_LOCK_KEY) === '1';
+    } catch (e) {
+      this.consoleLocked = false;
+    }
   }
 
   /* -------------------------------------------------------------------------------------- */
@@ -441,6 +543,47 @@ export default class ViewState {
     this.previewIds = null;
     this.hoverIds = null;
     this.hoverColor = null;
+    this.consolePageId = 0;
+  }
+
+  /* -------------------------------------------------------------------------------------- */
+  /* Console                                                                                 */
+  /* -------------------------------------------------------------------------------------- */
+
+  /**
+   * The console page in view: the one asked for, else the first
+   *
+   * @type {?Object}
+   */
+  get consolePage() {
+    const pages = this.show?.console?.pages || [];
+    return pages.find((p) => p.id === this.consolePageId) || pages[0] || null;
+  }
+
+  /**
+   * Shows a console page
+   *
+   * @public
+   * @param {Number} id
+   */
+  openConsolePage(id) {
+    this.consolePageId = Number(id);
+  }
+
+  /**
+   * Locks the console (its widgets only play: nothing moves, nothing is added) or unlocks it, and
+   * keeps it on the device
+   *
+   * @public
+   * @param {Boolean} locked
+   */
+  setConsoleLocked(locked) {
+    this.consoleLocked = !!locked;
+    try {
+      localStorage.setItem(CONSOLE_LOCK_KEY, this.consoleLocked ? '1' : '0');
+    } catch (e) {
+      // Storage full or blocked: the lock still applies for this session
+    }
   }
 
   /* -------------------------------------------------------------------------------------- */

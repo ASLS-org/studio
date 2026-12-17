@@ -5,13 +5,21 @@
  * Playback writes bypass Vue, so read those values in a computed or method that touches
  * `liveFrame`: the component then refreshes with the live ticker (see plugins/live.ticker.js).
  * Call `this.$liveTicker.bump()` after an operator edit to refresh immediately.
+ * Inside a region a mode hides (`app.live.region.vue`), the component doesn't refresh while
+ * hidden, and catches up when it shows again.
  */
 export default {
+  inject: {
+    /** Whether the region holding the component shows (none: always) */
+    liveShown: { default: null },
+  },
   computed: {
     /**
-     * Live ticker counter; touch it wherever live values are read
+     * Live ticker counter; touch it wherever live values are read. -1 while the component's
+     * region is hidden: the ticker isn't read, so nothing refreshes
      */
     liveFrame() {
+      if (this.liveShown && !this.liveShown()) return -1;
       return this.$liveTicker.frame;
     },
   },

@@ -121,21 +121,24 @@ Watch them play: → [Scenes](/programming/scenes), [Effects](/programming/effec
 A timeline of a group's cues. Each **cue item** says "play this cue from here, for this long". Items
 on different lanes can overlap and play together: a colour effect over a position scene, for
 example. A chase has a duration in bars, plays once or in a loop, and can wait for the next bar to
-start. A group plays one chase at a time.
+start. A group's chases can play together: each holds the families its items play, and a chase
+started later takes those it shares ([What plays together](/concepts/timing#what-plays-together)).
 
 **In the demo show:** *Rig*'s chase *Story* lasts 8 bars (16 s): *Warm wash* in bars 1–2, *Rainbow*
 in bars 3–4, *Ballyhoo* in bars 5–6, *Sunset* in bars 7–8. Each cue has its own lane.
 → [Chases](/programming/chases)
 
-## Master
+## Section
 
-The column of rows on the right of the group pool. Row *n* of the master starts (or stops) chase
-*n* of every group at once, so chases placed on the same row work as one look for the whole rig:
-the lights on the left play their part, the lights on the right theirs, started on the same beat.
+A row of the group pool, named in the **Sections** column on its right: section *n* starts (or
+stops) chase *n* of every group at once, so chases placed on the same row work as one look for the
+whole rig: the lights on the left play their part, the lights on the right theirs, started on the
+same beat. Named in order (intro, verse, chorus…), sections are your show's running order: **GO**
+starts the next one.
 
-**In the demo show:** row 0 holds *Story*, the only chase. One click on the master's row 0 plays it,
-as the group's own play button would; with more groups, the same click would start each group's
-chase 0 together. → [Playing a show](/programming/playback#master-rows)
+**In the demo show:** row 0 holds *Story*, the only chase. One click on section 0 plays it, as the
+group's own play button would; with more groups, the same click would start each group's chase 0
+together. → [Playing a show](/programming/playback#sections)
 
 ## What owns what
 

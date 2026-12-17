@@ -76,7 +76,9 @@ export function matchShortcut(e, shortcut) {
   const { mods, key } = parse(shortcut);
   const primary = platform.mac ? e.metaKey : e.ctrlKey;
   const other = platform.mac ? e.ctrlKey : e.metaKey;
-  return e.key.toLowerCase() === key.toLowerCase()
+  // Alt with a digit: ⌥1 types "¡" on a Mac, so the key's place on the keyboard decides
+  const pressed = mods.has('alt') && /^\d$/.test(key) ? (e.code || '').replace('Digit', '') : e.key;
+  return pressed.toLowerCase() === key.toLowerCase()
     && primary === mods.has('ctrl') && !other
     && e.shiftKey === mods.has('shift') && e.altKey === mods.has('alt');
 }

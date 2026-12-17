@@ -135,6 +135,7 @@ const SELECT_TRIGGER_LIST_ROWS = 6;
   *   "value": "0",
   *   "disabled": true
   * }
+  * @story External {"options":["Ring › Cues · Colour › White"], "modelValue": 0, "external": true}
   */
 export default {
   name: 'UkSelectInput',
@@ -179,6 +180,15 @@ export default {
       default: false,
     },
     /**
+     * Opt-in: a picker of its own. The box looks and focuses as a select's, showing the option
+     * `modelValue` points at (or the placeholder), but a click, Enter, Space or Down emits `open`
+     * instead of opening a list (the console's target picker)
+     */
+    external: {
+      type: Boolean,
+      default: false,
+    },
+    /**
      * Whether choosing the current option emits again (an action menu, e.g. channel presets)
      */
     reselect: {
@@ -207,7 +217,7 @@ export default {
       default: '',
     },
   },
-  emits: ['update:modelValue', 'input'],
+  emits: ['update:modelValue', 'input', 'open'],
   data() {
     return {
       /**
@@ -320,6 +330,10 @@ export default {
      *
      */
     show() {
+      if (this.external) {
+        if (!this.disabled) this.$emit('open');
+        return;
+      }
       if (!this.disabled) {
         this.displayed = !this.displayed;
         if (this.displayed) {
@@ -397,6 +411,13 @@ export default {
      */
     onKeydown(e) {
       if (this.disabled || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (this.external) {
+        if (['Enter', ' ', 'ArrowDown'].includes(e.key)) {
+          e.preventDefault();
+          this.$emit('open');
+        }
+        return;
+      }
       const shown = this.shownIndexes();
       const count = shown.length;
       const inSearch = !!this.$refs.list && e.target === this.searchBox();
@@ -476,7 +497,12 @@ export default {
           this.$nextTick(() => {
             const width = optionListEl.offsetWidth;
             const left = Math.max(4, Math.min(box.left, window.innerWidth - width - 4));
-            this.optionListStyle = { ...this.optionListStyle, left: `${left}px` };
+            // Not enough room above (its header and search box would be cut): it opens below
+            const height = optionListEl.offsetHeight;
+            const below = box.top - height < 4
+              ? { top: `${Math.max(4, Math.min(box.bottom, window.innerHeight - height - 4))}px`, bottom: 'auto' }
+              : {};
+            this.optionListStyle = { ...this.optionListStyle, left: `${left}px`, ...below };
           });
           return;
         }
