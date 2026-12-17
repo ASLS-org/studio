@@ -13,8 +13,8 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, camera, outline, timing, smooth, demo (rows, colours, camera, outline,
- *            timing, smooth and demo open the real demo show, the others the test show)
+ *            colours, camera, outline, timing, smooth, fuzz, demo (rows, colours, camera, outline,
+ *            timing, smooth, fuzz and demo open the real demo show, the others the test show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -958,13 +958,15 @@ const SCENARIOS = {
         // The scene's own fade-in at that fraction of its time
         cue.fadeIn.duration = 1;
         cue.fadeStart = 0;
-        cue.fadeFrom = 0;
+        cue.fadeX0 = 0;
         cue.computeFadeFactor(fraction * cue.fadeInMS);
         // Played under a claim, then merged (the merge blends by the fade)
         cue.play(token, 0);
         Claims.settle();
         return read();
       };
+      // A play starts at factor 0, from what the stage shows (0 here)
+      at(1, 0);
       const easeIn = at(3, 0.5);
       const linear = at(1, 0.5);
       channel.value = 255;
@@ -3249,7 +3251,9 @@ const SCENARIOS = {
       await pause(500);
       blue.cue(true);
       await pause(900);
-      out.sameGroup = { state: f.state(['Red', 'Blue']), f9: f.colour(f.fixture(9)) };
+      out.sameGroup = {
+        state: f.state(['Red', 'Blue']), f1: f.colour(f.fixture(1)), f9: f.colour(f.fixture(9)),
+      };
       f.allOff();
       red.cue(true);
       await pause(500);
@@ -3375,8 +3379,9 @@ const SCENARIOS = {
       { on: rules.flashOn, off: rules.flashOff },
     );
     check(
-      'One cue per family in a group: a blue scene on fixtures 9-16 turns the red one off',
-      rules.sameGroup.state === 'Red:off/ Blue:on/C' && /\/255\//.test(`/${rules.sameGroup.f9}/`),
+      'Each fixture follows the last press reaching it: a blue scene on fixtures 9-16 leaves the red one on 1-8, still playing',
+      rules.sameGroup.state === 'Red:on/C Blue:on/C' && rules.sameGroup.f1 !== rules.sameGroup.f9
+        && /\/255\//.test(`/${rules.sameGroup.f9}/`) && /\/255\//.test(`/${rules.sameGroup.f1}/`),
       rules.sameGroup,
     );
     check(
@@ -8380,6 +8385,10 @@ SCENARIOS.timing = async (page) => {
     // Faster than programmed: ½ bar, along the cue's curve, really over ½ bar
     Targets.set(show, 'lighting.fade', 3.4);
     r.step = Timing.step === 3 && Targets.read(show, 'lighting.fade').text === '½ bar';
+    // The cue pool's play button keeps the cue's own fades
+    blue.trigger();
+    r.poolOwn = near(blue.handInMS, 2 * bar);
+    blue.stopNow();
     Targets.press(show, at(blue));
     r.halfIn = near(blue.handInMS, bar / 2);
     await pause(bar * 0.5 + 400);
@@ -8471,6 +8480,7 @@ SCENARIOS.timing = async (page) => {
     out,
   );
   check('at Cue, a cue keeps its own fades', out.atCue, out);
+  check('the cue pool\'s play button keeps the cue\'s own fades whatever the Fade master', out.poolOwn, out);
   check(
     'a fade keeps the time it started with when the master moves; the next play takes the new time',
     out.keeps && out.nextSnaps,
@@ -8555,10 +8565,13 @@ SCENARIOS.smooth = async (page) => {
     await pause(bar * 0.3);
     hit(red, 'red again mid fade-out');
     await pause(bar * 0.4);
-    // Covered, then brought back: it fades back
+    // Covered: a press stops it, a second brings it back on top, fading in from the stage
     hit(cold, 'cold over red');
     await pause(bar * 0.5);
-    hit(red, 'red brought back');
+    hit(red, 'covered red pressed: it stops');
+    await pause(bar * 0.2);
+    r.coveredStops = !red.state;
+    hit(red, 'red pressed again: back on top');
     await pause(50);
     r.fadesBack = red.fadeFactor < 0.5 && !!red.state;
     await pause(bar * 0.6);
@@ -8592,20 +8605,56 @@ SCENARIOS.smooth = async (page) => {
     [tungsten, blue, red, cold].forEach((c) => { if (c.animationId != null) c.stopNow(); });
     [tungsten.relative, blue.relative] = modes;
     [tungsten, blue].forEach((c) => { if (c.animationId != null) c.stopNow(); });
-    // A group's family taken by a cue that doesn't reach the wash, then let go: the wash rests
-    // along its fade-in and comes back along its fade-out
+    // A cue reaching the blinders only leaves the washes as they are (last press per fixture)
     const dim = cue('Dim');
     const swell = cue('Blinder Swell');
+    const blitz = cue('Blinder Hit');
+    const washDimmer = wash.channels.find((c) => /dimmer/i.test(c.type || ''));
+    const blinder = show.groupPool.groups.find((g) => g.name === 'Blinders').fixturePool.fixtures[0]
+      .channels.find((c) => /dimmer/i.test(c.type || ''));
     hit(dim, 'dim on the whole group');
     await pause(bar * 2.5);
-    hit(swell, 'blinder swell takes the group (not the wash)');
+    const dimLevel = washDimmer.value.DMX;
+    let washLow = dimLevel;
+    const watch = Live.onFrame(() => { washLow = Math.min(washLow, washDimmer.value.DMX); });
+    hit(swell, 'blinder swell (blinders only)');
     await pause(bar * 1.5);
-    hit(swell, 'blinder swell let go: the wash comes back');
-    await pause(bar * 0.5);
-    r.comesBack = wash.channels.some((c) => /dimmer/i.test(c.type || '') && c.value.DMX > 0);
+    hit(swell, 'blinder swell let go');
+    await pause(bar * 2.5);
+    Live.offFrame(watch);
+    r.washKeeps = { dimLevel, washLow };
+    // A hit held over a swell that is stopped: let go, the blinders fade down to what is left of
+    // the swell, not to the swell at full
+    hit(swell, 'swell again');
+    await pause(bar * 1);
+    hit(blitz, 'hit held over the swell', { held: true });
+    await pause(bar * 0.4);
+    hit(swell, 'swell stopped under the hit');
+    await pause(bar * 0.2);
+    label = 'hit let go';
+    Targets.release(show, at(blitz));
+    await pause(bar * 1.3);
+    r.hitDown = {
+      blinder: blinder.value.DMX, swellState: swell.state, swellFactor: swell.fadeFactor,
+    };
     await pause(bar * 2);
+    // A quick on and off: the fade-out takes the share of the Fade Out matching where it got to
+    let releasedAt = 0;
+    let darkAt = 0;
+    const timer = Live.onFrame(() => {
+      if (releasedAt && !darkAt && swell.animationId == null) darkAt = Live.time;
+    });
+    hit(swell, 'swell quick on');
+    await pause(bar * 0.4);
+    hit(swell, 'swell quick off');
+    releasedAt = Live.time;
+    await pause(swell.fadeOut.duration * bar + 600);
+    Live.offFrame(timer);
+    r.quick = {
+      lasted: darkAt ? darkAt - releasedAt : null, fadeOut: swell.fadeOut.duration * bar,
+    };
     Live.offFrame(id);
-    [dim, swell].forEach((c) => { if (c.animationId != null) c.stopNow(); });
+    [dim, swell, blitz].forEach((c) => { if (c.animationId != null) c.stopNow(); });
     r.worst = worst;
     return r;
   });
@@ -8614,13 +8663,118 @@ SCENARIOS.smooth = async (page) => {
     out.worst.excess <= 0,
     out.worst,
   );
-  check('a covered cue pressed again fades back in from the stage', out.fadesBack, out);
-  check('a Hold key on a look already on leaves it on at its release', out.holdKeeps, out);
   check(
-    'a wash a group\'s newer cue doesn\'t reach comes back along that cue\'s fade-out, not at its end',
-    out.comesBack,
+    'a covered cue\'s press stops it; pressed again it fades back in on top from the stage',
+    out.coveredStops && out.fadesBack,
     out,
   );
+  check('a Hold key on a look already on leaves it on at its release', out.holdKeeps, out);
+  check(
+    'a cue reaching the blinders only leaves the washes at Dim\'s level throughout',
+    out.washKeeps.washLow >= out.washKeeps.dimLevel - 2,
+    out.washKeeps,
+  );
+  check(
+    'a hit held over a swell that was stopped fades down to what is left of the swell when let go',
+    out.hitDown.blinder < 80 && !out.hitDown.swellState,
+    out.hitDown,
+  );
+  check(
+    'a swell stopped early fades out in proportion to where it got to',
+    out.quick.lasted !== null && out.quick.lasted < out.quick.fadeOut * 0.5,
+    out.quick,
+  );
+};
+
+/**
+ * Random busking (models/DMX/claims.js): seeded presses of the demo's scenes from the cue pool and
+ * the console, 60 to 760 ms apart, every tick sampled on every fixture: no fading channel moves
+ * faster than its fades allow, no value goes invalid, no cue is left inconsistent, and every cue
+ * still plays to full afterwards
+ */
+SCENARIOS.fuzz = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'program');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const runs = [];
+  for (const seed of [7, 11, 23]) {
+    runs.push(await page.evaluate(async (seedIn) => {
+      let seedV = seedIn;
+      const rnd = () => { seedV = (seedV * 16807) % 2147483647; return (seedV - 1) / 2147483646; };
+      const Targets = (await window.__check.module('/src/models/DMX/targets.js')).default;
+      const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+      const { show } = window.__check;
+      show.state = 1;
+      const bar = Live.barDuration;
+      const { groups } = show.groupPool;
+      const cues = groups.flatMap((g) => g.cuePool.cues)
+        .filter((c) => c.type === 0 && c.triggerStyle === 0 && c.fadeIn.duration > 0
+          && c.fadeOut.duration > 0);
+      const fixtures = [...new Set(groups.flatMap((g) => g.fixturePool.fixtures))];
+      const channels = fixtures.flatMap((f) => f.channels
+        .filter((c) => !c.snap && c.family >= 0 && !c.isFine));
+      const shortest = Math.min(...cues
+        .map((c) => Math.min(c.fadeIn.duration, c.fadeOut.duration)));
+      const rate = (2.5 * 255) / (bar * shortest);
+      let last = null;
+      let invalid = 0;
+      const worst = { excess: 0 };
+      let label = '';
+      const id = Live.onFrame(() => {
+        const now = Live.time;
+        const values = channels.map((c) => c.value.DMX);
+        values.forEach((v) => { if (!Number.isFinite(v)) invalid += 1; });
+        if (last) {
+          const dt = Math.max(now - last.t, 16.7);
+          values.forEach((v, i) => {
+            const excess = Math.abs(v - last.values[i]) - (8 + rate * dt);
+            if (excess > worst.excess) {
+              Object.assign(worst, {
+                excess, at: label, channel: channels[i].type, from: last.values[i], to: v,
+              });
+            }
+          });
+        }
+        last = { t: now, values };
+      });
+      const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+      for (let i = 0; i < 50; i += 1) {
+        const c = cues[Math.floor(rnd() * cues.length)];
+        const fromPool = rnd() < 0.5;
+        label = `${i} ${c.name} ${fromPool ? 'pool' : 'key'}`;
+        if (fromPool) c.trigger(); else Targets.press(show, `lighting.cue.${c.uid}`);
+        await pause(60 + rnd() * 700);
+      }
+      Live.offFrame(id);
+      const odd = [];
+      cues.forEach((c) => {
+        if (c.animationId == null && c.claim) odd.push(`${c.name}: a claim, no animation`);
+        if (c.state && !(c.claim && c.claim.alive)) odd.push(`${c.name}: playing, no live claim`);
+      });
+      groups.forEach((g) => g.release());
+      await pause(bar * 4.5);
+      const replay = [];
+      for (const c of cues.filter((x) => x.fadeIn.duration <= 1).slice(0, 4)) {
+        c.trigger();
+        await pause(c.fadeIn.duration * bar + 500);
+        if (!(c.state && c.fadeFactor >= 1)) replay.push(`${c.name} at ${c.fadeFactor}`);
+        c.stopNow();
+      }
+      return {
+        seed: seedIn, worst, invalid, odd, replay,
+      };
+    }, seed));
+  }
+  runs.forEach((r) => {
+    check(
+      `seed ${r.seed}: random presses never make a fading channel jump, nothing goes invalid or stuck, and cues still play to full`,
+      r.worst.excess <= 0 && !r.invalid && !r.odd.length && !r.replay.length,
+      r,
+    );
+  });
 };
 
 /**
@@ -8692,16 +8846,17 @@ SCENARIOS.rules = async (page) => {
     blue.trigger();
     r.revealed = await until(() => holds(red), 600);
     r.revealMidItem = chase.elapsed >= at || chase.elapsed < 600;
-    // Assert: pressing the covered chase's target takes the stage back where it is; the Replace
-    // cue covering it turns off
+    // A covered chase's target toggles: a press stops it, a second starts it again as a new press,
+    // on top: its item takes Colour back and the Replace cue that covered it turns off
     blue.trigger();
     await until(() => holds(blue) && chase.covered);
-    const { elapsed } = chase;
+    Targets.press(show, target.address);
+    const stops = await until(() => !chase.state, 1000);
     Targets.press(show, target.address);
     r.asserted = {
-      back: await until(() => holds(red) && !blue.state, 1000),
+      stops,
+      back: await until(() => holds(red) && !blue.state, 2000),
       stillPlays: !!chase.state,
-      noRestart: chase.elapsed >= elapsed || chase.elapsed < 600,
       notCovered: !chase.covered,
     };
     // 3. Release: the hand cue goes, the chase stays
@@ -8826,9 +8981,8 @@ SCENARIOS.rules = async (page) => {
   check('the chase looping back to its item never takes over from the later press', out.throughLoop, out.throughLoop);
   check('stopping the override shows the chase again at once, mid-item', out.revealed && out.revealMidItem, out);
   check(
-    'pressing a covered chase\'s target asserts it: it takes the stage back where it is, the Replace cue over it turns off',
-    out.asserted.back && out.asserted.stillPlays && out.asserted.noRestart
-      && out.asserted.notCovered,
+    'a covered chase\'s target toggles: a press stops it, a second starts it on top again, its item takes Colour back and the Replace cue over it turns off',
+    out.asserted.stops && out.asserted.back && out.asserted.stillPlays && out.asserted.notCovered,
     out.asserted,
   );
   check(
@@ -9124,6 +9278,10 @@ SCENARIOS.console = async (page) => {
       bottom: r.bottom,
       grip: grip ? { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 } : null,
       lit: el.classList.contains('lit'),
+      fading: el.classList.contains('fading'),
+      rising: el.classList.contains('rising'),
+      falling: el.classList.contains('falling'),
+      led: getComputedStyle(el.querySelector('.console_widget_led') || el).backgroundColor,
       selected: el.classList.contains('selected'),
     };
   }, text);
@@ -9187,7 +9345,17 @@ SCENARIOS.console = async (page) => {
     res.at = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     return res;
   });
-  // A press on the covered key asserts it: Red Out on top again, Cold Out (Layer) still plays
+  // A press on the covered key stops Red Out (its key goes up); a second plays it again on top,
+  // Cold Out (Layer) still playing under it
+  await page.mouse.click(covered.at.x, covered.at.y);
+  await wait(400);
+  covered.stopped = await page.evaluate(() => {
+    const live = window.__check.show.groupPool.groups.find((x) => x.name === 'Live');
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => e.querySelector('.console_widget_label').textContent.trim().endsWith('Red Out'));
+    return !live.cuePool.cues.find((x) => x.name === 'Red Out').state
+      && !el.classList.contains('lit');
+  });
   await page.mouse.click(covered.at.x, covered.at.y);
   await wait(400);
   Object.assign(covered, await page.evaluate(async (mode) => {
@@ -9196,7 +9364,7 @@ SCENARIOS.console = async (page) => {
     const el = [...document.querySelectorAll('.console_widget')]
       .find((e) => e.querySelector('.console_widget_label').textContent.trim().endsWith('Red Out'));
     const res = {
-      asserted: !!c('Red Out').state && !!c('Red Out').heldFamilies[1] && !!c('Cold Out').state,
+      onTop: !!c('Red Out').state && !!c('Red Out').heldFamilies[1] && !!c('Cold Out').state,
       keyOn: el.classList.contains('lit') && !el.classList.contains('covered'),
     };
     c('Cold Out').trigger();
@@ -9208,9 +9376,9 @@ SCENARIOS.console = async (page) => {
     return res;
   }, covered.mode));
   check(
-    'a key whose cue is covered sleeps (dimmed, still down), its hover names what covers it; a press asserts it (on top again, the Layer cue still playing)',
+    'a key whose cue is covered sleeps (dimmed, still down), its hover names what covers it; a press stops it, a second plays it on top again (the Layer cue still playing)',
     covered.covered && /Colour covered by Cold Out \(Live\)/.test(covered.title)
-      && covered.asserted && covered.keyOn && !covered.after,
+      && covered.stopped && covered.onTop && covered.keyOn && !covered.after,
     covered,
   );
   // A key's mode As the cue: a Temporary cue plays while the key is held; on a Toggle key a
@@ -9720,17 +9888,28 @@ SCENARIOS.console = async (page) => {
     .find((e) => e.querySelector('.console_widget_label').textContent.trim() === 'Fade master')
     .querySelector('.console_widget_line').textContent.trim());
   const fadeKnob = await tile('Fade master');
+  // The wheel never moves it (scrolling the page over it)
   await page.mouse.move(fadeKnob.x, fadeKnob.y);
   for (let i = 0; i < 3; i += 1) {
     await page.mouse.wheel({ deltaY: -100 });
     await wait(120);
   }
   await wait(300);
+  const wheeled = await stepText();
+  // Dragged up two steps (a knob sweeps its 6 steps over 160 px)
+  await page.mouse.down();
+  await page.mouse.move(fadeKnob.x, fadeKnob.y - 55, { steps: 6 });
+  await page.mouse.up();
+  await wait(300);
   const turned = await stepText();
   await page.mouse.click(fadeKnob.x, fadeKnob.y, { clickCount: 2 });
   await wait(300);
   const reset = await stepText();
-  check('the Fade master knob turns by steps ("½ bar" three notches up) and a double-click puts it back at Cue', turned === '½ bar' && reset === 'Cue', { turned, reset });
+  check(
+    'the Fade master knob ignores the wheel, turns by steps when dragged ("¼ bar" two steps up) and a double-click puts it back at Cue',
+    wheeled === 'Cue' && turned === '¼ bar' && reset === 'Cue',
+    { wheeled, turned, reset },
+  );
   // A Hold key keeps its cue's own fades, the master at 2 bars: Blinder Hit decays over 1 bar
   await page.evaluate(async () => {
     (await window.__check.module('/src/models/DMX/timing.js')).default.step = 5;
@@ -9757,6 +9936,68 @@ SCENARIOS.console = async (page) => {
     'a Hold key keeps its cue\'s own fades whatever the Fade master: Blinder Hit comes in at once and decays over 1 bar',
     hitIn.state && hitIn.inMS === 0 && hitOut.releasing && Math.abs(hitOut.outBars - 1) < 0.01,
     { hitIn, hitOut },
+  );
+  // Set to follow the Fade master, the same Hold key comes in and goes out over the master's time
+  const blinderHit = () => window.__check.show.groupPool.groups.find((x) => x.name === 'Live')
+    .cuePool.cues.find((x) => x.name === 'Blinder Hit');
+  await page.evaluate(async (find) => {
+    // eslint-disable-next-line no-new-func
+    const c = new Function(`return (${find})()`)();
+    c.stopNow();
+    window.__check.show.console.pages[0].widgets
+      .find((w) => w.target === `lighting.cue.${c.uid}`).followFade = true;
+    (await window.__check.module('/src/models/DMX/timing.js')).default.step = 5;
+  }, blinderHit.toString());
+  await wait(300);
+  await page.mouse.move(hit.x, hit.y);
+  await page.mouse.down();
+  await wait(200);
+  const followIn = await page.evaluate(async (find) => {
+    // eslint-disable-next-line no-new-func
+    const c = new Function(`return (${find})()`)();
+    const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+    return { state: c.state, inBars: c.handInMS / Live.barDuration };
+  }, blinderHit.toString());
+  await page.mouse.up();
+  await wait(100);
+  const followOut = await page.evaluate(async (find) => {
+    // eslint-disable-next-line no-new-func
+    const c = new Function(`return (${find})()`)();
+    const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+    const outBars = c.handOutMS / Live.barDuration;
+    const { releasing } = c;
+    c.stopNow();
+    (await window.__check.module('/src/models/DMX/timing.js')).default.step = 0;
+    const widget = window.__check.show.console.pages[0].widgets
+      .find((w) => w.target === `lighting.cue.${c.uid}`);
+    const saved = widget.showData.followFade;
+    widget.followFade = false;
+    return { releasing, outBars, saved };
+  }, blinderHit.toString());
+  check(
+    'a Hold key set to follow the Fade master (saved with the widget) fades Blinder Hit in and out over the master\'s 2 bars',
+    followIn.state && Math.abs(followIn.inBars - 2) < 0.01 && followOut.releasing
+      && Math.abs(followOut.outBars - 2) < 0.01 && followOut.saved === true,
+    { followIn, followOut },
+  );
+  // A key's LED follows its cue's fade: Blinder Swell (Hold, 4 bars in, 2 out) let go midway is
+  // up, its LED part lit, until its fade-out ends
+  const swell = await tile('Blinder Swell');
+  await page.mouse.move(swell.x, swell.y);
+  await page.mouse.down();
+  await wait(2500);
+  const swellIn = await tile('Blinder Swell');
+  await page.mouse.up();
+  await page.mouse.move(5, 5);
+  await wait(300);
+  const swellOut = await tile('Blinder Swell');
+  await wait(4500);
+  const swellDone = await tile('Blinder Swell');
+  check(
+    'a key\'s LED follows its cue\'s fade: Blinder Swell rises amber while held; let go midway, the key is up and its LED dims red until the fade-out ends',
+    swellIn.rising && swellOut.falling && !swellOut.lit && swellOut.led !== swellIn.led
+      && !swellDone.fading && !swellDone.lit,
+    { swellIn, swellOut, swellDone },
   );
   // A key bound to a cue a chase plays stays unlit; a press plays it by hand and lights it
   const rebound = await page.evaluate(async () => {
