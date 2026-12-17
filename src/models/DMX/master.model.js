@@ -1,5 +1,6 @@
 import { toRaw } from '../utils/reactivity';
 import Claims from './claims';
+import { FAMILIES } from './families';
 import History from './history';
 import Sections from './sections.model';
 
@@ -23,20 +24,26 @@ function factorOf(level) {
 }
 
 /**
- * The master factor of a family slot: that of the group whose cue it shows, blended by the fade
- * while it crosses from another cue; a kept value follows the cue that left it
+ * The master factor of a family slot, folded as its values are (claims.js `settle`): from the
+ * layer it starts from (else the cue that left a kept value, else full) up through the layers
+ * above, each by its fade
  *
  * @param {?Object} slot the channel's family slot (claims.js)
  * @returns {Number} 0-1
  */
 function groupFactor(slot) {
   if (!slot) return 1;
-  const { top, under, fader } = slot;
-  if (!top) return slot.keptFrom && slot.keptFrom.output ? slot.keptFrom.output.factor : 1;
-  const own = top.output.factor;
-  if (!fader || !fader.alive || fader.factor >= 1 || !under) return own;
-  const from = under.output.factor;
-  return from + (own - from) * fader.factor;
+  const { layers } = slot;
+  const b = slot.base < layers.length ? slot.base : layers.length - 1;
+  let m = 1;
+  if (b >= 0 && !layers[b].owner) m = layers[b].output.factor;
+  else if (slot.keptFrom && slot.keptFrom.output) m = slot.keptFrom.output.factor;
+  const keeps = slot.kept && slot.family !== FAMILIES.INTENSITY;
+  for (let k = b + 1; k < layers.length; k++) {
+    const layer = layers[k];
+    if (!(keeps && layer.releasing)) m += (layer.output.factor - m) * layer.factor;
+  }
+  return m;
 }
 
 /**
@@ -209,20 +216,6 @@ class Master {
       });
     });
     return levels;
-  }
-
-  /**
-   * Assert: the playing row's chases rank as pressed now, as one press (see `Chase.assert`)
-   *
-   * @public
-   * @param {Number} rowIndex the row (chase id)
-   */
-  assertRow(rowIndex) {
-    const press = Claims.press();
-    this.groupPool.groups.forEach((group) => {
-      const chase = group.chasePool.chases.find((c) => c.id === rowIndex);
-      if (chase && chase.state) chase.assert(press);
-    });
   }
 
   /**

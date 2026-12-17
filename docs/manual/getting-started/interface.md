@@ -51,6 +51,7 @@ The **show's name** in the middle gets a `*` when it has changes you haven't sav
 | Button | What it does |
 | --- | --- |
 | **BPM**, play state, **TAP TEMPO** | The clock ([Playing a show](/programming/playback#the-clock)) |
+| **FADE** | Shown while the console's **Fade master** isn't at **Cue**, with its time (**FADE ½ BAR**); a click puts it back at **Cue** ([Timing changes live](/interface/console#timing-changes-live)) |
 | **RECORD** | Saves what is on stage as scenes ([Recording from the stage](/programming/scenes#recording-from-the-stage)) |
 | **CLEAR** | Gives every value you set by hand back to playback, with how many fixtures hold one ([The programmer](/programming/playback#the-programmer)) |
 | **OUTPUT** | Opens **Outputs**. Its dot shows whether your universes reach your lights: green when sending, gold when a gateway is connecting or can't keep up, red when one is lost ([The OUTPUT indicator](/rig/outputs#the-output-indicator)) |

@@ -27,9 +27,10 @@ cue's **play** button to start it, and again to turn it off; hold it for a **Tem
 progress. A scene stays on once faded in. A **One Shot** effect stops by itself at the end of its
 **Duration** (fading out first in **Layer**); a **Loop** effect runs until you stop it.
 
-A group plays one cue per family. Each column's **NOW** says what the stage shows of that family
-and where it comes from: a cue, a chase's item, a value kept from a stopped cue, or rest. A striped
-row is on but covered: other cues hold every family it sets, and it comes back when they stop (see
+On each fixture, a family shows the last cue pressed there. Each column's **NOW** says what the
+stage shows of that family and where it comes from: a cue, a chase's item, a value kept from a
+stopped cue, or rest. A striped row is on but covered: cues pressed after it hold its family on
+every fixture it reaches, and it comes back when they stop (see
 [What plays together](/concepts/timing#what-plays-together)).
 
 In the preview, play *Warm wash* in Intensity and in Colour: the heads light up amber. Play
@@ -37,8 +38,8 @@ In the preview, play *Warm wash* in Intensity and in Colour: the heads light up 
 while its level stays. Play *Ballyhoo* in Position: the heads move. Stop it: they stay where it
 left them, NOW reads "kept: Ballyhoo", and its row keeps its fill where it stopped.
 
-Turning a cue off hands its families to the newest cue still playing that uses them, over its
-**Fade out**. A family nobody holds rests: the dimmers go back to 0 (dark), while colour, aim and
+Turning a cue off hands each fixture back to the newest cue still playing there, over its
+**Fade out**; stopped midway through its fade-in, it fades out over the matching part of it. A family nobody holds rests: the dimmers go back to 0 (dark), while colour, aim and
 beam stay put until another cue takes them. Values you set by hand never become the rest: they
 are in the [programmer](#the-programmer) until you clear them.
 
@@ -224,3 +225,6 @@ A simple way to run a night:
    begins: it lands on the next bar.
 4. Keep a scene for the stops (a blackout, a warm wash for speeches) in each group's cue pool, to
    click by hand between songs.
+5. To change a look faster or slower than programmed, set the console's **Fade master** before
+   you press, or hold **Snap** for a cut: see
+   [Timing changes live](/interface/console#timing-changes-live).

@@ -2,8 +2,8 @@
 
 Branch: `epic/console` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-16):** units 1 to 5 archived; units 6 and 7 proposed. Each unit refines its specs, design and tasks on its own branch, starting with screen
-mockups (sketch before building).
+**Status (2026-12-17):** units 1 to 5 and 7 archived; unit 6 deferred. Each unit refines its
+specs, design and tasks on its own branch, starting with screen mockups (sketch before building).
 
 ## Goal
 
@@ -73,10 +73,12 @@ decisions keep the concepts few, so beginners still read the show at a glance.
   for a Temporary cue), **Toggle** or **Hold** (unit 4).
 - **D10 · Vocabulary.** Master rows become **Sections** in the UI and the manual; their
   addresses (`lighting.master.row.<n>`) stay, so bindings don't break (unit 5).
-- **Where it plays can override how** (`add-live-timing`): fade times come from the button or
-  chase item if set, else the live Fade master (in bars) if not at *Cue*, else the cue's own
-  fades. Buttons carry times only (curves stay the cue's, edited in Program); Hold buttons snap
-  by default; chase items keep their programmed fades.
+- **Live timing** (`add-live-timing`): a live **Fade master** (in bars) replaces the fades of
+  cues played by hand when it isn't at *Cue*, read at the press (grandMA3 Executor Time, the Eos
+  Manual Time Master); **Snap** holds it at 0; hits held down keep their cue's own fades
+  (a blinder hit's decay); a cue key shows the cue's
+  hand play only (desks light a key for what it plays). Keys carry no fade times of
+  their own (desks don't: copy the cue); chase items keep their programmed fades.
 
 ## Units
 
@@ -87,14 +89,14 @@ decisions keep the concepts few, so beginners still read the show at a glance.
 | 3 | `add-console` | Pages of buttons (Toggle, Hold), faders and knobs on a grid of cells, bound to targets; unlocked editing (double-click to add, bar to move, corner to resize, popup with a target picker), Lock; saved and undoable; a demo page | Archived (branch `feat/add-console`, stacked on 2) |
 | 4 | `clarify-playback-rules` | D1, D2, D3, D8, D9: last press wins, chase steps aren't presses, a covered chase reveals, chases of a group play together (auto-stop when taken entirely), Release, console keys Covered (Assert) and Waiting, waiting cells, a key's mode As the cue | Archived (branch `feat/clarify-playback-rules`, stacked on 3) |
 | 5 | `add-sections` | D4, D5, D7, D10: Master rows as named, coloured, ordered Sections; stop or keep per empty cell; GO and Back targets; the session grid's section header | Archived (branch `feat/add-sections`, stacked on 4); with the colour rule (a chase's own colour, else its named section's, else its group's) |
-| 6 | `add-record-chase` | D6: Record → New chase from the stage, a lane per family | Proposed |
-| 7 | `add-live-timing` | The timing ladder (button or item → Fade master → cue); a button's Fade; Fade master and Snap targets; Hold buttons snap | Proposed |
+| 6 | `add-record-chase` | D6: Record → New chase from the stage, a lane per family | Deferred (2026-12-16, by the user; its proposal stays in `openspec/changes`) |
+| 7 | `add-live-timing` | The Fade master (hand plays, read at the press, double-click to *Cue*) and Snap targets; held hits keep their own fades; cue keys show the hand play only; no per-key fades | Archived (branch `feat/add-live-timing`, stacked on 5); with new buttons 7 × 7, `fix-fade-continuity` (fades start where the stage is, a covered cue fades back, Hold is momentary), `fix-fade-reveal` (looks come back along a fade-out) and `rework-merge-stack` (each fixture follows the last press, every layer blends, proportional fades; Hold keys may follow the Fade master; key LEDs follow the fade) |
 
 ## Order and dependencies
 
 - 1 and 2 are independent; 3 needs both; 4 needs 3 (Covered on buttons, after Waiting); 5 needs
   4 (a section press is one press, chases play together); 6 needs 4 (a recorded chase layers);
-  7 needs 4 (a release fades by the ladder) and 5 (GO's timing).
+  7 needs 4 (Release, Hold) and 5 (the demo console's keys).
 - The timeline epic needs unit 1 (its mode) and unit 2 (timelines become targets), so this epic
   goes into `develop` first.
 - Each unit runs lint and its own `app:check` scenarios; the full `app:check` and
@@ -104,7 +106,6 @@ decisions keep the concepts few, so beginners still read the show at a glance.
 
 - Unit 5: the section header's look (mockups first); what GO does past the last section (stop,
   or nothing); whether GO also takes a section's own Quantize or each chase's.
-- Unit 7: the Fade master's steps and where it sits on the demo console.
 
 ## Candidates (not planned yet)
 

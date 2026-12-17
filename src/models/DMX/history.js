@@ -107,6 +107,14 @@ const History = {
   // them, redoing puts the same objects back as they were left)
   fresh: new Set(),
   pauses: 0,
+
+  /**
+   * Counts the steps kept, undone and redone: the show's saved data can only have changed when it
+   * moved (the toolbar compares the show with its last save only then)
+   *
+   * @type {Number}
+   */
+  revision: 0,
   applying: false,
   warned: false,
 
@@ -228,6 +236,7 @@ const History = {
     const extra = this.undoStack.length - MAX_STEPS;
     if (extra > 0) this.undoStack.splice(0, extra);
     this.redoStack = [];
+    this.revision += 1;
     this.refresh();
     return true;
   },
@@ -377,6 +386,7 @@ const History = {
    * @param {Object} step
    */
   applied(step) {
+    this.revision += 1;
     this.refresh();
     if (this.onApply) this.onApply(step.context);
   },

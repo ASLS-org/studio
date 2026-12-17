@@ -6,24 +6,24 @@
  * - tokens rank by press: the operator's action (a cue played, a flash held, a chase or Master row
  *   started), then by take order within one press (a chase's items share their chase's press, so
  *   a loop never outranks what was pressed after the chase);
- * - in a group, each family has a stack of the tokens using it, highest rank first: the first one
- *   holds the family in the group, the others are covered;
- * - a slot follows, among the group holders reaching its fixture, the newest; a group whose
- *   holder doesn't reach the fixture leaves it to rest;
+ * - each slot keeps the tokens that wrote to it as its layers, oldest press first: on each fixture,
+ *   the last press wins, whatever group it comes from (the group's family stacks only rank its
+ *   tokens for the UI: NOW, Covered);
  * - while a cue writes (between open and close), Fixture.setChannel stores its values in its
- *   token; after the tick's cues, settle() writes each live slot from its top token, blended with
- *   what is under it while the top fades in or out (its fade factor); snap channels (wheels,
- *   shutters) jump instead.
+ *   token; after the tick's cues, settle() folds each live slot's layers upward from the topmost
+ *   one held at full (or rest): each layer brings the value toward its own by its fade factor. No
+ *   value is remembered between ticks, so nothing jumps when cues start, stop or reverse; snap
+ *   channels (wheels, shutters) take the highest showing layer's value.
  *
- * Holders change only on events: a token placed (its first write, or what it drives changed) or
- * released. A Replace token turns off the cues it covers entirely once its fade-in ends; Layer and
+ * Layers change only on events: a token placed (its first write, or what it drives changed) or
+ * released. A Replace token turns off a cue once it covers it on every fixture, faded in; Layer and
  * flash tokens never do, and a chase's tokens are only turned off by their own chase's: covered by
- * anything else, a chase runs underneath and shows again when that stops. A family nobody holds
- * rests: Intensity goes back to its level from before playback took it, the others keep their
- * values. Channels with no family follow the newest writer.
+ * anything else, a chase runs underneath and shows again when that stops. A family nobody plays
+ * rests: Intensity at its rest level, the others keep their values (`fromValue`, the kept value,
+ * taken when the last layer playing lets go). Channels with no family follow the newest writer.
  *
- * Per tick: one Map write per value a cue writes, one pass over the live slots' channels. Tokens,
- * Map keys and stack changes are made only on events.
+ * Per tick: one Map write per value a cue writes, one fold per live slot's channel (a multiply per
+ * layer above the one held at full). Tokens and layer changes are made only on events.
  *
  * @module Claims
  */
@@ -78,10 +78,15 @@ class ClaimToken {
     this.added = false;
     this.placed = false;
     this.alive = true;
-    // Families it uses, slots it reaches, and how many slots it shows on, per family
+    // Families it uses, slots it is a layer of, and how many slots it tops, per family
     this.families = [false, false, false, false];
     this.slots = [];
     this.shown = [0, 0, 0, 0];
+    // A chase's owner: the slots its Replace lanes reach (`reach`, decides hand-overs) and the
+    // slots it is a layer of once an item of its chase filled them (`slots`, as a Set too)
+    this.owner = false;
+    this.reach = null;
+    this.slotSet = null;
     // Fade state, copied from the cue each pass
     this.factor = 1;
     this.releasing = false;
@@ -143,6 +148,49 @@ function valueOf(token, channel) {
 }
 
 /**
+ * What a channel's fold starts from under its layers: the value it keeps (`fromValue`); for
+ * Intensity while no layer plays, that value going to rest along the layers fading out
+ *
+ * @param {Object} slot
+ * @param {Object} channel
+ * @param {Number} decay how much of the kept Intensity is left (1: all, 0: at rest)
+ * @returns {Number}
+ */
+function baseValue(slot, channel, decay) {
+  if (!slot.kept || slot.family !== FAMILIES.INTENSITY) return channel.fromValue;
+  const rest = channel.restValue;
+  return rest + (channel.fromValue - rest) * decay;
+}
+
+/**
+ * The highest factor among a slot's layers fading out (owners aside)
+ *
+ * @param {Array<ClaimToken>} layers
+ * @param {?ClaimToken} [except] a token left out
+ * @returns {Number}
+ */
+function fadingOut(layers, except = null) {
+  let factor = 0;
+  for (let k = 0; k < layers.length; k++) {
+    const layer = layers[k];
+    if (layer !== except && !layer.owner && layer.alive && layer.releasing
+      && layer.factor > factor) factor = layer.factor;
+  }
+  return factor;
+}
+
+/**
+ * Whether a layer holds its slot at full (the fold starts there): a chase's owner, or a token
+ * faded in and not fading out
+ *
+ * @param {ClaimToken} token
+ * @returns {Boolean}
+ */
+function opaque(token) {
+  return token.owner || (token.factor >= 1 && !token.releasing);
+}
+
+/**
  * Removes an item from an array, if there
  *
  * @param {Array} list
@@ -154,7 +202,7 @@ function removeFrom(list, item) {
 }
 
 /**
- * Inserts a token in a family stack, by rank
+ * Inserts a token in a family stack, by rank, highest first
  *
  * @param {Array<ClaimToken>} stack
  * @param {ClaimToken} token
@@ -163,6 +211,60 @@ function insertRanked(stack, token) {
   let index = 0;
   while (index < stack.length && !outranks(token, stack[index])) index += 1;
   stack.splice(index, 0, token);
+}
+
+/**
+ * Inserts a token in a slot's layers, by rank, oldest first
+ *
+ * @param {Array<ClaimToken>} layers
+ * @param {ClaimToken} token
+ */
+function insertLayer(layers, token) {
+  let index = layers.length;
+  while (index > 0 && outranks(layers[index - 1], token)) index -= 1;
+  layers.splice(index, 0, token);
+}
+
+/**
+ * Where a slot's fold starts: the index of its topmost layer held at full, -1 for rest
+ *
+ * @param {Array<ClaimToken>} layers
+ * @returns {Number}
+ */
+function baseOf(layers) {
+  let b = layers.length - 1;
+  while (b >= 0 && !opaque(layers[b])) b -= 1;
+  return b;
+}
+
+/**
+ * A channel's value from its slot's layers: from the base (a layer held at full, an owner's rest,
+ * else rest) upward, each layer brought in by its factor. While the slot keeps (no layer playing,
+ * only layers fading out), a family that keeps (not Intensity) stays at its kept value. A snap
+ * channel takes the highest layer still showing
+ *
+ * @param {Object} slot
+ * @param {Object} channel
+ * @param {Number} b the base index (`baseOf`)
+ * @param {Number} base the value under the fold's first layer (rest when 0 is given as 0)
+ * @returns {Number}
+ */
+function fold(slot, channel, b, base) {
+  const { layers } = slot;
+  const keeps = slot.kept && slot.family !== FAMILIES.INTENSITY;
+  if (channel.snap) {
+    for (let k = layers.length - 1; k > b; k--) {
+      const layer = layers[k];
+      if (layer.factor > 0 && !(keeps && layer.releasing)) return valueOf(layer, channel);
+    }
+    return b >= 0 && !layers[b].owner ? valueOf(layers[b], channel) : base;
+  }
+  let v = b >= 0 && !layers[b].owner ? valueOf(layers[b], channel) : base;
+  for (let k = b + 1; k < layers.length; k++) {
+    const layer = layers[k];
+    if (!(keeps && layer.releasing)) v += (valueOf(layer, channel) - v) * layer.factor;
+  }
+  return v;
 }
 
 const Claims = {
@@ -186,7 +288,7 @@ const Claims = {
    */
   seq: 0,
   /**
-   * Slots written each tick: held, or fading to rest (reused array)
+   * Slots written each tick: with layers, or written once more after the last left (reused array)
    *
    * @type {Array<Object>}
    */
@@ -197,6 +299,13 @@ const Claims = {
    * @type {Set<ClaimToken>}
    */
   pendingOff: new Set(),
+  /**
+   * Chases taken over by chases pressed later (Group.handOver), stopped once nothing of them shows:
+   * chase -> the chases taking it over
+   *
+   * @type {Map<Object, Array<Object>>}
+   */
+  pendingStops: new Map(),
 
   /**
    * Tokens in force
@@ -240,67 +349,96 @@ const Claims = {
   },
 
   /**
-   * A chase's ownership of families while it plays: a token with no values and no slots, placed
-   * in the group's family stacks for each family given, ranked with the chase's press (below its
-   * own items, taken after it). What is under it shows nowhere; between the chase's steps the
-   * families rest or keep, as for a chase alone. It only covers: it never turns a cue off, and
-   * nothing turns it off (`release` it when the chase stops)
+   * A chase's ownership of the fixtures its Replace lanes reach while it plays: a token ranked with
+   * the chase's press (below its own items, taken after it), with no values. It joins a slot as an
+   * opaque layer (rest, or the kept value) once an item of its chase is in at full there, so an
+   * earlier chase never shows through between its steps, and its first item still fades in over
+   * what was there. It only covers: it never turns a cue off, and nothing turns it off (`release`
+   * it when the chase stops)
    *
    * @public
    * @param {Array<Array>} stage the group's family stacks
    * @param {Array<Boolean>} families the families owned, by index
    * @param {Number} stamp the chase's press
    * @param {Object} chase the chase (raw)
+   * @param {Set<Object>} reach the slots its Replace lanes reach
    * @returns {ClaimToken}
    */
-  own(stage, families, stamp, chase) {
+  own(stage, families, stamp, chase, reach) {
     this.seq += 1;
     const token = markRaw(new ClaimToken({ stage }, stamp, this.seq, { chase }));
     token.cue = null;
     token.owner = true;
     token.placed = true;
     token.families = families.slice();
+    token.reach = reach;
+    token.slotSet = new Set();
     this.tokens.add(token);
-    const affected = new Set();
     for (let f = 0; f < FAMILY_COUNT; f++) {
-      if (token.families[f]) {
-        insertRanked(stage[f], token);
-        this.stackSlots(stage[f], f, affected);
-      }
+      if (token.families[f]) insertRanked(stage[f], token);
     }
-    this.refresh(affected, stage);
     return token;
   },
 
   /**
-   * Assert: a token playing ranks as pressed now, and takes back what it uses where it plays,
-   * at once (it has faded in already). What it now covers is turned off if it is Replace, and plays
-   * under it otherwise, as for any press
+   * A token pressed again (a cue fading out played again): it ranks as a new press, on top of its
+   * slots. Covered somewhere, it starts again from nothing (factor 0, its cue fades it in from the
+   * stage), each slot's fold set to go on from the stage
    *
    * @public
    * @param {?ClaimToken} token
-   * @param {Number} [stamp] the press (a chase's, shared by its items); a new one when missing
+   * @returns {Boolean} whether something was above it on one of its slots (it was covered there)
    */
-  assert(token, stamp = this.press()) {
-    if (!token || !token.alive) return;
-    token.stamp = stamp;
+  raise(token) {
+    if (!token || !token.alive) return false;
+    let above = false;
+    token.slots.forEach((slot) => {
+      if (slot.layers[slot.layers.length - 1] !== token) above = true;
+    });
+    if (above) token.factor = 0;
+    token.stamp = this.press();
     this.seq += 1;
     token.seq = this.seq;
-    const affected = new Set(token.slots);
     for (let f = 0; f < FAMILY_COUNT; f++) {
       if (token.families[f]) {
-        const stack = token.stage[f];
-        removeFrom(stack, token);
-        insertRanked(stack, token);
-        this.stackSlots(stack, f, affected);
+        removeFrom(token.stage[f], token);
+        insertRanked(token.stage[f], token);
       }
     }
-    this.refresh(affected, token.stage);
+    token.slots.forEach((slot) => {
+      removeFrom(slot.layers, token);
+      insertLayer(slot.layers, token);
+      this.fromStage(slot);
+    });
+    this.refresh(new Set(token.slots), null);
+    return above;
   },
 
   /**
-   * Whether a token plays but shows nowhere: it uses a family, and tokens ranked above it hold
-   * that family on every fixture it reaches. Read by the UI, never per tick
+   * Sets what a playing slot's fold starts from so it gives what the stage shows now (the fold is
+   * linear in it): after its layers changed order. A slot whose fold starts on a layer held at
+   * full, or that keeps, is left as it is
+   *
+   * @private
+   * @param {Object} slot
+   */
+  fromStage(slot) {
+    if (slot.kept) return;
+    const { layers, channels } = slot;
+    const b = baseOf(layers);
+    if (b >= 0 && !layers[b].owner) return;
+    for (let j = 0; j < channels.length; j++) {
+      const channel = channels[j];
+      const from0 = fold(slot, channel, b, 0);
+      const scale = fold(slot, channel, b, 1) - from0;
+      // Not clamped: only what is written is (a value out of range under a layer fading in)
+      if (scale > 0.001) channel.fromValue = (current(channel) - from0) / scale;
+    }
+  },
+
+  /**
+   * Whether a token plays but shows nowhere: it uses a family, and on every fixture it reaches a
+   * token pressed after it is on top. Read by the UI, never per tick
    *
    * @public
    * @param {?ClaimToken} token
@@ -319,8 +457,8 @@ const Claims = {
   },
 
   /**
-   * What shows instead of a token, per family it uses and doesn't show: its group's holder, else
-   * (another group taking its fixtures) the token on top of one of its slots. Read by the UI
+   * What shows instead of a token, per family it uses and doesn't show: the top layer of one of its
+   * slots. Read by the UI
    *
    * @public
    * @param {?ClaimToken} token
@@ -332,11 +470,9 @@ const Claims = {
     if (!token || !token.alive) return found;
     for (let f = 0; f < FAMILY_COUNT; f++) {
       if (token.families[f] && token.shown[f] === 0) {
-        let by = token.stage[f][0];
-        if (!by || by === token) {
-          const slot = token.slots.find((s) => s.family === f && s.top && s.top !== token);
-          by = slot ? slot.top : null;
-        }
+        const slot = token.slots.find((s) => s.family === f && s.layers.length
+          && s.layers[s.layers.length - 1] !== token);
+        const by = slot ? slot.layers[slot.layers.length - 1] : null;
         if (by) found.push({ family: f, cue: by.cue, token: by });
       }
     }
@@ -393,7 +529,7 @@ const Claims = {
 
   /**
    * Ends a token's writes: places it when what it drives changed (first pass included), and
-   * aims its slots at what they hand back to when it starts fading out
+   * updates what its slots keep when it starts or stops fading out
    *
    * @public
    * @param {ClaimToken} token
@@ -404,13 +540,13 @@ const Claims = {
     if (!token.placed || token.added || token.written < token.values.size) this.place(token);
     if (token.releasing !== token.wasReleasing) {
       token.wasReleasing = token.releasing;
-      if (token.releasing) this.handBack(token);
+      token.slots.forEach((slot) => this.updateKept(slot));
     }
   },
 
   /**
-   * Puts a token in its group's family stacks and its slots, from what it wrote last pass
-   * (values it no longer writes are dropped)
+   * Puts a token in its group's family stacks and in its slots' layers, from what it wrote last
+   * pass (values it no longer writes are dropped)
    *
    * @private
    * @param {ClaimToken} token
@@ -432,27 +568,26 @@ const Claims = {
     const affected = new Set();
     token.slots.forEach((slot) => {
       if (slots.has(slot)) return;
-      removeFrom(slot.cands, token);
+      removeFrom(slot.layers, token);
       affected.add(slot);
     });
     slots.forEach((slot) => {
-      if (slot.cands.indexOf(token) < 0) slot.cands.push(token);
+      if (slot.layers.indexOf(token) < 0) insertLayer(slot.layers, token);
       affected.add(slot);
     });
     for (let f = 0; f < FAMILY_COUNT; f++) {
       const stack = token.stage[f];
       if (token.families[f] && !families[f]) removeFrom(stack, token);
       else if (!token.families[f] && families[f]) insertRanked(stack, token);
-      if (token.families[f] || families[f]) this.stackSlots(stack, f, affected);
     }
     token.families = families;
     token.slots = [...slots];
     token.placed = true;
-    this.refresh(affected, token.stage);
+    this.refresh(affected, token);
   },
 
   /**
-   * Releases a token: its families go to what still plays, else rest
+   * Releases a token: each slot it was a layer of shows what is left, else rests
    *
    * @public
    * @param {?ClaimToken} token
@@ -462,25 +597,18 @@ const Claims = {
     token.alive = false;
     this.tokens.delete(token);
     this.pendingOff.delete(token);
-    const affected = new Set(token.slots);
     for (let f = 0; f < FAMILY_COUNT; f++) {
-      if (token.families[f]) {
-        removeFrom(token.stage[f], token);
-        this.stackSlots(token.stage[f], f, affected);
-      }
+      if (token.families[f]) removeFrom(token.stage[f], token);
     }
+    const affected = new Set(token.slots);
     token.slots.forEach((slot) => {
-      removeFrom(slot.cands, token);
-      // A slot fading from it fades on from where it is
-      if (slot.under === token) {
-        slot.under = null;
-        for (let j = 0; j < slot.channels.length; j++) {
-          slot.channels[j].fromValue = current(slot.channels[j]);
-        }
-      }
+      // Let go at once while it still shows: a family that keeps keeps what the stage showed
+      this.updateKept(slot, token);
+      removeFrom(slot.layers, token);
     });
-    this.refresh(affected, token.stage);
     token.slots = [];
+    if (token.slotSet) token.slotSet.clear();
+    this.refresh(affected, null);
     this.updateHeld(token.cue);
   },
 
@@ -493,45 +621,56 @@ const Claims = {
     this.tokens.forEach((token) => { token.alive = false; });
     this.tokens.clear();
     this.pendingOff.clear();
-    this.liveSlots.forEach((slot) => { slot.live = false; });
+    this.pendingStops.clear();
+    this.liveSlots.forEach((slot) => {
+      slot.live = false;
+      slot.layers.length = 0;
+      slot.top = null;
+      slot.kept = true;
+      slot.k0 = 0;
+    });
     this.liveSlots.length = 0;
     this.writer = null;
   },
 
   /**
-   * Writes the live slots, once the tick's cues ran; turns off the cues Replace tokens covered
-   * entirely once those have faded in
+   * Writes the live slots, once the tick's cues ran: each channel folded from its slot's layers.
+   * Turns off the cues Replace tokens covered entirely once those have faded in, stops the chases
+   * taken over once nothing of them shows, and lets an owner join a slot its chase's item filled
    *
    * @public
    */
   settle() {
     if (this.pendingOff.size) this.turnOffReplaced();
+    if (this.pendingStops.size) this.stopTakenOver();
     const slots = this.liveSlots;
     for (let i = slots.length - 1; i >= 0; i--) {
       const slot = slots[i];
-      const { top, under, fader } = slot;
-      const k = fader && fader.alive ? fader.factor : 1;
-      const releasing = !!top && top.releasing;
-      const { channels } = slot;
+      const { layers, channels } = slot;
+      const n = layers.length;
+      if (n) {
+        // An item of a chase in at full: its chase's owner joins under it (earlier chases stay
+        // hidden there between its steps)
+        const top = layers[n - 1];
+        const owner = top.chase && !top.layer && !top.owner && top.factor >= 1 && !top.releasing
+          ? top.chase.owner : null;
+        if (owner && owner.alive && !owner.slotSet.has(slot)) this.join(owner, slot);
+      }
+      const b = baseOf(layers);
+      slot.base = b;
+      // Intensity no layer plays: what it kept goes to rest along the layers fading out
+      let decay = 1;
+      if (slot.kept && slot.family === FAMILIES.INTENSITY) {
+        const left = fadingOut(layers);
+        decay = slot.k0 > 0 ? Math.min(1, left / slot.k0) : 0;
+      }
       for (let j = 0; j < channels.length; j++) {
         const channel = channels[j];
-        const rest = channel.family === FAMILIES.INTENSITY ? channel.restValue : channel.fromValue;
-        const target = top ? valueOf(top, channel) : rest;
-        let value = target;
-        // A snap channel (a wheel, a shutter) never fades: the top's value at once while it fades
-        // in, still its value while it fades out (the next top's once it has let go)
-        if (k < 1 && !channel.snap) {
-          let base = channel.fromValue;
-          if (under) base = valueOf(under, channel);
-          else if (releasing) base = rest;
-          value = base + (target - base) * k;
-        }
-        writeChannel(channel, value);
+        writeChannel(channel, fold(slot, channel, b, baseValue(slot, channel, decay)));
       }
-      if (!top && k >= 1) {
+      if (!layers.length) {
         // At rest: free for edits until a cue takes it again
         slot.live = false;
-        slot.fader = null;
         slots[i] = slots[slots.length - 1];
         slots.pop();
       }
@@ -539,38 +678,84 @@ const Claims = {
   },
 
   /**
-   * Adds the slots of a family stack's tokens, for that family, to a set
+   * Puts a chase's owner in a slot, as a layer
    *
    * @private
-   * @param {Array<ClaimToken>} stack
-   * @param {Number} family
-   * @param {Set<Object>} affected
+   * @param {ClaimToken} owner
+   * @param {Object} slot
    */
-  stackSlots(stack, family, affected) {
-    stack.forEach((token) => {
-      token.slots.forEach((slot) => {
-        if (slot.family === family) affected.add(slot);
-      });
-    });
+  join(owner, slot) {
+    insertLayer(slot.layers, owner);
+    owner.slots.push(slot);
+    owner.slotSet.add(slot);
+    this.refresh(new Set([slot]), null);
   },
 
   /**
-   * Decides the slots an event touched, then the tiles' held families and the Replace check
+   * What a slot keeps: once no layer plays (only layers fading out, or none), Colour, Position and
+   * Beam hold the stage's values (`fromValue`) and say which cue left them, and Intensity goes to
+   * rest along the layers fading out (from their factor now, `k0`). When a layer plays again, the
+   * value its fold starts from is set so it goes on from the stage
+   *
+   * @private
+   * @param {Object} slot
+   * @param {?ClaimToken} [leaving] a token being let go (counted out)
+   */
+  updateKept(slot, leaving = null) {
+    const { layers } = slot;
+    let plays = false;
+    let last = null;
+    for (let k = 0; k < layers.length; k++) {
+      const layer = layers[k];
+      if (layer !== leaving && !layer.owner && layer.alive) {
+        if (!layer.releasing) plays = true;
+        last = layer;
+      }
+    }
+    if (leaving && !leaving.owner) last = last || leaving;
+    if (!plays && !slot.kept) {
+      slot.kept = true;
+      const { channels } = slot;
+      if (slot.family === FAMILIES.INTENSITY) {
+        slot.k0 = fadingOut(layers, leaving);
+        return;
+      }
+      for (let j = 0; j < channels.length; j++) channels[j].fromValue = current(channels[j]);
+      if (last && last.cue) slot.keptFrom = last.cue;
+    } else if (plays && slot.kept) {
+      // Intensity: the kept value as far as it has gone to rest
+      if (slot.family === FAMILIES.INTENSITY) {
+        const decay = slot.k0 > 0 ? Math.min(1, fadingOut(layers) / slot.k0) : 0;
+        slot.channels.forEach((channel) => {
+          channel.fromValue = baseValue(slot, channel, decay);
+        });
+      }
+      slot.kept = false;
+      // The fold is linear in what it starts from: start it where the stage is
+      this.fromStage(slot);
+    }
+  },
+
+  /**
+   * Refreshes slots whose layers changed: their top (for the UI, Covered and the cue pool's chips)
+   * and their place in the live slots; then queues what Replace tokens now cover
    *
    * @private
    * @param {Set<Object>} affected
-   * @param {Array<Array>} stage the group's family stacks
+   * @param {?ClaimToken} token the token placed, if any (its slots' kept state follows it)
    */
-  refresh(affected, stage) {
+  refresh(affected, token) {
     const touched = new Set();
-    affected.forEach((slot) => this.refreshSlot(slot, touched));
-    touched.forEach((token) => this.updateHeld(token.cue));
-    this.checkReplaced(stage);
+    affected.forEach((slot) => {
+      if (token) this.updateKept(slot);
+      this.refreshSlot(slot, touched);
+    });
+    touched.forEach((t) => this.updateHeld(t.cue));
+    this.checkReplaced(affected);
   },
 
   /**
-   * Decides which token a slot follows: among the tokens reaching it that hold the family in their
-   * group, the newest
+   * A slot's top: its highest layer (null under an owner, or with none)
    *
    * @private
    * @param {Object} slot
@@ -578,43 +763,22 @@ const Claims = {
    */
   refreshSlot(slot, touched) {
     const f = slot.family;
-    const { cands, channels } = slot;
-    let best = null;
-    for (let i = 0; i < cands.length; i++) {
-      const token = cands[i];
-      if (token.stage[f][0] === token && (!best || outranks(token, best))) best = token;
-    }
+    const { layers } = slot;
+    const highest = layers.length ? layers[layers.length - 1] : null;
+    const best = highest && !highest.owner ? highest : null;
     const prev = slot.top;
-    if (best === prev) return;
-    // A holder that ended its fade-out landed on what it handed back to: keep that value (the
-    // stage may not have been written at the fade's end yet)
-    const handedBack = !!prev && !prev.alive && prev.releasing;
-    for (let j = 0; j < channels.length; j++) {
-      const channel = channels[j];
-      if (!handedBack) channel.fromValue = current(channel);
+    if (best !== prev) {
+      slot.top = best;
+      if (prev) {
+        prev.shown[f] -= 1;
+        touched.add(prev);
+      }
+      if (best) {
+        best.shown[f] += 1;
+        touched.add(best);
+      }
     }
-    slot.top = best;
-    if (prev) {
-      prev.shown[f] -= 1;
-      touched.add(prev);
-    }
-    if (best) {
-      best.shown[f] += 1;
-      touched.add(best);
-      slot.keptFrom = null;
-      slot.under = prev && prev.alive ? prev : null;
-      slot.fader = best;
-      if (best.releasing) this.retarget(slot, best);
-    } else {
-      // Its group's family went to a cue that doesn't reach this fixture: it rests along that
-      // cue's fade-in
-      const taker = prev && prev.alive ? prev.stage[f][0] : null;
-      slot.under = null;
-      slot.fader = taker && taker !== prev ? taker : null;
-      // Intensity goes back to its start values; the other families keep the value of the cue
-      // that left
-      if (f !== FAMILIES.INTENSITY && prev) slot.keptFrom = prev.cue;
-    }
+    if (best && !best.releasing) slot.keptFrom = null;
     if (!slot.live) {
       slot.live = true;
       this.liveSlots.push(slot);
@@ -622,78 +786,62 @@ const Claims = {
   },
 
   /**
-   * A token starts fading out: each slot it holds blends into what it hands back to (the next
-   * holder reaching it, else rest)
+   * Queues the layers of some slots that Replace tokens cover on every fixture
    *
    * @private
-   * @param {ClaimToken} token
+   * @param {Set<Object>} slots
    */
-  handBack(token) {
-    token.slots.forEach((slot) => {
-      if (slot.top === token) this.retarget(slot, token);
+  checkReplaced(slots) {
+    slots.forEach((slot) => {
+      const { layers } = slot;
+      for (let k = 0; k < layers.length - 1; k++) {
+        const layer = layers[k];
+        if (!layer.owner && !this.pendingOff.has(layer) && this.isReplaced(layer)) {
+          this.pendingOff.add(layer);
+        }
+      }
     });
   },
 
   /**
-   * Aims a slot held by a fading-out token at the token that takes it after
+   * Whether a layer replaces a token: a Replace token pressed after it (not a flash, not an owner;
+   * for a chase's item, one of its own chase)
    *
    * @private
-   * @param {Object} slot
-   * @param {ClaimToken} token the fading-out holder
-   */
-  retarget(slot, token) {
-    const f = slot.family;
-    const { cands, channels } = slot;
-    let best = null;
-    for (let i = 0; i < cands.length; i++) {
-      const candidate = cands[i];
-      const stack = candidate.stage[f];
-      const holder = stack[0] === token ? stack[1] : stack[0];
-      if (candidate !== token && holder === candidate && (!best || outranks(candidate, best))) {
-        best = candidate;
-      }
-    }
-    slot.under = best;
-    slot.fader = token;
-    for (let j = 0; j < channels.length; j++) channels[j].fromValue = current(channels[j]);
-  },
-
-  /**
-   * Queues the tokens of a group that Replace tokens cover entirely
-   *
-   * @private
-   * @param {Array<Array>} stage the group's family stacks
-   */
-  checkReplaced(stage) {
-    for (let f = 0; f < FAMILY_COUNT; f++) {
-      const stack = stage[f];
-      for (let i = 1; i < stack.length; i++) {
-        if (!stack[i].owner && this.isReplaced(stack[i])) this.pendingOff.add(stack[i]);
-      }
-    }
-  },
-
-  /**
-   * Whether every family a token uses is held in its group by a Replace token ranked above it
-   * (not a flash). A chase's token is only replaced by its own chase's: covered by anything
-   * else, it runs on underneath
-   *
-   * @private
+   * @param {ClaimToken} layer
    * @param {ClaimToken} token
    * @returns {Boolean}
    */
-  isReplaced(token) {
-    let uses = false;
-    for (let f = 0; f < FAMILY_COUNT; f++) {
-      if (token.families[f]) {
-        uses = true;
-        const holder = token.stage[f][0];
-        if (holder === token || holder.layer || holder.temporary || holder.owner
-          || !outranks(holder, token)
-          || (token.chase && holder.chase !== token.chase)) return false;
+  replaces(layer, token) {
+    return layer.alive && !layer.layer && !layer.temporary && !layer.owner
+      && outranks(layer, token) && (!token.chase || layer.chase === token.chase);
+  },
+
+  /**
+   * Whether every slot a token is a layer of has a Replace token above it (see `replaces`); with
+   * `full`, faded in
+   *
+   * @private
+   * @param {ClaimToken} token
+   * @param {Boolean} [full]
+   * @returns {Boolean}
+   */
+  isReplaced(token, full = false) {
+    const { slots } = token;
+    if (!slots.length) return false;
+    for (let i = 0; i < slots.length; i++) {
+      const { layers } = slots[i];
+      let found = false;
+      for (let k = layers.length - 1; k >= 0 && !found; k--) {
+        const layer = layers[k];
+        if (layer === token) break;
+        if (this.replaces(layer, token) && (!full || (layer.factor >= 1 && !layer.releasing))) {
+          found = true;
+        }
       }
+      if (!found) return false;
     }
-    return uses;
+    return true;
   },
 
   /**
@@ -707,20 +855,68 @@ const Claims = {
         this.pendingOff.delete(token);
         return;
       }
-      for (let f = 0; f < FAMILY_COUNT; f++) {
-        const holder = token.stage[f][0];
-        if (token.families[f] && (holder.factor < 1 || holder.releasing)) return;
-      }
+      if (!this.isReplaced(token, true)) return;
       this.pendingOff.delete(token);
       token.cue.letGo(token);
     });
   },
 
   /**
-   * Sets a cue's held families (the tile's lit icons): those one of its tokens shows on a fixture
+   * Queues a chase to stop once nothing of it shows (its items and owner each under a layer held at
+   * full), as long as the chases taking it over play
+   *
+   * @public
+   * @param {Object} chase the chase, as its pool holds it (stopping it updates its cell)
+   * @param {Array<Object>} by the chases taking it over
+   */
+  stopWhenHidden(chase, by) {
+    this.pendingStops.set(chase, by);
+  },
+
+  /**
+   * Whether a token shows nowhere: on each of its slots, a layer above it is held at full
    *
    * @private
-   * @param {Object} cue the cue (raw)
+   * @param {?ClaimToken} token
+   * @returns {Boolean}
+   */
+  hidden(token) {
+    if (!token || !token.alive) return true;
+    return token.slots.every((slot) => {
+      const { layers } = slot;
+      const at = layers.indexOf(token);
+      for (let k = layers.length - 1; k > at; k--) if (opaque(layers[k])) return true;
+      return false;
+    });
+  },
+
+  /**
+   * Stops the chases taken over whose looks no longer show anywhere
+   *
+   * @private
+   */
+  stopTakenOver() {
+    this.pendingStops.forEach((by, chase) => {
+      if (!chase.state || by.some((c) => !c.state)) {
+        this.pendingStops.delete(chase);
+        return;
+      }
+      const lanes = chase.cues;
+      for (let i = 0; i < lanes.length; i++) {
+        const { play } = lanes[i];
+        if (play && play.claim && !this.hidden(play.claim)) return;
+      }
+      if (!this.hidden(chase.owner)) return;
+      this.pendingStops.delete(chase);
+      chase.cue(false);
+    });
+  },
+
+  /**
+   * Updates a cue's held families (cue pool chips): those one of its tokens shows on stage
+   *
+   * @public
+   * @param {?Object} cue
    */
   updateHeld(cue) {
     const held = cue && cue.heldFamilies;

@@ -49,6 +49,11 @@ Fades start from what the fixtures show and end on what takes over: see
 [How a scene fades](/programming/scenes#how-a-scene-fades) and
 [Fading in and out](/programming/effects#fading-in-and-out).
 
+While you play, the **Fade master** can retime the cues you turn on and off from the console
+(faster, slower, or at once) without editing them; the cue pool, chases and the hits you hold keep
+their own fades. See
+[Timing changes live](/interface/console#timing-changes-live).
+
 ## What Plays Together
 
 Every channel belongs to a **family**: **Intensity** (dimmer, shutter, strobe), **Colour**
@@ -57,26 +62,39 @@ focus, gobos, prisms, iris, frost). A cue sets one family: the cue pool has a co
 and each column's **NOW** says where it comes from. Channels of no family (speeds, control) follow
 the last press.
 
-One rule decides who shows: **in a group, each family goes to what you pressed last**. A press is
-playing a cue, holding a flash, starting a chase or a section. There is no priority to set.
+One rule decides who shows: **on each fixture, each family goes to what you pressed last**,
+whatever group it comes from. A press is playing a cue, holding a flash, starting a chase or a
+section. There is no priority to set. A cue that reaches only some fixtures of its group (blinders
+only, in a group of washes and blinders) leaves the others to what already plays there.
 
 - **A chase is one press.** It counts from when you press it, even when it waits for its
   **Quantize**, and its steps never count as new presses: a chase looping back never takes over
   from a cue you played after starting it. While it plays, a chase **holds the families its
   items play**, between its steps too.
 - **Chases of a group play together.** A colour chase over a movement chase gives you both. A
-  chase whose families a chase started after it holds entirely stops by itself, so starting one
-  full look over another switches looks, on the new one's **Quantize**. A **section** starts a
-  chase in every group at once and stops the others in each of those groups: a section change.
+  chase stops by itself once a chase started after it holds its families on every fixture it
+  reaches, so starting one full look over another switches looks, on the new one's **Quantize**.
+  A **section** starts a chase in every group at once and stops the others in each of those
+  groups: a section change.
 - **Letting go reveals what's underneath.** A chase covered by cues you played over it keeps
-  running underneath. Stop them and it shows again at once, where it has got to. **Release**
+  running underneath. Stop them and it shows again, where it has got to. **Release**
   ([Group Controls](/programming/playback#group-controls)) stops every cue you played by hand in a
   group, giving it back to its chases.
 - **Replace or Layer.** A cue's **Mode** says what happens to the cue it takes over. **Replace**
-  turns that cue off once it has faded in; it doesn't come back. **Layer** plays over it and gives
-  its families back when you stop it. A chase is never turned off by a cue: it is only covered.
-- **Turning a cue off** hands each of its families to what is still playing under it, else lets
-  them rest.
+  turns that cue off once it has faded in over it on every fixture; it doesn't come back.
+  **Layer** plays over it and gives its families back when you stop it. A chase is never turned
+  off by a cue: it is only covered.
+- **Turning a cue off** hands each fixture's family to what is still playing under it there, else
+  lets it rest.
+- **Fading looks mix.** While cues fade over each other, each brings the stage toward its own look
+  by how far its fade has gone: a dim look under a blinder swell stays as it was until the swell
+  is up, and comes back as the swell fades out. Wheels and shutters switch at once, to the newest
+  look showing.
+- **Fades start where the stage is and take the time left.** Stop a cue 10% into its Fade In and
+  it fades out in about a tenth of its Fade Out; press it again while it fades out and it goes
+  back up over the rest of its Fade In. Nothing jumps, however fast you press. A cue you press
+  again after something else covered it is a new press: it fades in again, on top, from what the
+  stage shows.
 - **A family nobody holds rests.** Intensity goes back to where the fixture started (its dimmer
   at 0, its shutter as its file sets it), whatever a recorded or opened scene left there;
   colour, position and beam stay as they were when their last
@@ -84,7 +102,6 @@ playing a cue, holding a flash, starting a chase or a section. There is no prior
   them, and NOW reads "kept:" with that cue.
 - **Flashes.** A **Temporary** cue covers what it reaches while you hold it, then hands it back; it
   never turns a cue off.
-- **Groups sharing fixtures**: on a fixture two groups share, the last press wins that family.
 - **Above every cue:** what you set by hand in the universe view (the
   [programmer](/programming/playback#the-programmer)), and above that,
   [parked](/programming/playback#parking-a-channel) channels.

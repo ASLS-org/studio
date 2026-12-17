@@ -22,6 +22,8 @@ const ICONS = [
   [(a) => a === 'lighting.play', 'play'],
   [(a) => a === 'lighting.tap', 'tap'],
   [(a) => a === 'lighting.bpm', 'speed'],
+  [(a) => a === 'lighting.fade', 'spline'],
+  [(a) => a === 'lighting.fade.snap', 'strobe'],
 ];
 
 /**

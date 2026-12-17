@@ -14,6 +14,7 @@ import FixturePool from './fixture.pool.model';
 import Live, { LIVE_STATES } from './live.model';
 import Claims from './claims';
 import Programmer from './programmer';
+import Timing from './timing';
 import OutputPool from './output.pool.model';
 import PalettePool from './palette.pool.model';
 import Console from './console.model';
@@ -239,9 +240,10 @@ class Show extends EventEmitter {
    * Release all: every group's Release (cues played by hand turn off, chases go on)
    *
    * @public
+   * @param {Object} [options] see `Group.release`
    */
-  release() {
-    this.groupPool.groups.forEach((group) => group.release());
+  release(options = {}) {
+    this.groupPool.groups.forEach((group) => group.release(options));
   }
 
   /**
@@ -518,7 +520,9 @@ class Show extends EventEmitter {
     // The cleared show's claims on the stage and its programmer go with it
     Claims.reset();
     Programmer.reset();
-    // A show opens with every master at full and DBO off (masters are never saved)
+    // A show opens with every master at full and DBO off, the Fade master at Cue (masters are
+    // never saved)
+    Timing.reset();
     this.master.restore();
     this.universePool.clearAll();
     this.fixturePool.clearAll(true);
