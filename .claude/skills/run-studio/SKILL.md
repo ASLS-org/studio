@@ -63,7 +63,7 @@ playing.
 | Cues / effects / chases | Trigger, stop and retrigger. Change BPM / tap tempo during playback and check it stays in sync. Pause/resume. Delete while running → no leftover animation (channels stop moving). |
 | Patching / fixtures | Patch N fixtures (auto-address) → channel faders move the visualizer → delete → references gone from groups. |
 | UI widget | Interact at speed (drag faders and knobs), resize and dock the widget, check the empty/disabled state. |
-| Panels, selection, popups, keys, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch | `npm run app:check` (`-- --only keys` for one scenario, `-- --url http://localhost:5173` against a running server). It loads the test show fresh per scenario (`--only demo`: the real demo) and drives real clicks and keys. |
+| Panels, selection, popups, keys, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch | `npm run app:check` (`-- --only keys` for one scenario, `-- --url http://localhost:5173` against a running server). It loads the test show fresh per scenario (`--only demo`: the real demo) and drives real clicks and keys. Its Chrome renders with SwiftShader (software GL): WebGL costs there aren't users' (a canvas resize takes 100 to 600 ms, nothing on a GPU), so profile on the GPU (`--use-angle=metal --enable-gpu`) before blaming the app, and time such work apart (`__check.spans`). |
 | Visualizer | Orbit, transform a fixture, fog and brightness settings, reload → position kept. |
 | WSC output | See the skill `wsc-output` § Verify. |
 | Electron-only | `npm run electron:start`: static assets load via `static://`, gateway log lines `[wsc stdout]`. |
