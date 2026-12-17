@@ -1,9 +1,9 @@
 # playback Specification
 
 ## Purpose
-Defines how cues share the stage while they play: channel families, one cue per family in a group,
-Replace and Layer, handing families back, resting and keeping, flashes, and blind
-programming.
+Defines how cues share the stage while they play: channel families, each fixture following the
+last press that reaches it, blending layers and fades, Replace and Layer, handing families back,
+resting and keeping, flashes, and blind programming.
 
 ## Requirements
 
