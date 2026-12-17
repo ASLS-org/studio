@@ -13,8 +13,8 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, camera, outline, demo (rows, colours, camera, outline and demo open the
- *            real demo show, the others the test show)
+ *            colours, camera, outline, timing, smooth, fuzz, demo (rows, colours, camera, outline,
+ *            timing, smooth, fuzz and demo open the real demo show, the others the test show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -958,13 +958,15 @@ const SCENARIOS = {
         // The scene's own fade-in at that fraction of its time
         cue.fadeIn.duration = 1;
         cue.fadeStart = 0;
-        cue.fadeFrom = 0;
+        cue.fadeX0 = 0;
         cue.computeFadeFactor(fraction * cue.fadeInMS);
         // Played under a claim, then merged (the merge blends by the fade)
         cue.play(token, 0);
         Claims.settle();
         return read();
       };
+      // A play starts at factor 0, from what the stage shows (0 here)
+      at(1, 0);
       const easeIn = at(3, 0.5);
       const linear = at(1, 0.5);
       channel.value = 255;
@@ -2629,11 +2631,11 @@ const SCENARIOS = {
       fx.fadeIn.duration = 1;
       fx.fadeOut.duration = 1;
       fx.relative = 1;
-      fx.itemActive = false;
+      fx.itemPlay.active = false;
       const faded = [at(bar / 2), at(2 * bar), at(3.5 * bar)];
       fx.endItem();
       fx.relative = 0;
-      fx.itemActive = false;
+      fx.itemPlay.active = false;
       const replaced = [at(bar / 2), at(2 * bar), at(3.5 * bar)];
       fx.endItem();
       return { relative: faded, absolute: replaced };
@@ -2873,7 +2875,7 @@ const SCENARIOS = {
         frame(() => sc.playItem(t, length));
         return Number(sc.fadeFactor.toFixed(3));
       };
-      sc.itemActive = false;
+      sc.itemPlay.active = false;
       out.item = {
         twoBars: factorAt(bar / 2, 2 * bar),
         eightBars: factorAt(bar / 2, 8 * bar),
@@ -3249,7 +3251,9 @@ const SCENARIOS = {
       await pause(500);
       blue.cue(true);
       await pause(900);
-      out.sameGroup = { state: f.state(['Red', 'Blue']), f9: f.colour(f.fixture(9)) };
+      out.sameGroup = {
+        state: f.state(['Red', 'Blue']), f1: f.colour(f.fixture(1)), f9: f.colour(f.fixture(9)),
+      };
       f.allOff();
       red.cue(true);
       await pause(500);
@@ -3375,8 +3379,9 @@ const SCENARIOS = {
       { on: rules.flashOn, off: rules.flashOff },
     );
     check(
-      'One cue per family in a group: a blue scene on fixtures 9-16 turns the red one off',
-      rules.sameGroup.state === 'Red:off/ Blue:on/C' && /\/255\//.test(`/${rules.sameGroup.f9}/`),
+      'Each fixture follows the last press reaching it: a blue scene on fixtures 9-16 leaves the red one on 1-8, still playing',
+      rules.sameGroup.state === 'Red:on/C Blue:on/C' && rules.sameGroup.f1 !== rules.sameGroup.f9
+        && /\/255\//.test(`/${rules.sameGroup.f9}/`) && /\/255\//.test(`/${rules.sameGroup.f1}/`),
       rules.sameGroup,
     );
     check(
@@ -3846,15 +3851,16 @@ const SCENARIOS = {
       offered,
     );
 
-    // The master column has Blackout (DBO) and no Isolate (masters); no HELD tile anywhere
+    // The master column has Back (◀, an icon) and GO where groups have Isolate, Blackout (DBO) and
+    // Release (every group's); no HELD tile anywhere
     const master = await ev(() => ({
       buttons: [...document.querySelectorAll('.group_pool .uikit_cue_container.master .uikit_button')]
         .map((e) => e.textContent.trim().toLowerCase()),
       held: document.querySelectorAll('.master_release').length,
     }));
     check(
-      'The master column has Blackout (DBO) and no Isolate, and no tile shows HELD',
-      same(master.buttons, ['blackout']) && master.held === 0,
+      'The master column has Back and GO, Blackout (DBO) and Release, no Isolate, and no tile shows HELD',
+      same(master.buttons, ['', 'go', 'blackout', 'release']) && master.held === 0,
       master,
     );
     const errors = await ev(() => [...window.__check.errors, ...window.__appErrors]);
@@ -4158,7 +4164,8 @@ const SCENARIOS = {
         held: c.querySelector('.uikit_knob_wrapper')?.getAttribute('title') || '',
         grey: /secondary-light\)/
           .test(c.querySelector('.uikit_knob svg path:last-child')?.getAttribute('stroke') || ''),
-        isolate: c.querySelectorAll('.uikit_button').length,
+        isolate: [...c.querySelectorAll('.uikit_button')]
+          .filter((b) => /isolate/i.test(b.textContent)).length,
       };
     }, column(n));
     const toggle = (n, label) => click(page, `${column(n)} .uikit_button`, label);
@@ -4275,7 +4282,7 @@ const SCENARIOS = {
         grand, dbo, dboLook, dboGroup,
       },
     );
-    check('the master column has no Isolate', dboLook.isolate === 1, dboLook);
+    check('the master column has no Isolate', dboLook.isolate === 0, dboLook);
 
     // The dots: bright up to what is sent, faint up to what the cues ask; double-click to full
     await set(() => { window.__check.show.groupPool.groups[0].master = 40; });
@@ -5906,6 +5913,21 @@ const kept = (page, name) => page.evaluate((n) => new Promise((resolve) => {
   };
 }), name);
 
+/**
+ * Clicks a spot that does nothing (the group pool's header title), so keys go to the app: a fixed
+ * point can land on something clickable when the layout changes (a section's name opens its popup)
+ * @param {import('puppeteer-core').Page} page page
+ */
+async function neutralClick(page) {
+  const at = await page.evaluate(() => {
+    const title = [...document.querySelectorAll('h3, h4')]
+      .find((h) => /^group pool$/i.test(h.textContent.trim()));
+    const box = title.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  });
+  await page.mouse.click(at.x, at.y);
+}
+
 /** Presses a button of the visible popup's footer by its label */
 const popupButton = (page, label) => click(page, '.popup .popup_validation .uikit_button, .popup .popup_validation button', new RegExp(`^${label}$`, 'i'));
 
@@ -5941,7 +5963,7 @@ SCENARIOS.recovery = async (page) => {
   check('a clean start offers no recovery', same(await popups(), []), await popups());
 
   // Ctrl+S keeps a version
-  await page.mouse.click(800, 500);
+  await neutralClick(page);
   await press(page, 's', [MOD_KEY]);
   await wait(500);
   check('Ctrl+S (⌘S on a Mac) keeps a "saved" version', same((await kept(page, name)).versions, ['saved']), await kept(page, name));
@@ -6013,7 +6035,7 @@ SCENARIOS.recovery = async (page) => {
   );
 
   // Ten versions per show at most
-  await page.mouse.click(800, 500);
+  await neutralClick(page);
   for (let i = 0; i < 11; i += 1) {
     await press(page, 's', [MOD_KEY]);
     await wait(150);
@@ -6097,7 +6119,7 @@ SCENARIOS.undo = async (page) => {
   }
 
   // A drag is one step, named after what it changed, undone by the platform's key
-  await page.mouse.click(800, 500);
+  await neutralClick(page);
   await page.evaluate(() => {
     const { show } = window.__check;
     window.__history.default.commit();
@@ -6167,7 +6189,7 @@ SCENARIOS.undo = async (page) => {
   const afterTyping = await showAndUndo();
   check('in a text field the undo key leaves the show alone', afterTyping.data === typing.data && afterTyping.undo === typing.undo, afterTyping.undo);
   await press(page, 'Escape');
-  await page.mouse.click(800, 500);
+  await neutralClick(page);
 
   // Back to the last save: the * goes; opening a show empties the history
   const saved = await page.evaluate(async () => {
@@ -6804,7 +6826,8 @@ SCENARIOS.loops = async (page) => {
     over.every((v) => v === 255) && back === 70,
     { over, back },
   );
-  // A stepping chase takes the level back at its next step
+  // A stepping chase's next steps don't take the level back from a Layer scene pressed after it
+  // (its steps rank with its press); released, the level follows the chase again
   await page.evaluate(() => window.loops.steps.cue(true));
   await wait(2.1 * bar);
   await page.evaluate(() => window.loops.top.cue(true));
@@ -6812,12 +6835,15 @@ SCENARIOS.loops = async (page) => {
   const fired = await read();
   await wait(1.1 * bar);
   const stepped = await read();
-  await page.evaluate(() => { window.loops.top.cue(false); window.loops.steps.cue(false); });
+  await page.evaluate(() => window.loops.top.cue(false));
+  await wait(0.3 * bar);
+  const followed = await read();
+  await page.evaluate(() => window.loops.steps.cue(false));
   check(
-    'a chase stepping 70 and 20 each half bar takes the level back from the Layer scene at its '
-      + 'next step',
-    fired === 255 && stepped <= 70,
-    { fired, stepped },
+    'a chase stepping 70 and 20 each half bar leaves a Layer scene pressed after it on top through '
+      + 'its next steps, and the level follows the chase again once it is released',
+    fired === 255 && stepped === 255 && followed <= 70,
+    { fired, stepped, followed },
   );
 };
 
@@ -6973,24 +6999,37 @@ SCENARIOS.colours = async (page) => {
     same(after, before) && saved,
     { before: before.slice(0, 2), after: after.slice(0, 2), saved },
   );
-  // Ring's Fade in Ring's own colour, Halo in its row colour; Ring turns teal
-  const repaint = await page.evaluate(() => {
+  // A chase shows its own colour, else its section's once named, else its group's: Fade on
+  // Automatic on an unnamed section follows Ring to teal, Halo keeps its own colour, and naming
+  // Fade's section gives it the section's colour
+  const repaint = await page.evaluate(async () => {
     const { show } = window.__check;
+    const { chaseColour } = await window.__check.module('/src/views/utils/chase.colour.js');
     const ring = show.groupPool.groups.find((g) => g.name === 'Ring');
     const chase = (name) => ring.chasePool.chases.find((c) => c.name === name);
-    chase('Fade').color = ring.color;
-    const halo = chase('Halo').color;
+    const fade = chase('Fade');
+    const halo = chase('Halo');
+    const section = show.sections.section(fade.id);
+    const sectionName = section.name;
+    section.name = '';
+    fade.color = null;
+    halo.color = '#123456';
     const teal = getComputedStyle(document.documentElement).getPropertyValue('--accent-teal').trim();
     ring.color = teal;
-    return {
-      teal, ring: ring.color, fade: chase('Fade').color, halo, haloAfter: chase('Halo').color,
+    const out = {
+      teal, fade: chaseColour(show, fade), halo: chaseColour(show, halo),
     };
+    section.name = 'Finale';
+    out.named = chaseColour(show, fade);
+    out.sectionColour = section.color;
+    section.name = sectionName;
+    return out;
   });
   check(
-    'changing Ring\'s colour to teal repaints its chase still in Ring\'s colour (Fade) and keeps the '
-      + 'colour of a chase given its own (Halo)',
-    repaint.ring === repaint.teal && repaint.fade === repaint.teal
-      && repaint.haloAfter === repaint.halo,
+    'a chase on Automatic follows its group\'s colour (Fade to teal) while its section is unnamed, '
+      + 'takes its section\'s once named, and a chase with its own colour keeps it (Halo)',
+    repaint.fade === repaint.teal && repaint.halo === '#123456'
+      && repaint.named === repaint.sectionColour,
     repaint,
   );
 };
@@ -8013,10 +8052,17 @@ SCENARIOS.modes = async (page) => {
  * does
  */
 SCENARIOS.targets = async (page) => {
+  // The demo as an older show: no permanent ids, no console
   await page.evaluate(async () => {
     localStorage.removeItem('asls.app.mode');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    const data = await res.json();
+    delete data.console;
+    data.groups.forEach((g) => [...(g.cues || []), ...(g.chases || [])].forEach((i) => {
+      // eslint-disable-next-line no-param-reassign
+      delete i.uid;
+    }));
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
   });
   await restart(page);
   const TARGETS = '/src/models/DMX/targets.js';
@@ -8051,7 +8097,7 @@ SCENARIOS.targets = async (page) => {
     const rows = new Set(groups.flatMap((g) => g.chasePool.chases.map((c) => c.id))).size;
     return {
       count: targets.length,
-      expected: cues + chases + groups.length * 3 + rows + 5,
+      expected: cues + chases + groups.length * 4 + rows + 10,
       unique: new Set(targets.map((t) => t.address)).size === targets.length,
       kinds: [...new Set(targets.map((t) => t.kind))].sort(),
       sample: targets.filter((t, i) => i < 2 || /master|play|tap|bpm/.test(t.address))
@@ -8060,7 +8106,7 @@ SCENARIOS.targets = async (page) => {
     };
   }, TARGETS);
   check(
-    'every cue, chase, Master row, group knob, Isolate and Blackout, the grand master, DBO, Play/Pause, Tap and BPM are targets once each',
+    'every cue, chase, section, GO and Back, group knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap, BPM, the Fade master and Snap are targets once each',
     listed.count === listed.expected && listed.unique && listed.everyResolves
       && same(listed.kinds, ['level', 'toggle', 'trigger']),
     listed,
@@ -8271,6 +8317,1718 @@ SCENARIOS.targets = async (page) => {
     return active;
   }, TARGETS);
   check('a chase started from its cell reads as playing', fromCell, fromCell);
+  // A cue's target is its hand play: a chase playing its items doesn't light it, a press plays it
+  // by hand and a second press stops that play while the chase plays on
+  const hand = await page.evaluate(async (targetsPath) => {
+    const Targets = (await window.__check.module(targetsPath)).default;
+    const { show } = window.__check;
+    show.state = 1;
+    const group = show.groupPool.groups.find((g) => g.chasePool.chases.some((c) => c.cues
+      .some((p) => p.items.length && p.cue.triggerStyle === 0)));
+    const chase = group.chasePool.chases.find((c) => c.cues
+      .some((p) => p.items.length && p.cue.triggerStyle === 0));
+    const { cue } = chase.cues.find((p) => p.items.length && p.cue.triggerStyle === 0);
+    const at = `lighting.cue.${cue.uid}`;
+    group.toggleChase(chase);
+    await new Promise((r) => { setTimeout(r, 2500); });
+    const out = {
+      itemPlays: cue.chaseActive || cue.holdsItem,
+      unlit: !Targets.read(show, at).active,
+    };
+    Targets.press(show, at);
+    out.pressed = !!cue.state && Targets.read(show, at).active;
+    Targets.press(show, at);
+    out.stopped = !cue.state && !Targets.read(show, at).active && !!chase.state;
+    group.toggleChase(chase);
+    return out;
+  }, TARGETS);
+  check(
+    'a cue a chase plays reads off; a press plays it by hand and a second press stops that play, the chase playing on',
+    hand.itemPlays && hand.unlit && hand.pressed && hand.stopped,
+    hand,
+  );
+};
+
+/**
+ * Live timing (models/DMX/timing.js): the Fade master times cues toggled by hand, read when a play
+ * starts and when it is let go; Snap holds it at 0; hits held down and chase items keep their own
+ * fades; never saved
+ */
+SCENARIOS.timing = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'program');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const TARGETS = '/src/models/DMX/targets.js';
+  const TIMING = '/src/models/DMX/timing.js';
+  const LIVE = '/src/models/DMX/live.model.js';
+  const out = await page.evaluate(async (targetsPath, timingPath, livePath) => {
+    const Targets = (await window.__check.module(targetsPath)).default;
+    const Timing = (await window.__check.module(timingPath)).default;
+    const Live = (await window.__check.module(livePath)).default;
+    const { show } = window.__check;
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const near = (a, b) => Math.abs(a - b) < 1;
+    show.state = 1;
+    const bar = Live.barDuration;
+    const r = { bar };
+    const group = show.groupPool.groups.find((g) => g.chasePool.chases.length
+      && g.cuePool.cues.filter((c) => c.triggerStyle === 0 && c.type === 0).length > 1);
+    const [blue, red] = group.cuePool.cues.filter((c) => c.triggerStyle === 0 && c.type === 0);
+    const at = (c) => `lighting.cue.${c.uid}`;
+    const saved = { blueIn: blue.fadeIn.duration, blueOut: blue.fadeOut.duration };
+    blue.fadeIn.duration = 2;
+    blue.fadeOut.duration = 2;
+    show.refreshSaveState();
+    // Faster than programmed: ½ bar, along the cue's curve, really over ½ bar
+    Targets.set(show, 'lighting.fade', 3.4);
+    r.step = Timing.step === 3 && Targets.read(show, 'lighting.fade').text === '½ bar';
+    // The cue pool's play button keeps the cue's own fades
+    blue.trigger();
+    r.poolOwn = near(blue.handInMS, 2 * bar);
+    blue.stopNow();
+    Targets.press(show, at(blue));
+    r.halfIn = near(blue.handInMS, bar / 2);
+    await pause(bar * 0.5 + 400);
+    r.fadedIn = blue.fadeFactor === 1;
+    // Timed when let go: the master at 1 bar when stopped
+    Targets.set(show, 'lighting.fade', 4);
+    Targets.press(show, at(blue));
+    r.outAtLetGo = blue.releasing && near(blue.handOutMS, bar);
+    blue.stopNow();
+    // At Cue: the cue's own 2 bars
+    Targets.set(show, 'lighting.fade', 0);
+    Targets.press(show, at(blue));
+    r.atCue = near(blue.handInMS, 2 * bar);
+    blue.stopNow();
+    // Moved during a fade: the fade keeps its time, the next play snaps
+    Targets.set(show, 'lighting.fade', 6);
+    Targets.press(show, at(blue));
+    Targets.set(show, 'lighting.fade', 1);
+    r.keeps = near(blue.handInMS, 4 * bar);
+    Targets.press(show, at(red));
+    r.nextSnaps = red.handInMS === 0;
+    blue.stopNow();
+    red.stopNow();
+    // Release: every hand play fades out over the master's time
+    Targets.set(show, 'lighting.fade', 4);
+    blue.cue(true);
+    red.cue(true);
+    Targets.press(show, `lighting.group.${group.id}.release`);
+    r.release = [blue, red].every((c) => !c.state && c.releasing && near(c.handOutMS, bar));
+    blue.stopNow();
+    red.stopNow();
+    // Snap: 0 while held, the step back after
+    Targets.set(show, 'lighting.fade', 5);
+    Targets.press(show, 'lighting.fade.snap');
+    r.snapRead = Targets.read(show, 'lighting.fade.snap').active;
+    Targets.press(show, at(blue));
+    r.snapped = blue.handInMS === 0;
+    Targets.release(show, 'lighting.fade.snap');
+    r.snapBack = Timing.step === 5 && !Timing.snap;
+    Targets.press(show, at(red));
+    r.afterSnap = near(red.handInMS, 2 * bar);
+    blue.stopNow();
+    red.stopNow();
+    // Hits held down keep the cue's own fades, the master at 2 bars and Snap held: a blinder hit
+    // (in at once, out over 1 bar), a Hold key on a 2-bar cue
+    const redFades = {
+      style: red.triggerStyle, in: red.fadeIn.duration, out: red.fadeOut.duration,
+    };
+    red.triggerStyle = 1;
+    red.fadeIn.duration = 0;
+    red.fadeOut.duration = 1;
+    Targets.press(show, 'lighting.fade.snap');
+    Targets.press(show, at(red));
+    r.flashIn = red.handInMS === 0;
+    Targets.release(show, at(red));
+    r.flashOut = red.releasing && near(red.handOutMS, bar);
+    Targets.press(show, at(blue), { held: true });
+    r.holdIn = near(blue.handInMS, 2 * bar);
+    Targets.release(show, at(blue));
+    r.holdOut = blue.releasing && near(blue.handOutMS, 2 * bar);
+    Targets.release(show, 'lighting.fade.snap');
+    red.stopNow();
+    blue.stopNow();
+    red.triggerStyle = redFades.style;
+    red.fadeIn.duration = redFades.in;
+    red.fadeOut.duration = redFades.out;
+    // Chase items keep their programmed fades: the master isn't read for items
+    const lane = group.chasePool.chases.flatMap((c) => c.cues).find((l) => l.items.length);
+    Targets.set(show, 'lighting.fade', 0);
+    const own = JSON.stringify(lane.cue.itemFades(bar * 2));
+    Targets.set(show, 'lighting.fade', 1);
+    Targets.press(show, 'lighting.fade.snap');
+    r.items = JSON.stringify(lane.cue.itemFades(bar * 2)) === own;
+    Targets.release(show, 'lighting.fade.snap');
+    // Never saved: the show stays saved
+    blue.fadeIn.duration = saved.blueIn;
+    blue.fadeOut.duration = saved.blueOut;
+    show.refreshSaveState();
+    Targets.set(show, 'lighting.fade', 5);
+    show.refreshSaveState();
+    r.notSaved = show.saveState;
+    show.persistLocally();
+    return r;
+  }, TARGETS, TIMING, LIVE);
+  check('the Fade master moves by steps and reads its step\'s name', out.step, out);
+  check(
+    'off Cue, a cue played by hand fades in over the master\'s time (½ bar), along its own curve',
+    out.halfIn && out.fadedIn,
+    out,
+  );
+  check('at Cue, a cue keeps its own fades', out.atCue, out);
+  check('the cue pool\'s play button keeps the cue\'s own fades whatever the Fade master', out.poolOwn, out);
+  check(
+    'a fade keeps the time it started with when the master moves; the next play takes the new time',
+    out.keeps && out.nextSnaps,
+    out,
+  );
+  check('a stop is timed when it is let go, and Release fades out over the master\'s time', out.outAtLetGo && out.release, out);
+  check(
+    'Snap holds the master at 0 while pressed, then puts its step back',
+    out.snapRead && out.snapped && out.snapBack && out.afterSnap,
+    out,
+  );
+  check(
+    'hits held down keep their own fades whatever the master and Snap: a blinder hit comes in at once and decays over 1 bar, a Hold key plays its cue\'s 2 bars',
+    out.flashIn && out.flashOut && out.holdIn && out.holdOut,
+    out,
+  );
+  check('chase items keep their programmed fades', out.items, out);
+  check('the Fade master doesn\'t mark the show unsaved', out.notSaved, out);
+  await restart(page);
+  const reopened = await page.evaluate(async (timingPath) => {
+    const Timing = (await window.__check.module(timingPath)).default;
+    return Timing.step === 0 && !Timing.snap;
+  }, TIMING);
+  check('the show opens with the Fade master at Cue', reopened, reopened);
+};
+
+/**
+ * Smooth hand-overs (models/DMX/claims.js `anchor`): every tick of a wash is sampled while looks
+ * are stopped mid-fade, pressed again, covered, brought back, held and released; no fading
+ * channel may move faster than its fade allows
+ */
+SCENARIOS.smooth = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'program');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const out = await page.evaluate(async () => {
+    const Targets = (await window.__check.module('/src/models/DMX/targets.js')).default;
+    const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+    const { show } = window.__check;
+    show.state = 1;
+    const bar = Live.barDuration;
+    const live = show.groupPool.groups.find((g) => g.name === 'Live');
+    const cue = (n) => live.cuePool.cues.find((c) => c.name === n);
+    const [red, cold, tungsten, blue] = ['Red Out', 'Cold Out', 'Tungsten Out', 'Blue Out'].map(cue);
+    const at = (c) => `lighting.cue.${c.uid}`;
+    const wash = live.fixturePool.fixtures.find((f) => f.channels
+      .some((c) => /red/i.test(c.type || '')));
+    const channels = wash.channels.filter((c) => !c.snap && !/fine/i.test(c.type || ''));
+    // A fade of 1 bar along an eased curve moves at most ~2.5 x 255 per bar; 8 DMX of slack for
+    // rounding and a skipped tick's share
+    const rate = (2.5 * 255) / bar;
+    let last = null;
+    const worst = { excess: 0 };
+    let label = 'start';
+    const id = Live.onFrame(() => {
+      const now = Live.time;
+      const values = channels.map((c) => c.value.DMX);
+      if (last) {
+        // At least one tick: the engine's clock moves by ticks
+        const dt = Math.max(now - last.t, 16.7);
+        values.forEach((v, i) => {
+          const excess = Math.abs(v - last.values[i]) - (8 + rate * dt);
+          if (excess > worst.excess) {
+            Object.assign(worst, {
+              excess, at: label, channel: channels[i].type, from: last.values[i], to: v, dt,
+            });
+          }
+        });
+      }
+      last = { t: now, values };
+    });
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const hit = (c, what, opts) => { label = what; Targets.press(show, at(c), opts); };
+    const r = { bar };
+    // Stopped mid fade-in, pressed again mid fade-out
+    hit(red, 'red on');
+    await pause(bar * 0.5);
+    hit(red, 'red off mid fade-in');
+    await pause(bar * 0.3);
+    hit(red, 'red again mid fade-out');
+    await pause(bar * 0.4);
+    // Covered: a press stops it, a second brings it back on top, fading in from the stage
+    hit(cold, 'cold over red');
+    await pause(bar * 0.5);
+    hit(red, 'covered red pressed: it stops');
+    await pause(bar * 0.2);
+    r.coveredStops = !red.state;
+    hit(red, 'red pressed again: back on top');
+    await pause(50);
+    r.fadesBack = red.fadeFactor < 0.5 && !!red.state;
+    await pause(bar * 0.6);
+    // A Hold key on a look already on: it stays on
+    hit(red, 'hold on red', { held: true });
+    await pause(bar * 0.2);
+    label = 'hold let go';
+    Targets.release(show, at(red));
+    await pause(bar * 0.2);
+    r.holdKeeps = !!red.state && !red.releasing;
+    // Back and forth, each before the last fade ends
+    for (const [c, n] of [[cold, 'cold'], [red, 'red'], [cold, 'cold'], [red, 'red'], [cold, 'cold']]) {
+      hit(c, `back and forth ${n}`);
+      await pause(bar * 0.15);
+    }
+    await pause(bar * 0.5);
+    // Release mid-fade
+    label = 'release mid fade';
+    Targets.press(show, `lighting.group.${live.id}.release`);
+    await pause(bar * 0.3);
+    // Replace looks taking over mid-fade
+    const modes = [tungsten.relative, blue.relative];
+    tungsten.relative = 0;
+    blue.relative = 0;
+    hit(tungsten, 'tungsten (replace)');
+    await pause(bar * 0.4);
+    hit(blue, 'blue over tungsten (replace) mid fade');
+    await pause(bar * 0.3);
+    hit(tungsten, 'tungsten back mid fade');
+    await pause(bar * 1.3);
+    [tungsten, blue, red, cold].forEach((c) => { if (c.animationId != null) c.stopNow(); });
+    [tungsten.relative, blue.relative] = modes;
+    [tungsten, blue].forEach((c) => { if (c.animationId != null) c.stopNow(); });
+    // A cue reaching the blinders only leaves the washes as they are (last press per fixture)
+    const dim = cue('Dim');
+    const swell = cue('Blinder Swell');
+    const blitz = cue('Blinder Hit');
+    const washDimmer = wash.channels.find((c) => /dimmer/i.test(c.type || ''));
+    const blinder = show.groupPool.groups.find((g) => g.name === 'Blinders').fixturePool.fixtures[0]
+      .channels.find((c) => /dimmer/i.test(c.type || ''));
+    hit(dim, 'dim on the whole group');
+    await pause(bar * 2.5);
+    const dimLevel = washDimmer.value.DMX;
+    let washLow = dimLevel;
+    const watch = Live.onFrame(() => { washLow = Math.min(washLow, washDimmer.value.DMX); });
+    hit(swell, 'blinder swell (blinders only)');
+    await pause(bar * 1.5);
+    hit(swell, 'blinder swell let go');
+    await pause(bar * 2.5);
+    Live.offFrame(watch);
+    r.washKeeps = { dimLevel, washLow };
+    // A hit held over a swell that is stopped: let go, the blinders fade down to what is left of
+    // the swell, not to the swell at full
+    hit(swell, 'swell again');
+    await pause(bar * 1);
+    hit(blitz, 'hit held over the swell', { held: true });
+    await pause(bar * 0.4);
+    hit(swell, 'swell stopped under the hit');
+    await pause(bar * 0.2);
+    label = 'hit let go';
+    Targets.release(show, at(blitz));
+    await pause(bar * 1.3);
+    r.hitDown = {
+      blinder: blinder.value.DMX, swellState: swell.state, swellFactor: swell.fadeFactor,
+    };
+    await pause(bar * 2);
+    // A quick on and off: the fade-out takes the share of the Fade Out matching where it got to
+    let releasedAt = 0;
+    let darkAt = 0;
+    const timer = Live.onFrame(() => {
+      if (releasedAt && !darkAt && swell.animationId == null) darkAt = Live.time;
+    });
+    hit(swell, 'swell quick on');
+    await pause(bar * 0.4);
+    hit(swell, 'swell quick off');
+    releasedAt = Live.time;
+    await pause(swell.fadeOut.duration * bar + 600);
+    Live.offFrame(timer);
+    r.quick = {
+      lasted: darkAt ? darkAt - releasedAt : null, fadeOut: swell.fadeOut.duration * bar,
+    };
+    Live.offFrame(id);
+    [dim, swell, blitz].forEach((c) => { if (c.animationId != null) c.stopNow(); });
+    r.worst = worst;
+    return r;
+  });
+  check(
+    'no fading channel jumps through stops mid-fade, presses again, covered looks brought back, holds, back-and-forth presses, Release and Replace take-overs',
+    out.worst.excess <= 0,
+    out.worst,
+  );
+  check(
+    'a covered cue\'s press stops it; pressed again it fades back in on top from the stage',
+    out.coveredStops && out.fadesBack,
+    out,
+  );
+  check('a Hold key on a look already on leaves it on at its release', out.holdKeeps, out);
+  check(
+    'a cue reaching the blinders only leaves the washes at Dim\'s level throughout',
+    out.washKeeps.washLow >= out.washKeeps.dimLevel - 2,
+    out.washKeeps,
+  );
+  check(
+    'a hit held over a swell that was stopped fades down to what is left of the swell when let go',
+    out.hitDown.blinder < 80 && !out.hitDown.swellState,
+    out.hitDown,
+  );
+  check(
+    'a swell stopped early fades out in proportion to where it got to',
+    out.quick.lasted !== null && out.quick.lasted < out.quick.fadeOut * 0.5,
+    out.quick,
+  );
+};
+
+/**
+ * Random busking (models/DMX/claims.js): seeded presses of the demo's scenes from the cue pool and
+ * the console, 60 to 760 ms apart, every tick sampled on every fixture: no fading channel moves
+ * faster than its fades allow, no value goes invalid, no cue is left inconsistent, and every cue
+ * still plays to full afterwards
+ */
+SCENARIOS.fuzz = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'program');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const runs = [];
+  for (const seed of [7, 11, 23]) {
+    runs.push(await page.evaluate(async (seedIn) => {
+      let seedV = seedIn;
+      const rnd = () => { seedV = (seedV * 16807) % 2147483647; return (seedV - 1) / 2147483646; };
+      const Targets = (await window.__check.module('/src/models/DMX/targets.js')).default;
+      const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+      const { show } = window.__check;
+      show.state = 1;
+      const bar = Live.barDuration;
+      const { groups } = show.groupPool;
+      const cues = groups.flatMap((g) => g.cuePool.cues)
+        .filter((c) => c.type === 0 && c.triggerStyle === 0 && c.fadeIn.duration > 0
+          && c.fadeOut.duration > 0);
+      const fixtures = [...new Set(groups.flatMap((g) => g.fixturePool.fixtures))];
+      const channels = fixtures.flatMap((f) => f.channels
+        .filter((c) => !c.snap && c.family >= 0 && !c.isFine));
+      const shortest = Math.min(...cues
+        .map((c) => Math.min(c.fadeIn.duration, c.fadeOut.duration)));
+      const rate = (2.5 * 255) / (bar * shortest);
+      let last = null;
+      let invalid = 0;
+      const worst = { excess: 0 };
+      let label = '';
+      const id = Live.onFrame(() => {
+        const now = Live.time;
+        const values = channels.map((c) => c.value.DMX);
+        values.forEach((v) => { if (!Number.isFinite(v)) invalid += 1; });
+        if (last) {
+          const dt = Math.max(now - last.t, 16.7);
+          values.forEach((v, i) => {
+            const excess = Math.abs(v - last.values[i]) - (8 + rate * dt);
+            if (excess > worst.excess) {
+              Object.assign(worst, {
+                excess, at: label, channel: channels[i].type, from: last.values[i], to: v,
+              });
+            }
+          });
+        }
+        last = { t: now, values };
+      });
+      const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+      for (let i = 0; i < 50; i += 1) {
+        const c = cues[Math.floor(rnd() * cues.length)];
+        const fromPool = rnd() < 0.5;
+        label = `${i} ${c.name} ${fromPool ? 'pool' : 'key'}`;
+        if (fromPool) c.trigger(); else Targets.press(show, `lighting.cue.${c.uid}`);
+        await pause(60 + rnd() * 700);
+      }
+      Live.offFrame(id);
+      const odd = [];
+      cues.forEach((c) => {
+        if (c.animationId == null && c.claim) odd.push(`${c.name}: a claim, no animation`);
+        if (c.state && !(c.claim && c.claim.alive)) odd.push(`${c.name}: playing, no live claim`);
+      });
+      groups.forEach((g) => g.release());
+      await pause(bar * 4.5);
+      const replay = [];
+      for (const c of cues.filter((x) => x.fadeIn.duration <= 1).slice(0, 4)) {
+        c.trigger();
+        await pause(c.fadeIn.duration * bar + 500);
+        if (!(c.state && c.fadeFactor >= 1)) replay.push(`${c.name} at ${c.fadeFactor}`);
+        c.stopNow();
+      }
+      return {
+        seed: seedIn, worst, invalid, odd, replay,
+      };
+    }, seed));
+  }
+  runs.forEach((r) => {
+    check(
+      `seed ${r.seed}: random presses never make a fading channel jump, nothing goes invalid or stuck, and cues still play to full`,
+      r.worst.excess <= 0 && !r.invalid && !r.odd.length && !r.replay.length,
+      r,
+    );
+  });
+};
+
+/**
+ * Who controls the stage (models/DMX/claims.js): the last press wins, a chase's items rank with its
+ * press (a loop never takes over from a later press), a covered chase runs underneath and shows
+ * again mid-item, Release gives the stage back; targets report what is covered
+ */
+SCENARIOS.rules = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'program');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const out = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const Targets = (await window.__check.module('/src/models/DMX/targets.js')).default;
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    const until = async (test, ms = 6000) => {
+      const end = performance.now() + ms;
+      while (performance.now() < end) {
+        if (test()) return true;
+        await pause(40);
+      }
+      return false;
+    };
+    const ring = show.groupPool.groups[0];
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.openGroup(ring.id);
+    if (show.master.playingRow >= 0) show.master.cueRow(show.master.playingRow);
+    show.release();
+    const cue = (name) => ring.cuePool.cues.find((c) => c.name === name);
+    const red = cue('Red');
+    const blue = cue('Deep Blue');
+    [red, blue].forEach((c) => { c.fadeIn.duration = 0; c.fadeOut.duration = 0; });
+    const colour = 1;
+    const holds = (c, family = colour) => !!c.heldFamilies[family];
+    // A Loop chase of Ring: one Red item over its whole length (1 bar at 60 BPM: 4 s)
+    show.bpm = 60;
+    show.state = 1;
+    const chase = ring.chasePool.chases[0];
+    ring.chasePool.chases.forEach((c) => { if (c.state) ring.cueChase(c, false); });
+    chase.cues.forEach((lane) => lane.items.slice()
+      .forEach((it) => lane.items.splice(lane.items.indexOf(it), 1)));
+    chase.cues.find((lane) => lane.cue === red || lane.cue.name === 'Red')
+      .addRaw({ tickStart: 0, tickDuration: chase.barSubDiv });
+    chase.duration = 1;
+    chase.quantize = 0;
+    const r = {};
+    // 1. An override stays through the loop
+    ring.toggleChase(chase);
+    r.chaseShows = await until(() => holds(red));
+    blue.trigger();
+    r.blueTakes = await until(() => holds(blue) && !holds(red));
+    const target = Targets.list(show).find((t) => t.address === `lighting.chase.${chase.uid}`);
+    const read = Targets.read(show, target.address);
+    r.read = { covered: read.covered, by: read.coveredBy };
+    r.coveredModels = { chase: chase.covered, red: red.covered, itemAlive: !!red.itemClaim?.alive };
+    await pause(300);
+    const chip = document.querySelector(`.cue_chip[data-cue="${red.id}"]`);
+    r.shown = { chip: !!chip?.classList.contains('covered') };
+    const loops = [];
+    for (let i = 0; i < 55; i++) {
+      await pause(200);
+      loops.push(holds(blue) && !holds(red));
+    }
+    r.throughLoop = loops.every(Boolean);
+    // 2. Letting go reveals the chase mid-item
+    const at = chase.elapsed;
+    blue.trigger();
+    r.revealed = await until(() => holds(red), 600);
+    r.revealMidItem = chase.elapsed >= at || chase.elapsed < 600;
+    // A covered chase's target toggles: a press stops it, a second starts it again as a new press,
+    // on top: its item takes Colour back and the Replace cue that covered it turns off
+    blue.trigger();
+    await until(() => holds(blue) && chase.covered);
+    Targets.press(show, target.address);
+    const stops = await until(() => !chase.state, 1000);
+    Targets.press(show, target.address);
+    r.asserted = {
+      stops,
+      back: await until(() => holds(red) && !blue.state, 2000),
+      stillPlays: !!chase.state,
+      notCovered: !chase.covered,
+    };
+    // 3. Release: the hand cue goes, the chase stays
+    blue.trigger();
+    await until(() => holds(blue));
+    const before = JSON.stringify(show.showData);
+    const releaseButton = [...document.querySelectorAll('.uikit_cue_container')[0]
+      .querySelectorAll('.uikit_button')].find((b) => /release/i.test(b.textContent));
+    releaseButton.click();
+    r.release = {
+      blueOff: await until(() => !blue.state && holds(red)),
+      chasePlays: !!chase.state,
+      unchanged: JSON.stringify(show.showData) === before,
+    };
+    blue.trigger();
+    await until(() => holds(blue));
+    Targets.press(show, 'lighting.release');
+    r.releaseAll = await until(() => !blue.state && holds(red) && !!chase.state);
+    // 4. A chase pressed after a hand cue takes over, the cue (Replace) turns off
+    ring.cueChase(chase, false);
+    await until(() => !holds(red));
+    blue.trigger();
+    await until(() => holds(blue));
+    ring.toggleChase(chase);
+    r.chaseAfter = await until(() => holds(red) && !blue.state);
+    // 5. Pressed, not begun: a cue pressed while the chase waits for its Quantize keeps Colour
+    ring.cueChase(chase, false);
+    await until(() => !holds(red));
+    chase.quantize = 4;
+    // Pressed just after a bar starts, so it waits most of a bar (a press just before the bar
+    // would leave too short a wait to see)
+    const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+    await pause(Live.barDuration - (Live.time % Live.barDuration) + 100);
+    ring.toggleChase(chase);
+    r.waited = !!chase.waiting;
+    await pause(300);
+    r.waitingCell = !!document.querySelectorAll('.uikit_cue_container')[0]
+      ?.querySelectorAll('.uikit_chase:not(.master)')[chase.id]?.classList.contains('waiting');
+    blue.trigger();
+    await until(() => !chase.waiting, 9000);
+    await pause(400);
+    r.pressedNotBegun = holds(blue) && !holds(red) && chase.covered;
+    ring.cueChase(chase, false);
+    if (blue.state) blue.trigger();
+    await until(() => !holds(blue) && !holds(red));
+    // 6. Chases of a group play together: a Colour chase and an Intensity chase both play; a third
+    // chase taking all of the first's families (Colour, Replace) stops it, the second plays on
+    const full = cue('Full');
+    full.fadeIn.duration = 0;
+    full.fadeOut.duration = 0;
+    const [, second, third] = ring.chasePool.chases;
+    const only = (c, item) => {
+      c.cues.forEach((lane) => lane.items.slice()
+        .forEach((it) => lane.items.splice(lane.items.indexOf(it), 1)));
+      c.cues.find((lane) => lane.cue.name === item)
+        .addRaw({ tickStart: 0, tickDuration: c.barSubDiv });
+      Object.assign(c, { duration: 1, quantize: 0 });
+    };
+    only(chase, 'Red');
+    only(second, 'Full');
+    only(third, 'Deep Blue');
+    ring.toggleChase(chase);
+    await until(() => holds(red));
+    ring.toggleChase(second);
+    r.together = await until(() => holds(red) && holds(full, 0) && !!chase.state
+      && !!second.state);
+    ring.toggleChase(third);
+    r.replaced = await until(() => holds(blue) && !chase.state, 2000);
+    r.secondPlays = !!second.state && await until(() => holds(full, 0), 600);
+    [second, third].forEach((c) => { if (c.state) ring.cueChase(c, false); });
+    await pause(300);
+    // 7. One cue in two chases, the later one playing it in steps with gaps: each lane plays it
+    // apart (no claim churn), the later chase owns Position between its steps (the earlier
+    // one's never shows through), and stopping it gives Position back
+    const twist = cue('Twist');
+    const lane = (c, n) => c.cues.find((l) => l.cue.name === n);
+    const [a, b] = [ring.chasePool.chases[3], ring.chasePool.chases[4]];
+    [a, b].forEach((c) => c.cues.forEach((l) => l.items.slice()
+      .forEach((it) => l.items.splice(l.items.indexOf(it), 1))));
+    const step = a.barSubDiv;
+    ['Full', 'Cold', 'Twist'].forEach((n) => lane(a, n).addRaw({ tickStart: 0, tickDuration: step }));
+    lane(b, 'Twist').addRaw({ tickStart: 0, tickDuration: step / 4 });
+    lane(b, 'Twist').addRaw({ tickStart: step / 2, tickDuration: step / 4 });
+    [a, b].forEach((c) => Object.assign(c, { duration: 1, quantize: 0 }));
+    twist.fadeIn.duration = 0;
+    twist.fadeOut.duration = 0;
+    ring.toggleChase(a);
+    await until(() => !!lane(a, 'Twist').play?.claim?.alive);
+    ring.toggleChase(b);
+    await pause(300);
+    const la = lane(a, 'Twist').play;
+    let lastA = la.claim;
+    let churn = 0;
+    let shown = 0;
+    for (let i = 0; i < 60; i++) {
+      await pause(40);
+      if (la.claim !== lastA) {
+        churn += 1;
+        lastA = la.claim;
+      }
+      if (la.claim && la.claim.shown[2] > 0) shown += 1;
+    }
+    r.shared = {
+      bothPlay: !!a.state && !!b.state,
+      keeps: holds(full, 0) && holds(cue('Cold')),
+      churn,
+      shown,
+    };
+    ring.cueChase(b, false);
+    r.shared.back = await until(() => !!la.claim && la.claim.shown[2] > 0, 1000);
+    ring.cueChase(a, false);
+    return r;
+  });
+  check('a chase plays its item, and a cue pressed by hand over it takes the family', out.chaseShows && out.blueTakes, out);
+  check(
+    'the covered chase still runs: its target reads covered, by the cue and its group',
+    out.read.covered && out.read.by.some((b) => b.family === 'colour' && b.name === 'Deep Blue' && b.group)
+      && out.coveredModels.chase && out.coveredModels.red && out.coveredModels.itemAlive,
+    { read: out.read, models: out.coveredModels },
+  );
+  check('the cue pool stripes the covered item\'s row', out.shown.chip, out.shown);
+  check('the chase looping back to its item never takes over from the later press', out.throughLoop, out.throughLoop);
+  check('stopping the override shows the chase again at once, mid-item', out.revealed && out.revealMidItem, out);
+  check(
+    'a covered chase\'s target toggles: a press stops it, a second starts it on top again, its item takes Colour back and the Replace cue over it turns off',
+    out.asserted.stops && out.asserted.back && out.asserted.stillPlays && out.asserted.notCovered,
+    out.asserted,
+  );
+  check(
+    'Release (the group\'s button) turns off its cues played by hand and gives the stage back to its chase, without changing the show; Release all too',
+    out.release.blueOff && out.release.chasePlays && out.release.unchanged && out.releaseAll,
+    { release: out.release, all: out.releaseAll },
+  );
+  check('a chase pressed after a hand cue takes the family over, and the Replace cue turns off', out.chaseAfter, out.chaseAfter);
+  check(
+    'chases of a group play together; one whose families another chase takes entirely (Replace) stops by itself, the others play on',
+    out.together && out.replaced && out.secondPlays,
+    { together: out.together, replaced: out.replaced, secondPlays: out.secondPlays },
+  );
+  check(
+    'a cue in two chases plays in each apart; the later chase owns Position between its steps (the earlier never shows through), and gives it back when stopped',
+    out.shared.bothPlay && out.shared.keeps && out.shared.churn === 0 && out.shared.shown === 0
+      && out.shared.back,
+    out.shared,
+  );
+  check(
+    'a chase waiting for its Quantize blinks its cell; a cue pressed meanwhile keeps the family when the chase begins',
+    out.waited && out.waitingCell && out.pressedNotBegun,
+    { waited: out.waited, cell: out.waitingCell, kept: out.pressedNotBegun },
+  );
+};
+
+/**
+ * Sections (the group pool's master column, models/DMX/sections.model.js): names and colours from
+ * their popup, a chase's colour (its own, else its named section's, else its group's), stop or keep
+ * on empty cells, GO and Back, moving a section as a list's row, saved with the show
+ */
+SCENARIOS.sections = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'program');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const names = () => page.evaluate(() => [...document.querySelectorAll('.uikit_chase.master .section_name')]
+    .slice(0, 10).map((e) => e.textContent.trim()));
+  const opened = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    if (show.master.playingRow >= 0) show.master.cueRow(show.master.playingRow);
+    return {
+      saved: show.saveState,
+      header: [...document.querySelectorAll('.uikit_cue_container.master h4')][0]?.textContent.trim(),
+    };
+  });
+  check(
+    'the demo opens saved, its master column titled Sections with its named sections',
+    opened.saved && opened.header === 'Sections'
+      && same((await names()).slice(0, 3), ['Intro', 'Verse', 'Build']),
+    { ...opened, names: await names() },
+  );
+  // A chase's colour: its named section's (the demo's chases are on Automatic)
+  const colours = await page.evaluate(() => {
+    const { show } = window.__check;
+    const ring = show.groupPool.groups.find((g) => g.name === 'Ring');
+    const cells = [...document.querySelectorAll('.uikit_cue_container')][0]
+      .querySelectorAll('.uikit_chase:not(.master)');
+    const cell = [...cells].find((e) => e.textContent.includes('Halo'));
+    const swatch = document.createElement('div');
+    swatch.style.color = show.sections.colorOf(0);
+    document.body.appendChild(swatch);
+    const want = getComputedStyle(swatch).color;
+    swatch.remove();
+    return {
+      cell: cell ? getComputedStyle(cell).backgroundColor : null,
+      want,
+      own: ring.chasePool.chases[0].color,
+    };
+  });
+  check(
+    'a chase on Automatic shows its named section\'s colour',
+    colours.own === null && colours.cell === colours.want,
+    colours,
+  );
+  // A click on a section opens its popup: a new name, OK, one undo step, the show unsaved
+  await click(page, '.uikit_chase.master .section_title', /Build/);
+  await wait(400);
+  await page.evaluate(() => {
+    const input = document.querySelector('.popup .uikit_txt_input_textbox');
+    input.focus();
+    input.select();
+  });
+  await page.keyboard.type('Rise');
+  await popupButton(page, 'ok');
+  await page.waitForFunction(() => !document.querySelector('.popup .section_popup'), { timeout: 3000 })
+    .catch(() => {});
+  const renamed = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return { name: show.sections.nameOf(2), unsaved: !show.saveState };
+  });
+  await press(page, 'z', [MOD_KEY]);
+  await wait(300);
+  const undone = await page.evaluate(() => window.__check.show.sections.nameOf(2));
+  check(
+    'a click on a section opens its popup; a new name applies on OK as one undo step and marks the show unsaved',
+    renamed.name === 'Rise' && renamed.unsaved && undone === 'Build',
+    { renamed, undone },
+  );
+  // Stop or keep: a right-click on Floor's empty cell of Intro keeps Floor playing there
+  const emptyCell = await page.evaluate(() => {
+    const floor = [...document.querySelectorAll('.uikit_cue_container:not(.master)')][1];
+    const cell = floor.querySelectorAll('.uikit_cue_container_empty_cue')[0];
+    const box = cell.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  });
+  await page.mouse.click(emptyCell.x, emptyCell.y, { button: 'right' });
+  await wait(300);
+  const keep = await page.evaluate(() => {
+    const { show } = window.__check;
+    const floor = show.groupPool.groups.find((g) => g.name === 'Floor');
+    const col = [...document.querySelectorAll('.uikit_cue_container:not(.master)')][1];
+    return {
+      keeps: show.sections.keeps(0, floor.id),
+      dashed: col.querySelectorAll('.uikit_cue_container_empty_cue')[0].classList.contains('kept'),
+    };
+  });
+  await press(page, 'z', [MOD_KEY]);
+  await wait(300);
+  check(
+    'a right-click on an empty cell switches it to keep (a dashed square), one undo step',
+    keep.keeps && keep.dashed
+      && !(await page.evaluate(() => {
+        const { show } = window.__check;
+        return show.sections.keeps(0, show.groupPool.groups.find((g) => g.name === 'Floor').id);
+      })),
+    keep,
+  );
+  // A kept group plays on: Blinders keep on Bridge (the demo); from Drop, Bridge leaves their
+  // chase playing while the other groups hand over
+  const handover = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    show.state = 1;
+    // eslint-disable-next-line no-underscore-dangle, no-param-reassign
+    show.groupPool.groups.forEach((g) => g.chasePool.chases.forEach((c) => { c._quantize = 0; }));
+    const blinders = show.groupPool.groups.find((g) => g.name === 'Blinders');
+    const floor = show.groupPool.groups.find((g) => g.name === 'Floor');
+    show.master.cueRow(5);
+    await pause(500);
+    show.master.go();
+    await pause(800);
+    const playing = (g) => g.chasePool.chases.filter((c) => c.state).map((c) => c.id);
+    return { row: show.master.playingRow, blinders: playing(blinders), floor: playing(floor) };
+  });
+  check(
+    'GO from Drop starts Bridge; Blinders, kept on Bridge, play on while Floor (nothing there) stops',
+    handover.row === 6 && same(handover.blinders, [5]) && same(handover.floor, []),
+    handover,
+  );
+  // GO and Back: the next and previous sections holding chases; dimmed past the ends
+  await click(page, '.sections_go_button');
+  await wait(400);
+  const went = await page.evaluate(() => window.__check.show.master.playingRow);
+  await click(page, '.sections_back');
+  await wait(400);
+  const back = await page.evaluate(() => window.__check.show.master.playingRow);
+  const ends = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const pause = (ms) => new Promise((r) => { setTimeout(r, ms); });
+    show.master.cueRow(9);
+    await pause(400);
+    const goDim = document.querySelector('.sections_go_button').classList.contains('disabled');
+    show.master.cueRow(0);
+    await pause(400);
+    const backDim = document.querySelector('.sections_back').classList.contains('disabled');
+    show.master.cueRow(0);
+    show.state = 2;
+    return { goDim, backDim };
+  });
+  check(
+    'GO and Back step through the sections; GO dims on the last, Back on the first',
+    went === 7 && back === 6 && ends.goDim && ends.backDim,
+    { went, back, ...ends },
+  );
+  // A section moves as a list's row, by its number's grip: Bridge (6) to 4, the chases with it
+  const grip = await page.evaluate(() => {
+    const box = document.querySelectorAll('.uikit_chase.master .section_handle')[6].getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, h: box.height };
+  });
+  await page.mouse.move(grip.x, grip.y);
+  await page.mouse.down();
+  await page.mouse.move(grip.x, grip.y - grip.h, { steps: 4 });
+  await page.mouse.move(grip.x, grip.y - 2 * (grip.h + 1), { steps: 6 });
+  await page.mouse.up();
+  await wait(400);
+  const moved = await page.evaluate(() => {
+    const ring = window.__check.show.groupPool.groups.find((g) => g.name === 'Ring');
+    return {
+      spiral: ring.chasePool.chases.find((c) => c.name === 'Spiral').id,
+      prism: ring.chasePool.chases.find((c) => c.name === 'Prism').id,
+    };
+  });
+  const movedNames = (await names()).slice(4, 7);
+  await press(page, 'z', [MOD_KEY]);
+  await wait(400);
+  const restored = (await names()).slice(4, 7);
+  check(
+    'dragged by its grip, Bridge moves to 4 with its chases, Breakdown and Drop shift down; one undo step puts it back',
+    same(movedNames, ['Bridge', 'Breakdown', 'Drop']) && moved.spiral === 4 && moved.prism === 5
+      && same(restored, ['Breakdown', 'Drop', 'Bridge']),
+    { movedNames, moved, restored },
+  );
+  // Saved with the show; targets named by their sections, GO and Back among them
+  const before = await page.evaluate(async () => {
+    const { show } = window.__check;
+    Object.assign(show.sections.section(8), { name: 'Encore' });
+    show.persistLocally();
+    return JSON.stringify(show.sections.showData);
+  });
+  await restart(page);
+  const after = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const Targets = (await window.__check.module('/src/models/DMX/targets.js')).default;
+    const list = Targets.list(show);
+    return {
+      data: JSON.stringify(show.sections.showData),
+      row: list.find((t) => t.address === 'lighting.master.row.8')?.name,
+      go: !!list.find((t) => t.address === 'lighting.sections.go'),
+      back: !!list.find((t) => t.address === 'lighting.sections.back'),
+    };
+  });
+  check(
+    'sections are saved with the show; a row\'s target is named after its section, and GO and Back are targets',
+    after.data === before && after.row === 'Encore' && after.go && after.back,
+    { row: after.row, go: after.go, back: after.back },
+  );
+  // An older show (no sections): unnamed, opens saved
+  const older = await page.evaluate(async () => {
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    const data = await res.json();
+    delete data.sections;
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+  });
+  await restart(page);
+  const plain = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return { saved: show.saveState, name: show.sections.nameOf(3) };
+  });
+  check('a show saved before sections opens saved, its sections unnamed', plain.saved && plain.name === 'Section 3', { older, ...plain });
+};
+
+/**
+ * The console (Console mode): the demo's pages, widgets driving their targets, and, unlocked,
+ * widgets selected, added, moved, resized and deleted (each one undo step); locked, nothing moves.
+ * Saved with the show
+ */
+SCENARIOS.console = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'console');
+    localStorage.removeItem('asls.console.locked');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  const UNIT = 14;
+  const opened = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    show.state = 1;
+    return {
+      saved: show.saveState,
+      pages: show.console.pages.map((p) => `${p.name}:${p.widgets.length}`),
+      tiles: document.querySelectorAll('.console_widget').length,
+      tabs: [...document.querySelectorAll('.console_page')].map((t) => t.textContent.trim()),
+    };
+  });
+  check(
+    'the demo opens saved in Console with its Main and Sections pages as tabs, Main\'s widgets on the grid',
+    opened.saved && same(opened.pages, ['Main:27', 'Sections:6']) && opened.tiles === 27
+      && same(opened.tabs, ['Main', 'Sections']),
+    opened,
+  );
+  const tile = (text) => page.evaluate((t) => {
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => {
+        // Its own label, or its target's path ending with the name
+        const shown = e.querySelector('.console_widget_label').textContent.trim();
+        return shown === t || shown.endsWith(`› ${t}`);
+      });
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const grip = el.querySelector('.console_widget_grip')?.getBoundingClientRect();
+    return {
+      x: r.x + r.width / 2,
+      y: r.y + r.height / 2,
+      right: r.right,
+      bottom: r.bottom,
+      grip: grip ? { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 } : null,
+      lit: el.classList.contains('lit'),
+      fading: el.classList.contains('fading'),
+      rising: el.classList.contains('rising'),
+      falling: el.classList.contains('falling'),
+      led: getComputedStyle(el.querySelector('.console_widget_led') || el).backgroundColor,
+      selected: el.classList.contains('selected'),
+    };
+  }, text);
+  const liveCue = (name) => page.evaluate((n) => {
+    const live = window.__check.show.groupPool.groups.find((x) => x.name === 'Live');
+    const c = live.cuePool.cues.find((x) => x.name === n);
+    return !!(c.state || c.chaseActive);
+  }, name);
+  // Buttons: Toggle and Hold
+  let t = await tile('Red Out');
+  await page.mouse.click(t.x, t.y);
+  await wait(400);
+  const toggleOn = { plays: await liveCue('Red Out'), lit: (await tile('Red Out')).lit };
+  await page.mouse.click(t.x, t.y);
+  await wait(400);
+  const toggleOff = { plays: await liveCue('Red Out'), lit: (await tile('Red Out')).lit };
+  check(
+    'a Toggle button plays its cue and lights, a second press stops it',
+    toggleOn.plays && toggleOn.lit && !toggleOff.plays && !toggleOff.lit,
+    { toggleOn, toggleOff },
+  );
+  t = await tile('Strobe All');
+  await page.mouse.move(t.x, t.y);
+  await page.mouse.down();
+  await wait(400);
+  const held = await liveCue('Strobe All');
+  await page.mouse.up();
+  await wait(400);
+  check('a Hold button plays its cue while pressed and stops at the release', held && !(await liveCue('Strobe All')), held);
+  // Legends: what a button plays, and Hold (alone on a narrow Hold button)
+  const legends = await page.evaluate(() => {
+    const of = (text) => {
+      const el = [...document.querySelectorAll('.console_widget')]
+        .find((e) => e.querySelector('.console_widget_label').textContent.trim().endsWith(text));
+      const line = el?.querySelector('.console_widget_line');
+      return line ? [...line.children].filter((c) => getComputedStyle(c).display !== 'none')
+        .map((c) => c.textContent.trim()).join(' ') : null;
+    };
+    return { cue: of('Red Out'), hold: of('Strobe All'), row: of('Verse') };
+  });
+  check(
+    'button legends say what they play (SCENE, SECTION), a narrow Hold button says HOLD',
+    legends.cue === 'Scene' && legends.row === 'Section' && legends.hold === 'Hold',
+    legends,
+  );
+  // Covered: Red Out played, then Cold Out over it in Layer: Red Out's key sleeps, its hover
+  // says why
+  const covered = await page.evaluate(async () => {
+    const live = window.__check.show.groupPool.groups.find((x) => x.name === 'Live');
+    const c = (n) => live.cuePool.cues.find((x) => x.name === n);
+    const mode = c('Cold Out').relative;
+    c('Cold Out').relative = 1;
+    c('Red Out').trigger();
+    await new Promise((r) => { setTimeout(r, 300); });
+    c('Cold Out').trigger();
+    await new Promise((r) => { setTimeout(r, 500); });
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => e.querySelector('.console_widget_label').textContent.trim().endsWith('Red Out'));
+    const res = { covered: el.classList.contains('covered'), title: el.title, mode };
+    const r = el.getBoundingClientRect();
+    res.at = { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    return res;
+  });
+  // A press on the covered key stops Red Out (its key goes up); a second plays it again on top,
+  // Cold Out (Layer) still playing under it
+  await page.mouse.click(covered.at.x, covered.at.y);
+  await wait(400);
+  covered.stopped = await page.evaluate(() => {
+    const live = window.__check.show.groupPool.groups.find((x) => x.name === 'Live');
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => e.querySelector('.console_widget_label').textContent.trim().endsWith('Red Out'));
+    return !live.cuePool.cues.find((x) => x.name === 'Red Out').state
+      && !el.classList.contains('lit');
+  });
+  await page.mouse.click(covered.at.x, covered.at.y);
+  await wait(400);
+  Object.assign(covered, await page.evaluate(async (mode) => {
+    const live = window.__check.show.groupPool.groups.find((x) => x.name === 'Live');
+    const c = (n) => live.cuePool.cues.find((x) => x.name === n);
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => e.querySelector('.console_widget_label').textContent.trim().endsWith('Red Out'));
+    const res = {
+      onTop: !!c('Red Out').state && !!c('Red Out').heldFamilies[1] && !!c('Cold Out').state,
+      keyOn: el.classList.contains('lit') && !el.classList.contains('covered'),
+    };
+    c('Cold Out').trigger();
+    c('Red Out').trigger();
+    c('Cold Out').relative = mode;
+    window.__check.show.refreshSaveState();
+    await new Promise((r) => { setTimeout(r, 300); });
+    res.after = el.classList.contains('covered') || el.classList.contains('lit');
+    return res;
+  }, covered.mode));
+  check(
+    'a key whose cue is covered sleeps (dimmed, still down), its hover names what covers it; a press stops it, a second plays it on top again (the Layer cue still playing)',
+    covered.covered && /Colour covered by Cold Out \(Live\)/.test(covered.title)
+      && covered.stopped && covered.onTop && covered.keyOn && !covered.after,
+    covered,
+  );
+  // A key's mode As the cue: a Temporary cue plays while the key is held; on a Toggle key a
+  // second press lets it go
+  const keyOf = (name) => page.evaluate((n) => {
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => e.querySelector('.console_widget_label').textContent.trim().endsWith(n));
+    const box = el.getBoundingClientRect();
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  }, name);
+  const asCue = await page.evaluate(() => {
+    const { show } = window.__check;
+    const live = show.groupPool.groups.find((x) => x.name === 'Live');
+    const c = live.cuePool.cues.find((x) => x.name === 'Red Out');
+    const widget = show.console.pages[0].widgets.find((w) => w.target === `lighting.cue.${c.uid}`);
+    const before = { style: c.triggerStyle, mode: widget.mode };
+    c.triggerStyle = 1;
+    widget.mode = 'cue';
+    window.__asCue = { c, widget, before };
+    return before;
+  });
+  await wait(200);
+  let k = await keyOf('Red Out');
+  await page.mouse.move(k.x, k.y);
+  await page.mouse.down();
+  await wait(300);
+  const heldOn = await page.evaluate(() => !!window.__asCue.c.state);
+  await page.mouse.up();
+  await wait(300);
+  const heldOff = await page.evaluate(() => !window.__asCue.c.state);
+  await page.evaluate(() => { window.__asCue.widget.mode = 'toggle'; });
+  await wait(200);
+  k = await keyOf('Red Out');
+  await page.mouse.click(k.x, k.y);
+  await wait(300);
+  const toggledOn = await page.evaluate(() => !!window.__asCue.c.state);
+  await page.mouse.click(k.x, k.y);
+  await wait(300);
+  const toggledOff = await page.evaluate(() => {
+    const { c, widget, before } = window.__asCue;
+    const off = !c.state;
+    c.triggerStyle = before.style;
+    widget.mode = before.mode;
+    window.__check.show.refreshSaveState();
+    return off;
+  });
+  check(
+    'a key As the cue holds a Temporary cue while pressed; on a Toggle key a second press lets it go',
+    heldOn && heldOff && toggledOn && toggledOff,
+    {
+      asCue, heldOn, heldOff, toggledOn, toggledOff,
+    },
+  );
+  // A Master row waiting for its chases' Quantize: lit, its LED blinking until they begin
+  const slow = await page.evaluate(() => {
+    const { show } = window.__check;
+    const before = { bpm: show.bpm, quantize: [] };
+    show.bpm = 30;
+    show.groupPool.groups.forEach((g) => g.chasePool.chases.forEach((c) => {
+      // eslint-disable-next-line no-underscore-dangle
+      before.quantize.push([c, c._quantize]);
+      // eslint-disable-next-line no-underscore-dangle, no-param-reassign
+      c._quantize = 4;
+    }));
+    window.__slow = before;
+    return before.bpm;
+  });
+  // The new tempo reaches the clock first (a tempo change starts what waits, by design)
+  await wait(600);
+  // Section 2 (the demo's Build)
+  t = await tile('Build');
+  await page.mouse.click(t.x, t.y);
+  const leds = [];
+  for (let i = 0; i < 6; i += 1) {
+    await wait(130);
+    leds.push(await page.evaluate(() => {
+      // Its blink (an on/off animation; sampling colours can fall in step with it)
+      const el = document.querySelector('.console_widget.waiting .console_widget_led');
+      return el ? getComputedStyle(el).animationName : null;
+    }));
+  }
+  await page.waitForFunction(() => !document.querySelector('.console_widget.waiting'), { timeout: 12000 })
+    .catch(() => {});
+  const begun = { lit: (await tile('Build')).lit, waiting: await page.evaluate(() => !!document.querySelector('.console_widget.waiting')) };
+  await page.mouse.click(t.x, t.y);
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    show.bpm = window.__slow.bpm;
+    // eslint-disable-next-line no-underscore-dangle, no-param-reassign
+    window.__slow.quantize.forEach(([c, q]) => { c._quantize = q; });
+  });
+  await wait(300);
+  check(
+    'a Master row waiting for its Quantize blinks its LED, then stays lit once it begins',
+    leds.every((name) => /console_led_blink/.test(name || '')) && begun.lit && !begun.waiting,
+    { slow, leds, begun },
+  );
+  // A fader, dragged anywhere on it, drives its group's knob and follows it back; a knob is
+  // dragged up and down, and scrolled
+  const ringFader = await page.evaluate(() => {
+    const el = [...document.querySelectorAll('.console_widget.fader')]
+      .find((e) => /(^|› )Ring$/.test(e.querySelector('.console_widget_label').textContent.trim()));
+    const r = el.getBoundingClientRect();
+    const track = el.querySelector('.console_widget_fader').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, track: track.height };
+  });
+  await page.mouse.move(ringFader.x, ringFader.y);
+  await page.mouse.down();
+  await page.mouse.move(ringFader.x, ringFader.y + ringFader.track / 2, { steps: 6 });
+  await page.mouse.up();
+  await wait(300);
+  const fader = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const ring = show.groupPool.groups.find((x) => x.name === 'Ring');
+    const set = ring.master;
+    ring.master = 255;
+    await new Promise((r) => { setTimeout(r, 200); });
+    const el = [...document.querySelectorAll('.console_widget.fader')]
+      .find((e) => /(^|› )Ring$/.test(e.querySelector('.console_widget_label').textContent.trim()));
+    show.refreshSaveState();
+    return {
+      set, follows: Number(el.querySelector('input[type=range]').value), saved: show.saveState,
+    };
+  });
+  check(
+    'a fader dragged down half its track sets its group\'s knob to about half, follows the knob back, and the show stays saved',
+    Math.abs(fader.set - 128) <= 16 && fader.follows === 255 && fader.saved,
+    fader,
+  );
+  t = await page.evaluate(() => {
+    const r = document.querySelector('.console_widget.knob').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const bpmBefore = await page.evaluate(() => window.__check.show.bpm);
+  await page.mouse.move(t.x, t.y);
+  await page.mouse.down();
+  await page.mouse.move(t.x, t.y - 32, { steps: 4 });
+  await page.mouse.up();
+  await wait(300);
+  const dragged = await page.evaluate(() => window.__check.show.bpm);
+  await page.mouse.wheel({ deltaY: -100 });
+  await wait(300);
+  const scrolled = await page.evaluate(() => window.__check.show.bpm);
+  await page.evaluate((b) => { window.__check.show.bpm = b; }, bpmBefore);
+  check(
+    'the BPM knob follows a drag up (160 px sweep its range) and the wheel',
+    Math.abs(dragged - (bpmBefore + 56)) <= 6 && scrolled > dragged,
+    { bpmBefore, dragged, scrolled },
+  );
+  const label = () => page.evaluate(async () => {
+    const History = (await window.__check.module('/src/models/DMX/history.js')).default;
+    return History.undoStack[History.undoStack.length - 1]?.label || null;
+  });
+  // Unlocked: a right click opens the widget's popup (Cancel changes nothing), a press still plays
+  const popupShown = () => page.evaluate(() => !!document.querySelector('.console_panel')?.offsetParent);
+  const pressPopup = (text) => page.evaluate((txt) => {
+    const b = [...document.querySelectorAll('.popup .uikit_button')]
+      .find((x) => x.offsetParent && x.textContent.trim().toLowerCase() === txt);
+    b.click();
+  }, text);
+  const typeLabel = async (text) => {
+    const input = await page.$('.console_panel_text input');
+    await input.click({ clickCount: 3 });
+    await page.keyboard.type(text);
+  };
+  const widgetsNow = () => page.evaluate(() => window.__check.show.console.pages[0].widgets
+    .map((w) => w.showData));
+  const unlockedAtStart = await page.evaluate(() => !document.querySelector('#app').__vue_app__.config.globalProperties.$view.consoleLocked);
+  const widgetsBefore = await widgetsNow();
+  t = await tile('Red Out');
+  await page.mouse.click(t.x, t.y, { button: 'right' });
+  await wait(300);
+  const opened1 = { popup: await popupShown(), selected: (await tile('Red Out')).selected };
+  await typeLabel('Changed');
+  await pressPopup('cancel');
+  // The popup closes with its transition (slower on a loaded machine)
+  await page.waitForFunction(() => !document.querySelector('.console_panel')?.offsetParent, { timeout: 5000 })
+    .catch(() => {});
+  const popupAfterCancel = await popupShown();
+  const widgetsAfter = await widgetsNow();
+  const changedWidgets = widgetsAfter
+    .filter((w, i) => JSON.stringify(w) !== JSON.stringify(widgetsBefore[i]));
+  const cancelled = !popupAfterCancel && !changedWidgets.length
+    && widgetsAfter.length === widgetsBefore.length;
+  await page.mouse.click(t.x, t.y);
+  await wait(300);
+  const stillPlays = await liveCue('Red Out');
+  await page.mouse.click(t.x, t.y);
+  await wait(300);
+  check(
+    'unlocked: a right click opens the widget\'s popup (outlined), Cancel changes nothing, a press still plays it',
+    unlockedAtStart && opened1.popup && opened1.selected && cancelled && stillPlays,
+    {
+      unlockedAtStart, opened1, popupAfterCancel, changedWidgets, stillPlays,
+    },
+  );
+  // A click on its top bar opens it too; OK applies the changes as one step "Edit Widget"
+  const redOut = await tile('Red Out');
+  await page.mouse.move(redOut.x, redOut.y);
+  await wait(150);
+  const head = await page.evaluate(() => {
+    const el = [...document.querySelectorAll('.console_widget')]
+      .find((e) => /(^|› )Red Out$/.test(e.querySelector('.console_widget_label').textContent.trim()));
+    const r = el.querySelector('.console_widget_bar').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  await page.mouse.click(head.x, head.y);
+  await wait(300);
+  const opened2 = await popupShown();
+  const playedFromBand = await liveCue('Red Out');
+  await typeLabel('Red');
+  await pressPopup('ok');
+  await wait(300);
+  const edited = { label: !!(await tile('Red')), step: await label() };
+  check(
+    'a click on its top bar opens the popup without playing; OK applies the new label as one step "Edit Widget"',
+    opened2 && !playedFromBand && edited.label && edited.step === 'Edit Widget',
+    { opened2, playedFromBand, edited },
+  );
+  // A double-click on the grid opens "New widget": Escape adds nothing; Create adds an unbound
+  // button centred where the double-click was
+  const count = () => page.evaluate(() => document.querySelectorAll('.console_widget').length);
+  const n0 = await count();
+  const point = await page.evaluate((unit) => {
+    const r = document.querySelector('.console_body').getBoundingClientRect();
+    return { x: r.x + 8 + unit * 10, y: r.y + 8 + unit * 50 };
+  }, UNIT);
+  await page.mouse.move(point.x, point.y);
+  await wait(200);
+  const ghost = await page.evaluate(() => {
+    const el = document.querySelector('.console_ghost');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  check(
+    'unlocked, the empty grid under the pointer shows where a new button would go, centred on the pointer',
+    ghost && Math.abs(ghost.x - point.x) <= UNIT && Math.abs(ghost.y - point.y) <= UNIT,
+    { ghost, point },
+  );
+  await page.mouse.click(point.x, point.y, { clickCount: 2 });
+  await wait(300);
+  const newPopup = await page.evaluate(() => [...document.querySelectorAll('.popup .header h3')]
+    .some((h) => h.offsetParent && h.textContent.trim() === 'New widget'));
+  await page.keyboard.press('Escape');
+  await wait(300);
+  const afterEscape = await count();
+  await page.mouse.click(point.x, point.y, { clickCount: 2 });
+  await wait(300);
+  await pressPopup('create');
+  await wait(300);
+  const created = await page.evaluate(() => {
+    const ws = window.__check.show.console.pages[0].widgets;
+    const w = ws[ws.length - 1];
+    return {
+      kind: w.kind, target: w.target, col: w.col, row: w.row,
+    };
+  });
+  const createdLabel = await label();
+  check(
+    'a double-click on the grid opens "New widget"; Escape adds nothing; Create adds an unbound button centred there ("Add Widget")',
+    newPopup && afterEscape === n0 && (await count()) === n0 + 1 && created.kind === 'button'
+      && created.target === null && createdLabel === 'Add Widget'
+      && created.col === 7 && created.row === 47,
+    {
+      newPopup, afterEscape, created, createdLabel,
+    },
+  );
+  const atSpot = created;
+  // Move by the grip (on the grid's 14 px step), refused onto another, resized from the corner
+  const lastTile = () => page.evaluate(() => {
+    const els = [...document.querySelectorAll('.console_widget')];
+    const el = els[els.length - 1];
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const dragPart = async (part, dx, dy) => {
+    const c = await lastTile();
+    await page.mouse.move(c.x, c.y);
+    await wait(150);
+    const at = await page.evaluate((sel) => {
+      const els = [...document.querySelectorAll('.console_widget')];
+      const r = els[els.length - 1].querySelector(sel).getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, part);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + dx, at.y + dy, { steps: 5 });
+    await page.mouse.up();
+    await wait(300);
+  };
+  const last = () => page.evaluate(() => {
+    const ws = window.__check.show.console.pages[0].widgets;
+    const w = ws[ws.length - 1];
+    return {
+      col: w.col, row: w.row, w: w.w, h: w.h,
+    };
+  });
+  await dragPart('.console_widget_bar', UNIT * 6, 0);
+  const moved = await last();
+  const movedLabel = await label();
+  await dragPart('.console_widget_bar', -UNIT * 13, -UNIT * 47);
+  const stayed = await last();
+  await dragPart('.console_widget_corner', UNIT * 6, 0);
+  const resized = await last();
+  check(
+    'a new button is 7 x 7; its top bar moves it on the 14 px grid ("Move Widget"), never onto another; the corner resizes it ("Resize Widget")',
+    moved.col === atSpot.col + 6 && movedLabel === 'Move Widget' && stayed.col === moved.col
+      && stayed.row === atSpot.row && moved.w === 7 && moved.h === 7 && resized.w === 13
+      && (await label()) === 'Resize Widget',
+    {
+      atSpot, moved, movedLabel, stayed, resized,
+    },
+  );
+  // Its delete icon deletes it ("Delete Widget"), Undo brings it back
+  const before2 = await count();
+  const lastAt = await lastTile();
+  await page.mouse.move(lastAt.x, lastAt.y);
+  await wait(150);
+  await page.evaluate(() => {
+    const els = [...document.querySelectorAll('.console_widget')];
+    els[els.length - 1].querySelector('.console_widget_delete').click();
+  });
+  await wait(300);
+  const deletedLabel = await label();
+  const afterDeleteIcon = await count();
+  await page.evaluate(async () => {
+    const History = (await window.__check.module('/src/models/DMX/history.js')).default;
+    History.undo();
+  });
+  await wait(300);
+  check(
+    'a widget\'s delete icon deletes it ("Delete Widget"), Undo brings it back',
+    afterDeleteIcon === before2 - 1 && deletedLabel === 'Delete Widget'
+      && (await count()) === before2,
+    { before2, afterDeleteIcon, deletedLabel },
+  );
+  // The target picker: by section and category, a double-click picks; the field shows the path
+  await page.mouse.click(t.x, t.y, { button: 'right' });
+  await wait(300);
+  await page.click('.console_panel_target');
+  await wait(400);
+  const clickRowText = (list, text) => page.evaluate((sel, txt) => {
+    const row = [...document.querySelectorAll(`${sel} .uikit_list_item`)]
+      .find((r) => r.textContent.trim() === txt || r.textContent.includes(txt));
+    row.click();
+  }, list, text);
+  const tree = await page.evaluate(() => [...document.querySelectorAll('.target_picker_tree .uikit_list_item')]
+    .map((r) => r.textContent.trim()));
+  await clickRowText('.target_picker_tree', 'Ring');
+  await wait(300);
+  await clickRowText('.target_picker_tree', 'Cues · Colour');
+  await wait(300);
+  const colours = await page.evaluate(() => [...document.querySelectorAll('.target_picker_items .uikit_list_item')]
+    .map((r) => r.textContent.trim()));
+  await page.evaluate(() => {
+    const row = [...document.querySelectorAll('.target_picker_items .uikit_list_item')]
+      .find((r) => r.textContent.trim() === 'Cold');
+    row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+  });
+  // The picker closes with its transition (slower on a loaded machine)
+  await page.waitForFunction(() => !document.querySelector('.target_picker')?.offsetParent, { timeout: 5000 })
+    .catch(() => {});
+  const picked = await page.evaluate(() => ({
+    picker: !!document.querySelector('.target_picker')?.offsetParent,
+    field: document.querySelector('.console_panel_target .uikit_select_textbox').textContent.trim(),
+  }));
+  await pressPopup('cancel');
+  await wait(300);
+  check(
+    'the target picker lists All targets, Show and the groups; a group\'s Cues · Colour lists its colour cues; a double-click picks one and the field shows its path',
+    tree[0] === 'All targets' && tree.includes('Show') && tree.includes('Ring')
+      && colours.includes('Cold') && !colours.includes('Full') && !picked.picker
+      && picked.field === 'Ring › Cues · Colour › Cold',
+    {
+      tree, colours, picked,
+    },
+  );
+  // Unbound, then bound to a cue that gets deleted: Unbound again, and Undo binds it back
+  const unbound = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const History = (await window.__check.module('/src/models/DMX/history.js')).default;
+    const w = $view.consolePage.widgets.find((x) => x.target === null);
+    const live = show.groupPool.groups.find((x) => x.name === 'Live');
+    const cue = live.cuePool.cues.find((x) => x.name === 'Dim');
+    const before = document.querySelectorAll('.console_widget.unbound').length;
+    History.step('Widget Target', () => { w.target = `lighting.cue.${cue.uid}`; });
+    await new Promise((r) => { setTimeout(r, 100); });
+    const bound = document.querySelectorAll('.console_widget.unbound').length;
+    History.step('Delete Cue', () => live.deleteCue(cue));
+    await new Promise((r) => { setTimeout(r, 100); });
+    const afterDelete = document.querySelectorAll('.console_widget.unbound').length;
+    History.undo();
+    await new Promise((r) => { setTimeout(r, 100); });
+    return {
+      before, bound, afterDelete, afterUndo: document.querySelectorAll('.console_widget.unbound').length,
+    };
+  });
+  check(
+    'a widget whose cue is deleted shows Unbound, and Undo binds it again',
+    unbound.bound === unbound.before - 1 && unbound.afterDelete === unbound.bound + 2
+      && unbound.afterUndo === unbound.bound,
+    unbound,
+  );
+  // Pages: add page, rename by double-click, delete from the current tab after a confirmation
+  await page.click('.console_add_page');
+  await wait(300);
+  const pagesAdded = await page.evaluate(() => window.__check.show.console.pages
+    .map((p) => p.name));
+  const tabs = await page.$$('.console_page');
+  await tabs[tabs.length - 1].click({ clickCount: 2 });
+  await wait(300);
+  await page.keyboard.type('Encore');
+  await page.keyboard.press('Enter');
+  await wait(300);
+  const renamed = await page.evaluate(() => document.querySelector('#app').__vue_app__.config.globalProperties.$view.consolePage.name);
+  const renamedLabel = await label();
+  await page.click('.console_page.selected .console_page_delete');
+  await wait(400);
+  await page.evaluate(() => {
+    [...document.querySelectorAll('.popup_ok')].find((b) => b.offsetParent).click();
+  });
+  await wait(400);
+  const afterDelete = await page.evaluate(() => ({
+    pages: window.__check.show.console.pages.map((p) => p.name),
+    layers: document.querySelector('#app').__vue_app__.config.globalProperties.$view.layers.length,
+  }));
+  const lastStays = await page.evaluate(async () => {
+    const Console = (await window.__check.module('/src/models/DMX/console.model.js')).default;
+    const c = new Console();
+    return c.deletePage(c.pages[0]) === false && c.pages.length === 1;
+  });
+  check(
+    'add page adds one, a double-click on its tab renames it ("Rename Page"), its tab\'s delete removes it after a confirmation, the last can\'t go',
+    pagesAdded.length === 3 && renamed === 'Encore' && renamedLabel === 'Rename Page'
+      && same(afterDelete.pages, ['Main', 'Sections']) && afterDelete.layers === 0 && lastStays,
+    {
+      pagesAdded, renamed, renamedLabel, afterDelete, lastStays,
+    },
+  );
+  // Lock: nothing to move or add, no selection; buttons still play; kept on the device
+  await page.click('.console_lock');
+  await wait(300);
+  t = await tile('Red');
+  await page.mouse.click(t.x, t.y, { button: 'right' });
+  await wait(200);
+  const locked = await page.evaluate(() => ({
+    grips: document.querySelectorAll('.console_widget_grip').length,
+    corners: document.querySelectorAll('.console_widget_corner, .console_widget_delete').length,
+    add: !!document.querySelector('.console_add_page'),
+    panel: !!document.querySelector('.console_panel')?.offsetParent,
+    selected: document.querySelectorAll('.console_widget.selected').length,
+    lock: document.querySelector('.console_lock').textContent.trim().toLowerCase(),
+  }));
+  await page.mouse.click(t.x, t.y);
+  await wait(300);
+  const lockedPlays = await liveCue('Red Out');
+  await page.mouse.click(t.x, t.y);
+  check(
+    'locked: no corners, delete icons or add page, a right click opens nothing, buttons still play',
+    locked.grips === 0 && locked.corners === 0 && !locked.add && !locked.panel
+      && locked.selected === 0 && locked.lock === 'locked' && lockedPlays,
+    { locked, lockedPlays },
+  );
+  // Saved with the show (edits mark it unsaved), the lock kept on the device
+  const before = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    const unsaved = !show.saveState;
+    show.persistLocally();
+    return { unsaved, data: JSON.stringify(show.console.showData) };
+  });
+  await restart(page);
+  const after = await page.evaluate(() => ({
+    data: JSON.stringify(window.__check.show.console.showData),
+    locked: document.querySelector('#app').__vue_app__.config.globalProperties.$view.consoleLocked,
+  }));
+  check(
+    'console edits mark the show unsaved; after a save and reload the console is the same, and still locked',
+    before.unsaved && after.data === before.data && after.locked,
+    { unsaved: before.unsaved, locked: after.locked },
+  );
+  // Playing from the console doesn't block while the demo plays
+  await page.evaluate(() => {
+    window.__check.show.state = 1;
+    window.__check.show.master.cueRow(1);
+  });
+  await wait(1500);
+  await probe(page, 'resetLongTasks');
+  for (const name of ['Red', 'Red', 'Build', 'Build', 'DBO', 'DBO']) {
+    const at = await tile(name);
+    await page.evaluate((n) => window.__check.step(n), name);
+    await page.mouse.click(at.x, at.y);
+    await wait(300);
+  }
+  const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
+  const perStep = {};
+  blocks.forEach((b) => {
+    const step = b.replace(/^\d+ ms after /, '');
+    perStep[step] = (perStep[step] || 0) + 1;
+  });
+  const repeated = Object.entries(perStep).filter(([, n]) => n >= 2).map(([step]) => step);
+  check(`no console press blocks the main thread over ${MAX_BLOCK_MS} ms while the demo plays`, !repeated.length, blocks.join('; ') || 'none');
+  // Live timing: the Fade master knob turns by steps and resets on a double-click
+  const stepText = () => page.evaluate(() => [...document.querySelectorAll('.console_widget')]
+    .find((e) => e.querySelector('.console_widget_label').textContent.trim() === 'Fade master')
+    .querySelector('.console_widget_line').textContent.trim());
+  const fadeKnob = await tile('Fade master');
+  // The wheel never moves it (scrolling the page over it)
+  await page.mouse.move(fadeKnob.x, fadeKnob.y);
+  for (let i = 0; i < 3; i += 1) {
+    await page.mouse.wheel({ deltaY: -100 });
+    await wait(120);
+  }
+  await wait(300);
+  const wheeled = await stepText();
+  // Dragged up two steps (a knob sweeps its 6 steps over 160 px)
+  await page.mouse.down();
+  await page.mouse.move(fadeKnob.x, fadeKnob.y - 55, { steps: 6 });
+  await page.mouse.up();
+  await wait(300);
+  const turned = await stepText();
+  await page.mouse.click(fadeKnob.x, fadeKnob.y, { clickCount: 2 });
+  await wait(300);
+  const reset = await stepText();
+  check(
+    'the Fade master knob ignores the wheel, turns by steps when dragged ("¼ bar" two steps up) and a double-click puts it back at Cue',
+    wheeled === 'Cue' && turned === '¼ bar' && reset === 'Cue',
+    { wheeled, turned, reset },
+  );
+  // A Hold key keeps its cue's own fades, the master at 2 bars: Blinder Hit decays over 1 bar
+  await page.evaluate(async () => {
+    (await window.__check.module('/src/models/DMX/timing.js')).default.step = 5;
+  });
+  const hit = await tile('Blinder Hit');
+  await page.mouse.move(hit.x, hit.y);
+  await page.mouse.down();
+  await wait(200);
+  const hitIn = await page.evaluate(() => {
+    const c = window.__check.show.groupPool.groups.find((x) => x.name === 'Live').cuePool.cues
+      .find((x) => x.name === 'Blinder Hit');
+    return { state: c.state, inMS: c.handInMS };
+  });
+  await page.mouse.up();
+  await wait(100);
+  const hitOut = await page.evaluate(async () => {
+    const c = window.__check.show.groupPool.groups.find((x) => x.name === 'Live').cuePool.cues
+      .find((x) => x.name === 'Blinder Hit');
+    (await window.__check.module('/src/models/DMX/timing.js')).default.step = 0;
+    const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+    return { releasing: c.releasing, outBars: c.handOutMS / Live.barDuration };
+  });
+  check(
+    'a Hold key keeps its cue\'s own fades whatever the Fade master: Blinder Hit comes in at once and decays over 1 bar',
+    hitIn.state && hitIn.inMS === 0 && hitOut.releasing && Math.abs(hitOut.outBars - 1) < 0.01,
+    { hitIn, hitOut },
+  );
+  // Set to follow the Fade master, the same Hold key comes in and goes out over the master's time
+  const blinderHit = () => window.__check.show.groupPool.groups.find((x) => x.name === 'Live')
+    .cuePool.cues.find((x) => x.name === 'Blinder Hit');
+  await page.evaluate(async (find) => {
+    // eslint-disable-next-line no-new-func
+    const c = new Function(`return (${find})()`)();
+    c.stopNow();
+    window.__check.show.console.pages[0].widgets
+      .find((w) => w.target === `lighting.cue.${c.uid}`).followFade = true;
+    (await window.__check.module('/src/models/DMX/timing.js')).default.step = 5;
+  }, blinderHit.toString());
+  await wait(300);
+  await page.mouse.move(hit.x, hit.y);
+  await page.mouse.down();
+  await wait(200);
+  const followIn = await page.evaluate(async (find) => {
+    // eslint-disable-next-line no-new-func
+    const c = new Function(`return (${find})()`)();
+    const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+    return { state: c.state, inBars: c.handInMS / Live.barDuration };
+  }, blinderHit.toString());
+  await page.mouse.up();
+  await wait(100);
+  const followOut = await page.evaluate(async (find) => {
+    // eslint-disable-next-line no-new-func
+    const c = new Function(`return (${find})()`)();
+    const Live = (await window.__check.module('/src/models/DMX/live.model.js')).default;
+    const outBars = c.handOutMS / Live.barDuration;
+    const { releasing } = c;
+    c.stopNow();
+    (await window.__check.module('/src/models/DMX/timing.js')).default.step = 0;
+    const widget = window.__check.show.console.pages[0].widgets
+      .find((w) => w.target === `lighting.cue.${c.uid}`);
+    const saved = widget.showData.followFade;
+    widget.followFade = false;
+    return { releasing, outBars, saved };
+  }, blinderHit.toString());
+  check(
+    'a Hold key set to follow the Fade master (saved with the widget) fades Blinder Hit in and out over the master\'s 2 bars',
+    followIn.state && Math.abs(followIn.inBars - 2) < 0.01 && followOut.releasing
+      && Math.abs(followOut.outBars - 2) < 0.01 && followOut.saved === true,
+    { followIn, followOut },
+  );
+  // A key's LED follows its cue's fade: Blinder Swell (Hold, 4 bars in, 2 out) let go midway is
+  // up, its LED part lit, until its fade-out ends
+  const swell = await tile('Blinder Swell');
+  await page.mouse.move(swell.x, swell.y);
+  await page.mouse.down();
+  await wait(2500);
+  const swellIn = await tile('Blinder Swell');
+  await page.mouse.up();
+  await page.mouse.move(5, 5);
+  await wait(300);
+  const swellOut = await tile('Blinder Swell');
+  await wait(4500);
+  const swellDone = await tile('Blinder Swell');
+  check(
+    'a key\'s LED follows its cue\'s fade: Blinder Swell rises amber while held; let go midway, the key is up and its LED dims red until the fade-out ends',
+    swellIn.rising && swellOut.falling && !swellOut.lit && swellOut.led !== swellIn.led
+      && !swellDone.fading && !swellDone.lit,
+    { swellIn, swellOut, swellDone },
+  );
+  // A key bound to a cue a chase plays stays unlit; a press plays it by hand and lights it
+  const rebound = await page.evaluate(async () => {
+    const { show } = window.__check;
+    const group = show.groupPool.groups.find((g) => g.chasePool.chases.some((c) => c.cues
+      .some((l) => l.items.length && l.cue.triggerStyle === 0)));
+    const chase = group.chasePool.chases.find((c) => c.cues
+      .some((l) => l.items.length && l.cue.triggerStyle === 0));
+    const { cue } = chase.cues.find((l) => l.items.length && l.cue.triggerStyle === 0);
+    if (!chase.state) group.toggleChase(chase);
+    // The demo's Dim key, bound to it
+    show.console.pages[0].widgets.find((w) => w.id === 11).target = `lighting.cue.${cue.uid}`;
+    await new Promise((r) => { setTimeout(r, 2500); });
+    return { name: cue.name, items: cue.chaseActive || cue.holdsItem };
+  });
+  await wait(300);
+  const chased = await tile(rebound.name);
+  await page.mouse.click(chased.x, chased.y);
+  await wait(400);
+  const pressedKey = await tile(rebound.name);
+  await page.mouse.click(chased.x, chased.y);
+  await wait(400);
+  check(
+    'a key bound to a cue a chase plays stays unlit; a press plays it by hand and lights the key',
+    rebound.items && chased && !chased.lit && pressedKey.lit,
+    { rebound, chased: chased && chased.lit, pressed: pressedKey && pressedKey.lit },
+  );
+  await page.evaluate(() => {
+    localStorage.setItem('asls.app.mode', 'program');
+    localStorage.removeItem('asls.console.locked');
+  });
 };
 
 /**

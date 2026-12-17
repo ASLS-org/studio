@@ -19,8 +19,15 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 ├─ palettePool  PalettePool → Palette (named Colour, Position or Beam values per fixture)
 │                aim.js: pan/tilt in degrees, aiming at a spot or a direction as the
 │                visualizer draws it (OFL +pan one way, GDTF the other; invert and swap)
-├─ master       Master: chase "rows" across all groups; grand master, DBO, group factors
+├─ master       Master: chase "rows" across all groups (sections: GO, Back, moveSection);
+│                grand master, DBO, group factors
+├─ sections     Sections (sections.model.js) → Section by row: name, colour (the palette's by
+│                row until picked), kept groups; saved; a row is still chase n of every group
 ├─ targets.js   control targets: the playback controls by address (console, later mapping)
+├─ timing.js    Timing: the Fade master's step and Snap (runtime, never saved), read by hand plays
+├─ console      Console (console.model.js) → ConsolePage → ConsoleWidget (kind, target address,
+│                mode, followFade, label, colour, cell rect); saved, undoable; placement checks (fits,
+│                nearestFree)
 ├─ outputPool   OutputPool → WscGateway (plugins/wsc.connection.js) + DmxRoute (route.model.js)
 └─ Live         live.model.js: singleton clock, BPM, tap tempo, animation pool
 ```
@@ -88,6 +95,8 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   - Constructors call `History.created(this)`: a new object records nothing until the step ends.
     Each model names itself for step labels (`static get historyName`).
   - Steps end at each gesture (toolbar) or `History.step(label, fn)`; loads pause and clear it.
+    `History.revision` moves with each step kept, undone or redone: the toolbar compares the
+    show with its save only then (serialising costs ~80 ms; a playing press records nothing).
   The unsaved `*` compares `Show.showData` with the last save (`Show.refreshSaveState()`), so keep
   playback/runtime state out of `showData`.
 - **Reactivity:** `$show` is deeply reactive. Wrap render objects stored on models (3D instances)
@@ -146,30 +155,44 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
     Position, Beam (else -1: newest writer wins). `Fixture.setupFamilies()` gives each fixture one
     raw **slot** per family. Family sets are arrays of 4 booleans (lint forbids bitwise ops).
   - **Tokens.** Each play (`cue(true)`, a chase item entering in `playItem`) takes a raw token
-    (`Claims.take(cue, { layer, temporary })`): start stamp (the newest wins; no priority), fade
-    state, and a `values` Map of what the cue last wrote. `Cue.play` wraps `update(t)` in
-    `Claims.open/close`;
-    `Fixture.setChannel` then only stores values (`Claims.write`), so skipped ticks keep them.
-  - **Events, not ticks.** `close()` places a token in its group's `familyStacks` (newest
-    first) and its slots when what it writes changes; `release()` takes it out. Each slot's
-    `top` = the best group holder reaching that fixture; `under` = what it fades from or hands
-    back to. A Replace token turns off cues it covers entirely once faded in (`pendingOff` →
-    `Cue.letGo`); Layer and Temporary tokens never do.
-  - **Settle.** `Live.update` calls `Claims.settle()` after the animations: one pass over
-    `liveSlots`, blending top with under by the fader's factor, except snap channels
-    (`channel.snap`: wheels, prism, shutters, macros; `families.js` `snapOf`, set by
-    `Fixture.setupSnaps`, runtime), which take the top's value while it fades in or out;
-    undriven colour channels at 0, other undriven channels at `fromValue`. A slot nobody holds
-    rests (Intensity → `restValue`, the channel's start value, fixed: never what loading,
-    recording or a hand edit wrote; others keep what the stage showed, with `keptFrom` = the cue
-    that left, until another cue takes them; there is no reset) and leaves `liveSlots`.
+    (`Claims.take(cue, { layer, temporary, stamp, chase })`): its rank is `(stamp, seq)`, the
+    **press** (`Claims.press()`: a cue played, a flash held, a chase or Master row started; a
+    chase's items pass its `press`, so steps and loops never outrank a later press) then take
+    order; no priority. Plus fade state (`factor`, `releasing`) and a `values` Map of what the cue
+    last wrote. `Cue.play` wraps `update(t)` in `Claims.open/close`; `Fixture.setChannel` then
+    only stores values (`Claims.write`), so skipped ticks keep them.
+  - **Layers per fixture.** `close()` places a token in each slot it writes (`slot.layers`,
+    sorted by rank, oldest first) and in its group's `familyStacks` (UI only: NOW, Covered);
+    `release()` takes it out. On each fixture the last press wins, whatever its group. A layer is
+    opaque when held at full (factor 1, not releasing) or an owner. A Replace token turns off a
+    cue it covers on every fixture once faded in (`pendingOff` → `Cue.letGo`); Layer and Temporary
+    tokens never do, and a chase's tokens are only turned off by their own chase's.
+  - **Settle.** `Live.update` calls `Claims.settle()` after the animations: per live slot, fold
+    the layers above the topmost opaque one, `v += (value - v) * factor`, from its value (or the
+    base). Snap channels (`channel.snap`: wheels, prism, shutters, macros; `families.js` `snapOf`,
+    set by `Fixture.setupSnaps`, runtime) take the highest showing layer's value. Nothing is
+    remembered between ticks, so starts, stops and reversals never jump.
+  - **Base and kept.** With no opaque layer, the base is rest: Intensity → `restValue` (the
+    channel's start value, fixed), the others `fromValue`, the kept value. A slot is `kept` when
+    no layer but releasing ones and owners is left: `fromValue` freezes at the stage (`keptFrom` =
+    the cue that left, for NOW), and Intensity's base decays to rest along what's still fading out
+    (`slot.k0`). `fromStage` re-solves `fromValue` so the stage doesn't move when a slot leaves
+    kept or its layers re-rank (the fold is linear in its base). A slot nobody holds leaves
+    `liveSlots`; there is no reset.
+  - **Owners.** A chase that begins places an owner token (`Claims.own`, ranked with its press,
+    `reach` = its Replace lanes' fixtures): it joins a slot as an opaque layer valued at the base
+    once one of its items is at full there, so an earlier chase never shows between its steps.
+    `Group.handOver` stops, per fixture through `reach`, chases pressed earlier once nothing of
+    them shows (`Claims.stopWhenHidden`, `pendingStops`). Released when the chase stops.
+  - **Re-press.** `Claims.raise(token)` re-ranks a releasing token as pressed now; covered, its
+    factor restarts at 0 (it fades in from the stage). `covered` / `coverOf` are read by the UI.
   - **No direct writes.** Writes with no writer (scene editing, loading) go straight to the
     channel; the universe view writes into the programmer, so hand values never become the rest.
   - **16 bits.** `Claims.write` drops writes to fine channels: a 16-bit value arrives as one
     fractional value on the coarse channel (effects, the programmer, `Scene.update` with
     `coarse + fine / 255` via `FixtureValue` entries' runtime `fine` link).
   - **Programming is blind.** A click on a cue only opens it; only `cue()` and chase items play.
-    There is no preview token and no raise.
+    There is no preview token.
   - **One family per cue.** `Cue.family` (saved key, one of `FAMILY_KEYS`) is its cue pool column.
     `Group.loadCues` splits an older cue (no family, or `LOOK_FAMILY` `'custom'`) into one cue per
     family it uses (`familyData(keeps)` on scenes and effects; the first part keeps the id and
@@ -189,23 +212,38 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
     values.
   - `cue(false)` with a Fade Out sets `IDLE` at once and keeps the Live animation until the
     release ends (`stopNow`).
+  - A fade is a position on its curve (`fadeX0`, from `Fade.positionOf(level)`): a stop or a
+    re-press midway goes on from the level reached, over the time left from there.
   - Scenes stay on until turned off (`endsAfterDuration` false). A One Shot effect ends at its
     Duration, fading out first when it has a Fade Out.
   - `cue()` on a running cue stops it, whatever the argument (the cue pool toggles with
     `cue(true)`).
-- **Chase items:** `Chase.update` calls `CueItem.update` → `Cue.playItem(t, lengthMS)` for the item
-  under the playhead, and `cue.endItem()` once the item is left (faded out: released; else its
-  token keeps its families until taken, the chase stops, or NOW naming it is clicked). It tags
-  `cue.itemChase` for NOW.
-  - An item token a Replace cue turns off (`Cue.letGo`) sets `itemCut`: the item stays off until
-    the cue's next item (re-taking at once made two overlapping Replace items swap every tick).
-  - The factor comes from `itemFades(lengthMS)`, the fades shrunk to fit; `itemOut` marks the
+  - A timed play (`cue(state, { timed })`, from `Targets` only: console keys, targets' Release)
+    reads `Timing.bars()` when it starts (`handIn`) and when it is let go (`handOut`);
+    `computeFadeFactor` uses `handInMS` / `handOutMS` (`null`: the cue's own). The cue pool, the
+    group pool's Release and held presses (`held`: flashes, Hold keys) keep the cue's own fades,
+    unless the key follows the master (`ConsoleWidget.followFade` → `hold({ timed })`).
+    Items never read `Timing` (`itemFades`).
+- **Chase items:** chases of a group play together, so item state lives **per lane**, never on the
+  cue: each `CueItemPool` gets a raw `play` (`Cue.newPlay(chase)`: claim, active, time, length,
+  carry, out, cut). `Chase.update` calls `CueItem.update(t, continues, runsOn, play)` →
+  `Cue.playItem(..., play)` for the item under the playhead, and `cue.endItem(play)` once the
+  item is left (faded out: released; else its token keeps its families until taken, the chase
+  stops, or NOW naming it is clicked). The cue keeps its `plays`; `chaseActive`, `holdsItem`,
+  `claims` and `itemClaim` are getters over them; `play(token, t, factor, releasing)` passes the
+  fade state. Tokens carry their `chase` (NOW names it).
+  - An item token a later Replace item of its chase turns off (`Cue.letGo`) sets its play's
+    `cut`: the item stays off until the cue's next item (re-taking at once made two overlapping
+    Replace items swap every tick).
+  - The factor comes from `itemFades(lengthMS)`, the fades shrunk to fit; `play.out` marks the
     item's fade-out as releasing.
   - Items never call `cue()`. The timeline's item preview uses the same `itemFades`.
   - In a Loop chase an item reaching the end and its cue's item at tick 0 play as one
-    (`Chase.runsOn` / `continues`): same claim, no fade at the join, time carried (`itemCarry`),
+    (`Chase.runsOn` / `continues`): same claim, no fade at the join, time carried (`play.carry`),
     so a whole-loop look holds and an override on top stays on top. The wrap tick plays from 0.
-  - A chase stopped, by hand or at a One Shot end, releases its items' tokens.
+  - A chase stopped, by hand or at a One Shot end, releases its lanes' plays and its owner; the
+    cues' own plays by hand go on. `Group.release()` / `Show.release()` turn off cues played by
+    hand (Release).
 - **Pools:** `addRaw`, `addExisting`, `getFromId` (throws), `delete`, `clearAll`, plus a `listable`
   getter that shapes data for `uk-list`. New pools follow the same API.
 - **Ids:** numeric and unique per pool. Getters coerce with `Number(id)`. A fixture or universe
@@ -224,9 +262,15 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   (`lighting.cue.<uid>`, `lighting.chase.<uid>`, `lighting.group.<id>.level`,
   `lighting.master.row.<n>`, `lighting.bpm`…), derived from the show on each read (no registry).
   `press` / `release` / `set` drive them through the same model methods as the app's buttons
-  (`Cue.trigger`, `hold` / `letGoHold`, `Group.toggleChase`, `Master.cueRow`, `Show.togglePlay`,
+  (`Cue.toggle`, `hold` / `letGoHold`, `Group.toggleChase`, `Master.cueRow`, `Show.togglePlay`,
   `tapTempo`): put a button's rule in the model, never in its widget. `Targets.onDrive` bumps the
-  live ticker (set in `main.js`).
+  live ticker (set in `main.js`). `read` gives `active`, `value` and `waiting` (a chase or Master
+  row pressed before its Quantize or the transport: `Chase.waiting`, runtime only). A cue target
+  is its hand play only (`state`, `handCovered`, `toggle`), never what its chase items play; a
+  press on a covered target toggles it as any other; the cue pool keeps `trigger()`. A held press
+  is momentary (`hold` / `letGoHold`: `heldPlay`, the release stops only what the press
+  started). `lighting.fade` is a level in `steps` (with `reset`, `read` adds `text`),
+  `lighting.fade.snap` a held trigger.
 
 ## Known debt (don't copy these patterns)
 

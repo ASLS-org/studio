@@ -34,10 +34,17 @@
               <group-pool />
             </uk-flex>
           </app-live-region>
-          <console-fragment
-            v-if="$view.mode === 'console'"
-            class="console_area"
-          />
+          <!-- Mounted on its first visit, then hidden like Program's panels: switching back is
+               instant and its widgets don't refresh while hidden -->
+          <app-live-region
+            v-if="consoleVisited"
+            :shown="inConsole"
+          >
+            <console-fragment
+              v-show="inConsole"
+              class="console_area"
+            />
+          </app-live-region>
           <visualizer />
         </uk-flex>
         <!-- The border between the top panels and the modifier strip: drag it to share the
@@ -137,6 +144,10 @@ export default {
        * The recovery copy found at startup, newer than the last save (else null)
        */
       recovery: null,
+      /**
+       * Whether Console has been shown (it is mounted from then on)
+       */
+      consoleVisited: this.$view.mode === 'console',
     };
   },
   computed: {
@@ -149,6 +160,14 @@ export default {
       return this.$view.mode === DEFAULT_MODE;
     },
     /**
+     * Whether Console is the mode
+     *
+     * @type {Boolean}
+     */
+    inConsole() {
+      return this.$view.mode === 'console';
+    },
+    /**
      * Error popup display state (stays open across a show load)
      */
     errorPopupState: modal('app.error', 'app', true),
@@ -159,11 +178,14 @@ export default {
   },
   watch: {
     /**
-     * Leaving Program: a list or field focused in a hidden panel lets go of the keys
+     * Switching modes: a list or field focused in a region now hidden lets go of the keys
      */
-    program(shown) {
+    inConsole(shown) {
+      if (shown) this.consoleVisited = true;
+    },
+    '$view.mode': function dropHiddenFocus() {
       const focused = document.activeElement;
-      if (!shown && focused && this.$refs.modeArea?.$el?.contains(focused)
+      if (focused && this.$refs.modeArea?.$el?.contains(focused)
         && !focused.closest('.visualizer')) {
         focused.blur();
       }

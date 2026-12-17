@@ -9,7 +9,7 @@ map; each region's own page explains it in full.
 | [Toolbar](#toolbar) | Top | Open and save shows, set preferences and outputs, run the clock |
 | [Mode rail](#modes) | Left edge | Switch between **Program** and **Console** |
 | [Patch Bay](#patch-bay) | Left | Browse universes and their fixtures |
-| [Group Pool](#group-pool) | Middle | See groups and their chases, start chases and master rows |
+| [Group Pool](#group-pool) | Middle | See groups and their chases, start chases and sections |
 | [Visualizer](#visualizer) | Right | Watch the rig in 3D |
 | [Modifier strip](#modifier-strip) | Bottom | Edit what you picked: a universe, a group and its cues, or a chase |
 
@@ -17,12 +17,12 @@ map; each region's own page explains it in full.
 
 The thin column of icons down the left edge is the **mode rail**. Each mode lays the window out
 for one job; click an icon to switch, or press its keys. Its name and keys show when you rest the
-pointer on it, and the current mode is lit.
+pointer on it, and the current mode is lit in its own colour (Program green, Console violet).
 
 | Mode | Keys | The window shows |
 | --- | --- | --- |
 | **Program** | <kbd>Alt</kbd>+<kbd>1</kbd> | The toolbar, the patch bay, the group pool, the visualizer and the modifier strip: the regions on this page |
-| **Console** | <kbd>Alt</kbd>+<kbd>3</kbd> | The console next to the visualizer, both at full height |
+| **Console** | <kbd>Alt</kbd>+<kbd>3</kbd> | Your show's [console](/interface/console) next to the visualizer, both at full height |
 
 Switching never stops what plays, and never changes what you picked: back in **Program**, the
 panel you had open is as you left it. Outlines and labels of the selection only show in
@@ -51,6 +51,7 @@ The **show's name** in the middle gets a `*` when it has changes you haven't sav
 | Button | What it does |
 | --- | --- |
 | **BPM**, play state, **TAP TEMPO** | The clock ([Playing a show](/programming/playback#the-clock)) |
+| **FADE** | Shown while the console's **Fade master** isn't at **Cue**, with its time (**FADE ½ BAR**); a click puts it back at **Cue** ([Timing changes live](/interface/console#timing-changes-live)) |
 | **RECORD** | Saves what is on stage as scenes ([Recording from the stage](/programming/scenes#recording-from-the-stage)) |
 | **CLEAR** | Gives every value you set by hand back to playback, with how many fixtures hold one ([The programmer](/programming/playback#the-programmer)) |
 | **OUTPUT** | Opens **Outputs**. Its dot shows whether your universes reach your lights: green when sending, gold when a gateway is connecting or can't keep up, red when one is lost ([The OUTPUT indicator](/rig/outputs#the-output-indicator)) |

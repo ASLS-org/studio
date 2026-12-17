@@ -63,6 +63,7 @@ const UniverseModifier = () => import('@/views/activities/app/fragments/modifier
 const Toolbar = () => import('@/views/activities/app/fragments/toolbar/toolbar.fragment.vue');
 const OutputsPopup = () => import('@/views/activities/app/fragments/toolbar/_popups/outputs/popup.outputs.vue');
 const VisualizerSettings = () => import('@/views/activities/app/fragments/toolbar/_popups/popup.visualizer.vue');
+const Console = () => import('@/views/activities/app/fragments/console/console.fragment.vue');
 
 /* ── Demo steps ─────────────────────────────────────────────────────── */
 
@@ -636,6 +637,21 @@ const PRESETS = {
       { wait: 1500 },
       { caption: null },
     ],
+  },
+  console: {
+    // The demo show's console page (Rig's cues, the Story chase, Grand and Rig faders, DBO,
+    // Play/Pause, Tap, the BPM knob: 36 by 24 cells), locked: readers play it, unlock to edit
+    title: 'Console',
+    width: 680,
+    height: 520,
+    componentWidth: 680,
+    componentHeight: 520,
+    stage: true,
+    component: Console,
+    clock: true,
+    view(view) {
+      Object.assign(view, { consoleLocked: true });
+    },
   },
   'timeline-add': {
     // The Story chase plays; a Sunset item is added in bar 1 over Warm wash, then removed

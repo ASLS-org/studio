@@ -25,8 +25,9 @@
         </uk-flex>
         <uk-select-input
           label="Color"
-          :model-value="getIndexFromColor(chase.color)"
-          :options="colorOptions"
+          :model-value="chase.color ? getColors().indexOf(chase.color) + 1 : 0"
+          :options="['<h4>Automatic</h4>', ...colorOptions]"
+          title="Automatic: its section's colour once the section is named, else its group's"
           @input="setChaseColor"
         />
         <uk-flex :gap="8">
@@ -107,13 +108,14 @@ export default {
       return false;
     },
     /**
-     * Sets the chase's colour
+     * Sets the chase's colour: Automatic (0), or a palette colour
      *
      * @public
-     * @param {Number} colorIndex palette index
+     * @param {Number} index the option's index
      */
-    setChaseColor(colorIndex) {
-      this.chase.color = this.getColorFromIndex(colorIndex);
+    setChaseColor(index) {
+      const i = Number(index);
+      this.chase.color = i > 0 ? this.getColors()[i - 1] : null;
     },
   },
 };

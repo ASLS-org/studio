@@ -24,8 +24,8 @@ controls, so the layout says what each cue does:
 | **Position** | Pan and tilt |
 | **Beam** | Zoom, focus, gobos, prisms, iris, frost |
 
-A cue sets one family. A group plays one cue per family at a time: a colour cue plays alongside a
-movement cue, and replaces another colour cue (see
+A cue sets one family. On each fixture, a family shows the last cue pressed there: a colour cue
+plays alongside a movement cue, and replaces another colour cue (see
 [What plays together](/concepts/timing#what-plays-together)). To change several families at once,
 play a cue in each column, or put them in a [chase](/programming/chases) as items starting
 together. The demo at the top of this page plays in it; try it yourself in
@@ -61,7 +61,8 @@ strip shows, scroll it (or make the bottom strip taller by dragging its top bord
   plays, shown whether the pointer is there or not);
 - a playing cue shows it as a playing chase does in the group pool: the row fills across with its
   progress (a scene's fade in, then full; an effect's pass) and its stop button blinks. Striped
-  means on, but covered: other cues hold every family it sets, and it comes back when they stop;
+  means on, but covered: cues pressed after it hold its family on every fixture it reaches, and it
+  comes back when they stop;
 - a stopped cue whose values the stage keeps (NOW reads "kept:" it) keeps its fill where it was
   when it stopped: full for a scene that had faded in, part way for one stopped during its fade in
   or for an effect.
