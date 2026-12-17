@@ -354,7 +354,7 @@ export default {
      * the changes to the edited one, as one undo step
      *
      * @public
-     * @param {Object} draft kind, target, mode, label, colour
+     * @param {Object} draft kind, target, mode, follows the Fade master, label, colour
      */
     applyEditor(draft) {
       const page = this.current;
@@ -373,6 +373,7 @@ export default {
           kind: draft.kind,
           target: draft.target,
           mode: draft.mode,
+          followFade: draft.followFade,
           label: draft.label,
           color: draft.color,
         });

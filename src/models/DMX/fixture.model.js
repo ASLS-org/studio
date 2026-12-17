@@ -913,18 +913,19 @@ class Fixture {
         slots[channel.family] = markRaw({
           family: channel.family,
           channels: [],
-          cands: [],
+          // The tokens playing on it, oldest press first (claims.js), and the highest (not an
+          // owner): what the UI says it shows
+          layers: [],
           top: null,
-          under: null,
-          fader: null,
           live: false,
-          // The cue whose value it keeps once nobody holds it (Colour, Position, Beam)
+          // No layer plays (only layers fading out, or none): Colour, Position and Beam keep
+          // their values (`fromValue`), left by `keptFrom`; Intensity goes to rest along the
+          // layers fading out, from their factor `k0`. A new slot keeps what the stage shows
+          kept: true,
           keptFrom: null,
-          // The fader's factor at its last hand-over (Claims.anchor): its channels' fade
-          // corrections shrink from there to the end of the fade
-          k0: 1,
-          // Its fader counts down (Claims.faderOf): a look shown again as a cue above it fades out
-          inverse: false,
+          k0: 0,
+          // Where its fold started last tick (claims.js `baseOf`): the masters fold from there
+          base: -1,
         });
       }
       slots[channel.family].channels.push(channel);

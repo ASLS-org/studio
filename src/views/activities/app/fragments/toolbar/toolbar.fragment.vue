@@ -28,6 +28,21 @@
         }"
       />
     </uk-flex>
+    <!-- The Fade master while it times the console's presses (not at Cue): a click puts it
+         back at Cue -->
+    <uk-flex
+      v-if="fadeStep"
+      center-both
+      class="fade_container"
+      title="The Fade master times the cues played from the console: click to set it back to Cue"
+      @click="resetFade()"
+    >
+      <uk-icon
+        class="toolbar_icon"
+        name="spline"
+      />
+      <h3>FADE {{ fadeStep }}</h3>
+    </uk-flex>
     <uk-flex
       center-both
       class="state_container"
@@ -113,6 +128,9 @@
 
 <script>
 import modal from '@/views/mixins/modal.mixin';
+import LiveMixin from '@/views/mixins/live.mixin';
+import Targets from '@/models/DMX/targets';
+import Timing, { FADE_STEPS } from '@/models/DMX/timing';
 import EventBus from '@/plugins/eventbus';
 import { OUTPUT_STATE } from '@/models/DMX/output.pool.model';
 import Programmer from '@/models/DMX/programmer';
@@ -163,6 +181,7 @@ export default {
     OutputsPopup,
     RecordPopup,
   },
+  mixins: [LiveMixin],
   data() {
     return {
       /**
@@ -315,6 +334,16 @@ export default {
     };
   },
   computed: {
+    /**
+     * The Fade master's step while it isn't at Cue ("½ BAR"), else null: runtime, read live
+     *
+     * @type {?String}
+     */
+    fadeStep() {
+      // eslint-disable-next-line no-unused-expressions
+      this.liveFrame;
+      return Timing.step > 0 ? FADE_STEPS[Timing.step].name.toUpperCase() : null;
+    },
     /**
      * The steps Undo and Redo would apply (their names, null when none)
      *
@@ -474,6 +503,8 @@ export default {
       () => this.clearProgrammer(),
     );
     this.saveStateTimer = null;
+    // The undo revision the save state was last compared at
+    this.checkedRevision = History.revision;
     SAVE_STATE_EVENTS.forEach((event) => {
       window.addEventListener(event, this.scheduleSaveStateRefresh, true);
     });
@@ -498,6 +529,14 @@ export default {
   },
   methods: {
     /**
+     * Puts the Fade master back at Cue
+     *
+     * @public
+     */
+    resetFade() {
+      Targets.set(this.$show, 'lighting.fade', 0);
+    },
+    /**
      * Re-checks the show's saved state once an edit gesture has settled
      *
      * @public
@@ -505,8 +544,11 @@ export default {
     scheduleSaveStateRefresh() {
       clearTimeout(this.saveStateTimer);
       this.saveStateTimer = setTimeout(() => {
-        // What the gesture changed is one undo step
+        // What the gesture changed is one undo step. Only a step changes what is saved: a press
+        // that played something records none and skips the comparison (it serialises the show)
         History.commit();
+        if (History.revision === this.checkedRevision) return;
+        this.checkedRevision = History.revision;
         this.$show.refreshSaveState();
       }, SAVE_STATE_REFRESH_DELAY);
     },
@@ -656,6 +698,7 @@ export default {
 }
 .header_menu,
 .bpm_container,
+.fade_container,
 .tap_container,
 .record_container,
 .clear_container,
@@ -670,10 +713,12 @@ export default {
   min-width: 100px;
   max-width: 100px;
 }
+.fade_container:active,
 .tap_container:active, .record_container:active, .clear_container:active,
 .state_container:active, .output_container:active {
   background: var(--secondary-dark) !important;
 }
+.fade_container:hover,
 .tap_container:hover, .record_container:hover, .clear_container:hover,
 .state_container:hover, .output_container:hover {
   background: var(--secondary-darker);
@@ -692,6 +737,13 @@ export default {
   width: var(--icon-md) !important;
   margin-right: var(--space-4);
   fill: var(--secondary-lighter) !important;
+}
+/* The Fade master lit in the Console mode's colour: it times the console's presses */
+.fade_container h3 {
+  color: var(--accent-violet);
+}
+.fade_container .toolbar_icon {
+  fill: var(--accent-violet) !important;
 }
 .toolbar_block_disabled .toolbar_icon {
   fill: var(--secondary-light) !important;
