@@ -52,9 +52,14 @@
         :poolsize="poolsize"
         master
         @scrolled="updateScroll"
+        @section-menu="openSection"
       />
     </uk-flex>
     <group-popup v-model="groupPopupDisplayState" />
+    <popup-section
+      v-model="sectionPopupDisplayState"
+      :row="sectionRow"
+    />
     <uk-popup
       v-model="deletePopupDsiplayState"
       :header="{ title: 'Delete Group' }"
@@ -77,6 +82,7 @@ import modal from '@/views/mixins/modal.mixin';
 import EventBus from '@/plugins/eventbus';
 import KeysMixin from '@/views/mixins/keys.mixin';
 import GroupPopup from './_popups/popup.group.vue';
+import PopupSection from './_popups/popup.section.vue';
 // Dirty trick but it should do for now.
 
 const DEFAULT_POOL_SIZE = 10;
@@ -89,6 +95,7 @@ export default {
   },
   components: {
     GroupPopup,
+    PopupSection,
   },
   mixins: [KeysMixin],
   data() {
@@ -117,6 +124,10 @@ export default {
        * Group pool container expansion styling states
        */
       expand: false,
+      /**
+       * The section the Section popup edits (its row)
+       */
+      sectionRow: 0,
     };
   },
   computed: {
@@ -128,6 +139,10 @@ export default {
      * Group deletion popup display state
      */
     deletePopupDsiplayState: modal('group.delete', 'app'),
+    /**
+     * Section popup display state
+     */
+    sectionPopupDisplayState: modal('section.edit', 'app'),
   },
   mounted() {
     this.groups = this.$show.groupPool.groups;
@@ -140,6 +155,16 @@ export default {
     });
   },
   methods: {
+    /**
+     * A section's right-click: its Section popup
+     *
+     * @public
+     * @param {Number} row
+     */
+    openSection(row) {
+      this.sectionRow = row;
+      this.sectionPopupDisplayState = true;
+    },
     /**
      * Outlines in the 3D view, in the group's colour, the fixtures of a group whose header is
      * hovered

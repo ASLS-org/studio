@@ -196,9 +196,10 @@ class CueItem {
    * @param {Number} t time within the item, in ms
    * @param {Boolean} [continues=false] it continues the previous loop's item of its cue
    * @param {Boolean} [runsOn=false] it runs on into the next loop
+   * @param {Object} [play] its lane's play (`Cue.newPlay`); the cue's own when missing
    */
-  update(t, continues = false, runsOn = false) {
-    this.handle.playItem(t, this.lengthMS, continues, runsOn);
+  update(t, continues = false, runsOn = false, play = undefined) {
+    this.handle.playItem(t, this.lengthMS, continues, runsOn, play);
   }
 
   /**

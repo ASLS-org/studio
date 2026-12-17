@@ -10,6 +10,7 @@
       :key="mode.key"
       class="mode_rail_cell"
       :class="{ selected: mode.key === $view.mode }"
+      :style="{ '--mode-color': mode.color }"
       role="tab"
       :aria-selected="mode.key === $view.mode"
       :title="`${mode.name} (${formatShortcut(mode.shortcut)})`"
@@ -89,18 +90,21 @@ export default {
 .mode_rail_cell:active {
   background: var(--secondary-dark);
 }
-/* The current mode: lit, with the selection's orange on its edge */
+/* The current mode: lit in its own colour (its edge, its icon, a tint), so each mode is known
+   by its colour (not a family's: gold, pink, blue and green are taken) */
 .mode_rail_cell.selected {
-  background: var(--secondary-darker);
-  box-shadow: inset 2px 0 0 var(--accent-selection);
+  background: color-mix(in srgb, var(--mode-color) 14%, var(--primary-light));
+  box-shadow: inset 2px 0 0 var(--mode-color);
 }
 .mode_rail_icon {
   height: var(--icon-md) !important;
   width: var(--icon-md) !important;
   fill: var(--secondary-light) !important;
 }
-.mode_rail_cell:hover .mode_rail_icon,
-.mode_rail_cell.selected .mode_rail_icon {
+.mode_rail_cell:hover .mode_rail_icon {
   fill: var(--secondary-lighter) !important;
+}
+.mode_rail_cell.selected .mode_rail_icon {
+  fill: var(--mode-color) !important;
 }
 </style>

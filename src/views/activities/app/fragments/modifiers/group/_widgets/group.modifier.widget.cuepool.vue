@@ -422,10 +422,8 @@ export default {
      * @param {Object} cue handle to cue instance
      */
     playCue(cue) {
-      // A Temporary cue plays while held (see pressCue): the click after the release is ignored
-      if (cue.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY) return;
-      if (!cue.state && cue.holdsItem) cue.releaseItem();
-      else cue.cue(true);
+      // A Temporary cue plays while held (see pressCue): the click after the release does nothing
+      cue.trigger();
       this.$liveTicker.bump();
     },
     /**
@@ -439,8 +437,7 @@ export default {
     pressCue(cue, e) {
       if (cue.triggerStyle !== CUE_TRIGGER_STYLES.TEMPORARY || e.button !== 0) return;
       this.releaseHeldCue();
-      // Not playing, or fading out: (re)start it
-      if (cue.animationId == null || cue.releasing) cue.cue(true);
+      cue.hold();
       this.heldCue = cue;
       window.addEventListener('pointerup', this.releaseHeldCue);
       window.addEventListener('pointercancel', this.releaseHeldCue);
@@ -455,7 +452,7 @@ export default {
       window.removeEventListener('pointercancel', this.releaseHeldCue);
       const cue = this.heldCue;
       this.heldCue = null;
-      if (cue && cue.animationId != null) cue.cue(false);
+      if (cue) cue.letGoHold();
     },
     /**
      * Opens Add Cue for a column

@@ -198,3 +198,51 @@ scene's values back through Undo SHALL follow the same rule.
 - **GIVEN** a show opened with unused scene entries
 - **WHEN** the operator saves it without editing
 - **THEN** the saved file lists the same entries and values, and no `*` appeared
+
+### Requirement: Cues and chases keep a permanent id
+Every cue and chase SHALL be saved with a hidden id of its own that never changes (not when it is
+renamed, moved to another row, or the show is saved and reopened) and is never given to another
+cue or chase, also after it is deleted. A cue or chase made in any way (added, recorded, split
+from an older cue) SHALL get a new one. An older show without these ids SHALL get them when it
+opens, and SHALL open without being marked unsaved.
+
+#### Scenario: Older show
+- **GIVEN** a showfile saved before cues and chases had permanent ids
+- **WHEN** it is opened
+- **THEN** it opens without the unsaved `*`, and saving it stores an id for each cue and chase
+
+#### Scenario: Undo a delete
+- **GIVEN** a cue deleted
+- **WHEN** the operator undoes the delete
+- **THEN** the cue comes back with the same permanent id
+
+### Requirement: The show saves its console
+A showfile SHALL hold the show's console: its pages in order, each with its name and its widgets
+(kind, target address, mode, label, colour, cell position and size). A showfile without a
+console SHALL open with one empty page named Main, without being marked unsaved. The demo show
+SHALL open with a console page using its cues, chases, Master rows and masters.
+
+#### Scenario: Save and reopen
+- **GIVEN** a console with two pages and bound widgets
+- **WHEN** the show is saved and reopened
+- **THEN** the pages, widgets, their places and their bindings are the same
+
+### Requirement: The show saves its sections
+The show SHALL save each section that has a name, a colour or a kept cell (its row, name, colour
+and the ids of the groups it keeps), with the rest of the show. A showfile without sections SHALL
+open with every section unnamed, uncoloured and stopping empty groups, as before, and stay saved.
+
+#### Scenario: Older show
+- **WHEN** a showfile saved before sections is opened
+- **THEN** its rows read Section 0, Section 1…, empty cells stop their groups, and no unsaved
+  marker shows
+
+### Requirement: Chases saved on Automatic
+A chase with no colour of its own SHALL be saved without one. A chase loaded with the colour older
+shows gave every chase (the palette's for its row, or its group's) SHALL read as Automatic, and the
+show SHALL open saved.
+
+#### Scenario: The older demo
+- **WHEN** a showfile whose chases carry the palette's colour for their rows is opened
+- **THEN** its chases read Automatic, show their sections' or groups' colours, and no unsaved
+  marker shows
