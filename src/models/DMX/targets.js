@@ -319,10 +319,9 @@ const Targets = {
 
   /**
    * Presses a trigger or a toggle, as its button does: plays or stops a cue (a Temporary cue
-   * plays until released), a chase or a Master row, or, when it plays covered (everything it
-   * plays held by later presses), asserts it: it takes the stage back as if pressed now. Flips
-   * Isolate, Blackout, DBO or Play/Pause; releases a group's cues played by hand, or every
-   * group's; taps the tempo. Nothing happens for a level or an address that doesn't resolve
+   * plays until released), a chase or a Master row, covered or not. Flips Isolate, Blackout, DBO
+   * or Play/Pause; releases a group's cues played by hand, or every group's; taps the tempo.
+   * Nothing happens for a level or an address that doesn't resolve
    *
    * @public
    * @param {Object} show
@@ -330,32 +329,31 @@ const Targets = {
    * @param {Object} [options]
    * @param {Boolean} [options.held=false] a held press (a Hold key): a cue plays while held with
    *   its own fades, the Fade master aside, until `release`
+   * @param {Boolean} [options.timed=false] a held press timed by the Fade master all the same (a
+   *   Hold key set to follow it)
    * @returns {Boolean} whether something was driven
    */
-  press(show, address, { held = false } = {}) {
+  press(show, address, { held = false, timed = false } = {}) {
     const at = locate(show, address);
     if (!at) return false;
     switch (at.part) {
       case 'cue':
         // The hand play only: what the cue's chase items play or left is theirs. A held press
-        // (a Temporary cue, a Hold key) is momentary
-        if (at.item.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY || held) at.item.hold();
-        else if (at.item.state && at.item.handCovered) at.item.assertHand();
+        // (a Temporary cue, a Hold key) is momentary; covered or not, a press toggles
+        if (at.item.triggerStyle === CUE_TRIGGER_STYLES.TEMPORARY || held) at.item.hold({ timed });
         else at.item.toggle();
         break;
       case 'chase':
-        if (at.item.covered) at.item.assert();
-        else at.group.toggleChase(at.item);
+        at.group.toggleChase(at.item);
         break;
       case 'row':
-        if (rowChases(show, at.row).covered) show.master.assertRow(at.row);
-        else show.master.cueRow(at.row);
+        show.master.cueRow(at.row);
         break;
       case 'group.isolate': at.group.solo = !at.group.solo; break;
       case 'group.blackout': at.group.disabled = !at.group.disabled; break;
-      case 'group.release': at.group.release(); break;
+      case 'group.release': at.group.release({ timed: true }); break;
       case 'master.blackout': show.master.blackout = !show.master.blackout; break;
-      case 'release': show.release(); break;
+      case 'release': show.release({ timed: true }); break;
       case 'sections.go': show.master.go(); break;
       case 'sections.back': show.master.back(); break;
       case 'play': show.togglePlay(); break;
@@ -374,9 +372,11 @@ const Targets = {
    * @public
    * @param {Object} show
    * @param {String} address
+   * @param {Object} [options]
+   * @param {Boolean} [options.timed=false] timed by the Fade master, as its press
    * @returns {Boolean} whether something was driven
    */
-  release(show, address) {
+  release(show, address, { timed = false } = {}) {
     const at = locate(show, address);
     if (at && at.part === 'fade.snap') {
       Timing.snap = false;
@@ -384,7 +384,7 @@ const Targets = {
       return true;
     }
     if (!at || at.part !== 'cue') return false;
-    at.item.letGoHold();
+    at.item.letGoHold({ timed });
     this.onDrive();
     return true;
   },
@@ -417,21 +417,23 @@ const Targets = {
    * toggle on), `value` (a level), `waiting` (a chase or Master row started but not playing
    * yet: its Quantize, or the transport, hasn't come) and `covered` (a cue, chase or Master row
    * playing while what was pressed after it holds all it plays; `coveredBy` names what, per
-   * family). A cue reads its hand play only (its chase items aside); the Fade master gives
-   * `text`, its step's name. Read at the reader's pace, never per tick
+   * family). A cue reads its hand play only (its chase items aside), with `fade` (0 to 1: how far
+   * in time, counting down while fading out) while that play fades in or out (off already while
+   * fading out); the Fade master gives `text`, its step's name. Read at the reader's pace, never
+   * per tick
    *
    * @public
    * @param {Object} show
    * @param {String} address
    * @returns {?{active: Boolean, value: ?Number, waiting: Boolean, covered: Boolean,
-   *   coveredBy: Array<{family: String, name: String, group: ?String}>, text: ?String}} null when
-   *   the address doesn't resolve
+   *   coveredBy: Array<{family: String, name: String, group: ?String}>, text: ?String,
+   *   fade: ?Number}} null when the address doesn't resolve
    */
   read(show, address) {
     const at = locate(show, address);
     if (!at) return null;
     const state = (active, value = null, more = {}) => ({
-      active: !!active, value, waiting: false, covered: false, coveredBy: [], ...more,
+      active: !!active, value, waiting: false, covered: false, coveredBy: [], fade: null, ...more,
     });
     const covers = (item) => (item.covered
       ? { covered: true, coveredBy: coverNames(show, item) } : {});
@@ -439,9 +441,19 @@ const Targets = {
       case 'cue': {
         // Its hand play only: a chase playing its items doesn't light it
         const cue = at.item;
-        if (!cue.state) return state(false);
+        // How far its hand play's fade has run while it fades in or out, in time (an eased curve
+        // still shows it running), down while fading out; null at full or stopped
+        const raw = toRaw(cue);
+        let fade = null;
+        if (raw.animationId != null) {
+          const position = cue.fadePosition;
+          if (raw.releasing) fade = 1 - position;
+          else if (position < 1) fade = position;
+        }
+        if (!cue.state) return state(false, null, { fade });
         return state(true, null, cue.handCovered
-          ? { covered: true, coveredBy: coverNames(show, cue, cue.handCoveredBy) } : {});
+          ? { covered: true, coveredBy: coverNames(show, cue, cue.handCoveredBy), fade }
+          : { fade });
       }
       case 'chase': {
         const chase = at.item;

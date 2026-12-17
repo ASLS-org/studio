@@ -240,9 +240,10 @@ class Show extends EventEmitter {
    * Release all: every group's Release (cues played by hand turn off, chases go on)
    *
    * @public
+   * @param {Object} [options] see `Group.release`
    */
-  release() {
-    this.groupPool.groups.forEach((group) => group.release());
+  release(options = {}) {
+    this.groupPool.groups.forEach((group) => group.release(options));
   }
 
   /**

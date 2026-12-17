@@ -82,6 +82,7 @@ export class ConsoleWidget {
    * @param {String} data.kind a `WIDGET_KINDS` value
    * @param {?String} data.target the bound target's address
    * @param {String} [data.mode] a button's `BUTTON_MODES` value
+   * @param {Boolean} [data.followFade] a button held on a cue follows the Fade master
    * @param {?String} [data.label] its own label (null: the target's name)
    * @param {?String} [data.color] its own colour (null: the target's)
    * @param {Number} data.col first column (0-based)
@@ -96,6 +97,7 @@ export class ConsoleWidget {
     const size = WIDGET_SIZES[this.kind];
     this.target = data.target ?? null;
     this.mode = data.mode;
+    this.followFade = data.followFade;
     this.label = data.label ?? null;
     this.color = data.color ?? null;
     this.col = data.col;
@@ -131,6 +133,22 @@ export class ConsoleWidget {
 
   get mode() {
     return this._mode;
+  }
+
+  /**
+   * Whether a button that holds a cue (Hold, or As the cue on a Temporary cue) follows the Fade
+   * master and Snap instead of the cue's own fades (false: a hit stays as programmed). A toggled
+   * press always follows the master
+   *
+   * @type {Boolean}
+   */
+  set followFade(value) {
+    if (History.on) History.record(this, 'followFade');
+    this._followFade = !!value;
+  }
+
+  get followFade() {
+    return this._followFade;
   }
 
   /**
@@ -228,6 +246,7 @@ export class ConsoleWidget {
       kind: this.kind,
       target: this.target,
       mode: this.mode,
+      followFade: this.followFade,
       label: this.label,
       color: this.color,
       col: this.col,
