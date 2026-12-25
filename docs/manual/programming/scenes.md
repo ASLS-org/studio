@@ -233,7 +233,7 @@ The **Fade in** widget shapes how the scene moves from its start values to its o
 starts: a curve from start (bottom left) to end (top right). The **Fade out** widget, next to it,
 shapes how it leaves when you turn it off. Each has its own time.
 
-In a [chase](/programming/chases#the-timeline), the same fades play inside each item: the fade in
+In a [chase](/programming/chases#the-sequence), the same fades play inside each item: the fade in
 from the item's start, the fade out up to its end.
 
 <LivePreview preset="scene-curve" />

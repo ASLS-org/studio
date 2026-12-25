@@ -11,6 +11,7 @@ import SceneFade from './components/SceneFade.vue';
 import EffectWave from './components/EffectWave.vue';
 import CellsBar from './components/CellsBar.vue';
 import OutputPath from './components/OutputPath.vue';
+import TimelineLanes from './components/TimelineLanes.vue';
 import ResourceLink from './components/ResourceLink.vue';
 import StudioLayout from './shell/Layout.vue';
 import HomeStory from './hero/HomeStory.vue';
@@ -53,6 +54,7 @@ export default {
     app.component('EffectWave', EffectWave);
     app.component('CellsBar', CellsBar);
     app.component('OutputPath', OutputPath);
+    app.component('TimelineLanes', TimelineLanes);
     app.component('ResourceLink', ResourceLink);
     app.component('HomeStory', HomeStory);
   },

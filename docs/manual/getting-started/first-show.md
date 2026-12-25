@@ -78,7 +78,7 @@ bright when the other is dark. More in [Effects](/programming/effects).
 
 1. In the group pool, double click the first empty chase slot of `Front`. The chase view opens.
 2. Set its **Duration** to `2` bars.
-3. In the timeline, double click the `Full` lane and the `Red` lane at their start (**1.0** on the
+3. In the Sequence, double click the `Full` lane and the `Red` lane at their start (**1.0** on the
    ruler), then the `Pulse` lane at **2.0**. Each item lasts one bar.
 
 Lanes are the group's cues, in cue pool order. An item plays its cue from its left edge for its

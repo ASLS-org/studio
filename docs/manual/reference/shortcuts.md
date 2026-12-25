@@ -26,6 +26,7 @@ is open, nothing behind it reacts to keys.
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Clear every value set by hand ([Playing a show](/programming/playback#the-programmer)) |
 | <kbd>Space</kbd> | Pause or resume the show ([Playing a show](/programming/playback#the-clock)) |
 | <kbd>Alt</kbd>+<kbd>1</kbd> (<kbd>⌥</kbd>+<kbd>1</kbd> on a Mac) | Switch to **Program** ([Modes](/getting-started/interface#modes)) |
+| <kbd>Alt</kbd>+<kbd>2</kbd> (<kbd>⌥</kbd>+<kbd>2</kbd> on a Mac) | Switch to **Timeline** ([The Timeline](/programming/timelines)) |
 | <kbd>Alt</kbd>+<kbd>3</kbd> (<kbd>⌥</kbd>+<kbd>3</kbd> on a Mac) | Switch to **Console**. In Chrome on Linux, <kbd>Alt</kbd> with a number switches the browser's tabs instead: use the mode rail there |
 
 ## Popups
@@ -92,7 +93,7 @@ Fixture pools, the patch bay, a popup's lists, an effect's channels.
 | <kbd>Delete</kbd> or <kbd>Backspace</kbd> | Delete the selected cue after a confirmation (cue pool), the selected group after a confirmation (group pool), or the open chase, at once (chase view). Click in the pool or the chase view first; typing in a field never deletes |
 | Double click an empty chase slot | Create a chase |
 
-## Chase Timeline
+## Chase Sequence
 
 | Action | Result |
 | --- | --- |
@@ -101,6 +102,25 @@ Fixture pools, the patch bay, a popup's lists, an effect's channels.
 | Right click an item | Remove it |
 | Drag up or down on the ruler | Zoom; double click the ruler to reset |
 | Click a family's head | Fold or unfold its lanes |
+
+## Timeline
+
+Click in the lanes first. On a Mac, <kbd>⌘</kbd> where a key says <kbd>Ctrl</kbd>.
+
+| Action | Result |
+| --- | --- |
+| Double click a lane, or its **+** | Add a clip there, or at the playhead ([Adding clips](/programming/timelines#adding-clips)) |
+| Click a clip; <kbd>Ctrl</kbd> or <kbd>Shift</kbd> and click | Select it; add it to the selection |
+| Drag from an empty part of a lane | Select the clips the box touches |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select every clip |
+| <kbd>Esc</kbd>, or click an empty part of a lane | Clear the selection |
+| Drag a clip / its right edge / its left edge | Move the selected clips / lengthen or shorten it / trim its start |
+| <kbd>←</kbd> <kbd>→</kbd> (<kbd>Shift</kbd>: a bar) | Nudge the selected clips a beat |
+| <kbd>Ctrl</kbd>+<kbd>D</kbd> | Duplicate the selected clips |
+| <kbd>Delete</kbd> or <kbd>Backspace</kbd>, or right click a clip | Delete the selected clips, or that clip |
+| Click the ruler, or drag the playhead's diamond | Move the playhead |
+| Drag the bottom border of a lane's head | Resize the lane; double click the border to fit it again |
+| Drag up or down on the ruler, or <kbd>Ctrl</kbd>+wheel | Zoom; double click the ruler to reset |
 
 ## Visualizer
 
