@@ -19,6 +19,7 @@ import OutputPool from './output.pool.model';
 import PalettePool from './palette.pool.model';
 import Console from './console.model';
 import Sections from './sections.model';
+import Timeline from './timeline.model';
 import Palettes from './palettes';
 import ShowStore from './show.store';
 import History from './history';
@@ -74,6 +75,8 @@ class Show extends EventEmitter {
     this.console = new Console();
     // The show's sections: the Master rows' names, colours and kept groups
     this.sections = new Sections();
+    // The show's timeline: chases arranged on their groups' lanes
+    this.timeline = new Timeline(() => this.groupPool.groups);
     this.master.sections = this.sections;
     this.universePool.sink = this.outputPool;
     this.universePool.master = this.master;
@@ -125,6 +128,7 @@ class Show extends EventEmitter {
       palettes: this.palettePool.showData,
       console: this.console.showData,
       sections: this.sections.showData,
+      timeline: this.timeline.showData,
       visualizer: this.visualizerHandle.showData,
       outputs: this.outputPool.showData,
       routes: this.outputPool.routesData,
@@ -512,6 +516,8 @@ class Show extends EventEmitter {
    * @public
    */
   clearShowData() {
+    // Stopped before its chases go
+    this.timeline.reset();
     this.groupPool.clearAll();
     this.palettePool.clearAll();
     this.console.reset();
@@ -666,6 +672,8 @@ class Show extends EventEmitter {
     this.console.load(showData.console);
     // After the groups too (its kept groups are group ids; an older show has none)
     this.sections.load(showData.sections);
+    // After the groups too: clips name their groups and chases (an older show has none)
+    this.timeline.load(showData.timeline);
 
     this.loading.message = 'Loading outputs';
     this.loading.percentage = 90;

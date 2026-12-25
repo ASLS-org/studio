@@ -99,6 +99,11 @@ class Chase {
     // it plays (an owner token, from its begin). Playback state
     this.press = 0;
     this.owner = null;
+    // Started at a position (a timeline's clip): where its first tick puts the playhead, in ms,
+    // at what Live time, and whether it loops whatever its trigger style. Playback state
+    this.startAt = null;
+    this.startTime = null;
+    this.looping = false;
   }
 
   /**
@@ -384,8 +389,17 @@ class Chase {
    * @param {Function} [onReadyCallback] called when the chase actually starts (after its Quantize)
    * @param {Number} [press] the press starting it (a Master row's, shared by its chases); a new
    *   one when missing. Taken now, not when its Quantize comes: the chase ranks from its press
+   * @param {Object} [options]
+   * @param {?Number} [options.at=null] starts at once (no Quantize) with its playhead this many
+   *   ms in: each lane plays the item under it from its time there (a timeline's clip)
+   * @param {Boolean} [options.loop=false] loops whatever its trigger style (a clip longer than
+   *   the chase)
+   * @param {?Number} [options.time=null] the Live time `at` was worked out for (now by default):
+   *   the chase keeps to it, also when its first tick comes later
    */
-  cue(state, onReadyCallback = () => {}, press = null) {
+  cue(state, onReadyCallback = () => {}, press = null, {
+    at = null, loop = false, time = null,
+  } = {}) {
     this.state = state;
     if (state) {
       toRaw(this).press = press ?? Claims.press();
@@ -393,7 +407,10 @@ class Chase {
       this.deltaStart = null;
       // Playback runs on the raw chase (see Cue.cue)
       const raw = toRaw(this);
-      const beats = CHASE_QUANTIZE_BEATS[this.quantize] ?? 0;
+      raw.startAt = at;
+      raw.startTime = at == null ? null : (time ?? Live.time);
+      raw.looping = loop;
+      const beats = at == null ? (CHASE_QUANTIZE_BEATS[this.quantize] ?? 0) : 0;
       // Begun (its Quantize come): it owns its families, then its group hands over
       this.animationId = Live.add(raw.update.bind(raw), beats, 60, () => {
         raw.own();
@@ -411,7 +428,38 @@ class Chase {
       this.onEnd();
       this.animationId = null;
       this.deltaStart = null;
+      raw.startAt = null;
+      raw.startTime = null;
+      raw.looping = false;
     }
+  }
+
+  /**
+   * Moves the playhead of a playing chase to a position: the next tick plays each lane's item
+   * under it from its time there, and ends the items left (a timeline's playhead moved)
+   *
+   * @public
+   * @param {Number} at position in the chase, in ms
+   * @param {Number} [time] the Live time that position is for (now by default)
+   */
+  seek(at, time = Live.time) {
+    const raw = toRaw(this);
+    if (!raw.state) return;
+    if (raw.deltaStart == null) {
+      raw.startAt = at;
+      raw.startTime = time;
+    } else raw.deltaStart = time - at;
+  }
+
+  /**
+   * Whether the chase starts again at its end: a Loop chase, or one started to loop (a clip
+   * longer than it)
+   *
+   * @readonly
+   * @type {Boolean}
+   */
+  get loops() {
+    return this.looping || this.trigger === CHASE_TRIGGER_STYLES.LOOP;
   }
 
   /**
@@ -424,7 +472,7 @@ class Chase {
    * @returns {Boolean}
    */
   runsOn(cueItemPool, item) {
-    if (this.trigger !== CHASE_TRIGGER_STYLES.LOOP) return false;
+    if (!this.loops) return false;
     if (item.tick + item.length < this.duration * this.barSubDiv) return false;
     const { items } = cueItemPool;
     for (let i = 0; i < items.length; i++) if (items[i].tick === 0) return true;
@@ -441,7 +489,7 @@ class Chase {
    * @returns {Boolean}
    */
   continues(cueItemPool, item) {
-    if (this.trigger !== CHASE_TRIGGER_STYLES.LOOP || item.tick !== 0) return false;
+    if (!this.loops || item.tick !== 0) return false;
     const end = this.duration * this.barSubDiv;
     const { items } = cueItemPool;
     for (let i = 0; i < items.length; i++) if (items[i].tick + items[i].length >= end) return true;
@@ -456,13 +504,16 @@ class Chase {
    */
   update(time) {
     if (this.deltaStart == null) {
-      this.deltaStart = time;
+      // Started at a position: the playhead begins there
+      this.deltaStart = (this.startTime ?? time) - (this.startAt ?? 0);
+      this.startAt = null;
+      this.startTime = null;
     }
     let t = time - this.deltaStart;
     this.elapsed = Math.min(Math.max(t, 0), this.durationMSec);
 
     if (t >= this.durationMSec) {
-      switch (this.trigger) {
+      switch (this.looping ? CHASE_TRIGGER_STYLES.LOOP : this.trigger) {
         case CHASE_TRIGGER_STYLES.LOOP:
           // The next loop plays from this tick: items at bar 0 start (or run on) now
           this.deltaStart = time;
