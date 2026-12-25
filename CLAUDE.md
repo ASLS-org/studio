@@ -17,7 +17,7 @@ GPL-3.0. Plain JavaScript (no TypeScript), no test suite.
 | Desktop dist | `npm run dist:mac` / `dist:linux` / `dist:win` |
 | User manual | `npm run docs:manual:serve` (VitePress, `docs/manual`) |
 | Manual preview check | `npm run docs:manual:check` (headless Chrome: previews, demos, anchors) |
-| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, recovery and versions, undo, main-thread blocks; `--only demo` plays the demo show) |
+| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, recovery and versions, undo, modes, timeline clips and playback, main-thread blocks; `--only demo` plays the demo show) |
 | Spec workflow | `openspec list`, `openspec validate --all` |
 
 Node 18 (`.nvmrc`). Path aliases: `@` → `src/`, `@root` → repo root.
@@ -48,7 +48,8 @@ openspec/                 specs + change proposals (spec-driven workflow)
 ```
 
 Data flow: `Show` → pools (`universePool`, `fixturePool`, `groupPool`, `outputPool`) → `Group` →
-`cuePool` (Scene/Effect cues) + `chasePool`. `Live` (singleton clock) calls every registered
+`cuePool` (Scene/Effect cues) + `chasePool`; `timeline` places chases as clips on group lanes.
+`Live` (singleton clock) calls every registered
 animation each tick; cues write fixture channels; `Universe` packs channels into a 512-byte DMX
 buffer; the output pool sends it on the universe's DMX routes to their gateways every tick.
 
