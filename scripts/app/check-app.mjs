@@ -13,8 +13,9 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, camera, outline, timing, smooth, fuzz, demo (rows, colours, camera, outline,
- *            timing, smooth, fuzz and demo open the real demo show, the others the test show)
+ *            colours, camera, outline, timing, smooth, fuzz, modes, timeline, demo (rows, colours,
+ *            camera, outline, timing, smooth, fuzz, timeline and demo open the real demo show,
+ *            the others the test show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -7895,7 +7896,10 @@ SCENARIOS.labels = async (page) => {
   await page.evaluate(() => localStorage.removeItem('asls.visualizer.quality'));
 };
 
-/** The mode rail: Program and Console, switched by a click or Alt+digit, keeping the show going */
+/**
+ * The mode rail: Program, Timeline and Console, switched by a click or Alt+digit, keeping the show
+ * going
+ */
 SCENARIOS.modes = async (page) => {
   await page.evaluate(async () => {
     localStorage.removeItem('asls.app.mode');
@@ -7907,9 +7911,9 @@ SCENARIOS.modes = async (page) => {
     .map((cell) => ({ title: cell.title, lit: cell.classList.contains('selected') })));
   const cells = await rail();
   check(
-    'the rail shows Program then Console (Timeline has no content yet), Program lit',
-    cells.length === 2 && /^Program \(/.test(cells[0].title) && /^Console \(/.test(cells[1].title)
-      && cells[0].lit && !cells[1].lit,
+    'the rail shows Program, Timeline then Console, Program lit',
+    cells.length === 3 && /^Program \(/.test(cells[0].title) && /^Timeline \(/.test(cells[1].title)
+      && /^Console \(/.test(cells[2].title) && cells[0].lit && !cells[1].lit && !cells[2].lit,
     cells,
   );
   // Group 0 open with two fixtures selected, one of its chases playing
@@ -7942,6 +7946,7 @@ SCENARIOS.modes = async (page) => {
       patchBay: visible('.patch_bay'),
       modifier: visible('.modifier'),
       console: visible('.console'),
+      arrangement: visible('.arrangement'),
       canvas: canvas ? [canvas.clientWidth, canvas.clientHeight] : null,
       saved: show.saveState,
     };
@@ -7973,12 +7978,12 @@ SCENARIOS.modes = async (page) => {
     await wait(600);
   };
   await probe(page, 'resetLongTasks');
-  await clickCell(1, 'Console');
+  await clickCell(2, 'Console');
   const inConsole = await state();
   check(
     'a click on Console shows the console beside the visualizer, without the patch bay or the modifier strip',
     inConsole.mode === 'console' && inConsole.console && !inConsole.patchBay && !inConsole.modifier
-      && (await rail())[1].lit,
+      && (await rail())[2].lit,
     inConsole,
   );
   check(
@@ -7992,7 +7997,7 @@ SCENARIOS.modes = async (page) => {
       && same(inConsole.fixtures, before.fixtures) && !inConsole.highlight.length,
     inConsole,
   );
-  // Alt+1 and Alt+3 (⌥1 and ⌥3 on a Mac): the key's place decides, whatever it types
+  // Alt+1, Alt+2 and Alt+3 (⌥1, ⌥2 and ⌥3 on a Mac): the key's place decides, whatever it types
   await page.evaluate(() => window.__check.step('Alt+1'));
   await page.keyboard.down('Alt');
   await page.keyboard.press('Digit1');
@@ -8006,6 +8011,19 @@ SCENARIOS.modes = async (page) => {
       && same(back.highlight, before.fixtures),
     back,
   );
+  await page.evaluate(() => window.__check.step('Alt+2'));
+  await page.keyboard.down('Alt');
+  await page.keyboard.press('Digit2');
+  await page.keyboard.up('Alt');
+  await wait(600);
+  const inTimeline = await state();
+  check(
+    'Alt+2 switches to Timeline: the arrangement beside the visualizer, the chase still playing, no highlight',
+    inTimeline.mode === 'timeline' && inTimeline.arrangement && !inTimeline.patchBay
+      && !inTimeline.modifier && !inTimeline.console && inTimeline.running
+      && !inTimeline.highlight.length,
+    inTimeline,
+  );
   await page.evaluate(() => window.__check.step('Alt+3'));
   await page.keyboard.down('Alt');
   await page.keyboard.press('Digit3');
@@ -8015,7 +8033,8 @@ SCENARIOS.modes = async (page) => {
   // Two more round trips by click: a switch that blocks in two of them blocks for real
   for (let cycle = 0; cycle < 2; cycle += 1) {
     await clickCell(0, 'Program');
-    await clickCell(1, 'Console');
+    await clickCell(1, 'Timeline');
+    await clickCell(2, 'Console');
   }
   const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
   const resizes = await page.evaluate(() => window.__modes.resizes);
@@ -8066,6 +8085,254 @@ SCENARIOS.modes = async (page) => {
     reloaded,
   );
   // Leave the device in Program for the scenarios that follow
+  await page.evaluate(() => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
+  });
+};
+
+/**
+ * The Timeline (fragments/timeline, models/DMX/timeline.model.js) on the real demo show: a lane
+ * per group with every clip, a click opens the clip's chase below, Play / a click on the ruler /
+ * Stop play the chases under the playhead, each clip gesture is one undo step, and nothing blocks
+ * the main thread
+ */
+SCENARIOS.timeline = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'timeline');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  await probe(page, 'resetLongTasks');
+  const HISTORY = '/src/models/DMX/history.js';
+  const opened = await page.evaluate(() => {
+    const { show } = window.__check;
+    const visible = (sel) => !!document.querySelector(sel)?.offsetParent;
+    show.refreshSaveState();
+    return {
+      saved: show.saveState,
+      arrangement: visible('.arrangement'),
+      patchBay: visible('.patch_bay'),
+      idle: visible('.timeline_clip_empty'),
+      lanes: document.querySelectorAll('.arrangement_lane').length,
+      groups: show.timeline.groups.length,
+      drawn: document.querySelectorAll('.arrangement_clip').length,
+      clips: show.timeline.clips.length,
+    };
+  });
+  check(
+    'the demo opens in Timeline: a lane per group with every clip, the clip panel idle, the show saved',
+    opened.saved && opened.arrangement && !opened.patchBay && opened.idle
+      && opened.lanes === opened.groups && opened.drawn === opened.clips && opened.clips > 0,
+    opened,
+  );
+
+  // The clip worked on: the first one of the second group's lane (a free stretch before it)
+  const GROUP = await page.evaluate(() => window.__check.show.timeline.groups[1].id);
+  const clipOf = () => page.evaluate((id) => {
+    const { show } = window.__check;
+    const { timeline } = show;
+    const lane = timeline.groups.findIndex((g) => g.id === id);
+    const el = document.querySelectorAll('.arrangement_lane')[lane].querySelector('.arrangement_clip');
+    const clip = timeline.clipsOf(id).slice().sort((a, b) => a.start - b.start)[0];
+    const r = el.getBoundingClientRect();
+    const box = (e) => {
+      const b = e.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    return {
+      id: clip.id,
+      start: clip.start,
+      length: clip.length,
+      offset: clip.offset,
+      chase: timeline.chaseOf(clip).name,
+      x: r.x + r.width / 2,
+      y: r.y + r.height / 2,
+      // Pixels per bar, from the clip as drawn
+      bar: r.width / clip.length,
+      head: box(el.querySelector('.arrangement_clip_edge.start')),
+      tail: box(el.querySelector('.arrangement_clip_edge:not(.start)')),
+      selected: el.classList.contains('selected'),
+    };
+  }, GROUP);
+  const history = () => page.evaluate(async (file) => {
+    const H = (await window.__check.module(file)).default;
+    return { steps: H.undoStack.length, label: H.undoStack[H.undoStack.length - 1]?.label || null };
+  }, HISTORY);
+  const drag = async (from, dx, label) => {
+    await page.evaluate((l) => window.__check.step(l), label);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i += 1) {
+      await page.mouse.move(from.x + (dx * i) / 8, from.y);
+      await wait(20);
+    }
+    await page.mouse.up();
+    await wait(300);
+  };
+
+  // A click selects the clip and opens its chase below
+  const clip = await clipOf();
+  const base = await history();
+  await page.evaluate((l) => window.__check.step(l), 'click a clip');
+  await page.mouse.click(clip.x, clip.y);
+  await wait(500);
+  const picked = await page.evaluate(() => {
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const name = document.querySelector('.timeline_clip .chase_settings input');
+    return {
+      ids: [...$view.clipIds],
+      panel: name ? name.value : null,
+      idle: !!document.querySelector('.timeline_clip_empty')?.offsetParent,
+    };
+  });
+  check(
+    'a click on a clip selects it and opens its chase in the clip panel, no undo step',
+    same(picked.ids, [clip.id]) && picked.panel === clip.chase && !picked.idle
+      && (await clipOf()).selected && (await history()).steps === base.steps,
+    { picked, chase: clip.chase, steps: base.steps },
+  );
+
+  // Each gesture: one named undo step
+  const gestures = [];
+  const gesture = async (name, run) => {
+    const before = await history();
+    const was = await clipOf();
+    await run(was);
+    const after = await history();
+    const now = await page.evaluate(() => window.__check.show.timeline.clips.length);
+    gestures.push({
+      name, steps: after.steps - before.steps, label: after.label, clips: now, clip: await clipOf(),
+    });
+  };
+  await gesture('Move Clip', (c) => drag(c, -2 * c.bar, 'move a clip'));
+  await gesture('Resize Clip', (c) => drag(c.tail, -4 * c.bar, 'resize a clip'));
+  await gesture('Trim Clip', (c) => drag(c.head, 2 * c.bar, 'trim a clip'));
+  await gesture('Nudge Clip', async () => {
+    await page.evaluate((l) => window.__check.step(l), 'nudge a clip');
+    await page.keyboard.press('ArrowRight');
+    await wait(300);
+  });
+  const ctrl = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await gesture('Duplicate Clip', async () => {
+    await page.evaluate((l) => window.__check.step(l), 'duplicate a clip');
+    await page.keyboard.down(ctrl);
+    await page.keyboard.press('KeyD');
+    await page.keyboard.up(ctrl);
+    await wait(300);
+  });
+  await gesture('Delete Clip', async () => {
+    await page.evaluate((l) => window.__check.step(l), 'delete a clip');
+    await page.keyboard.press('Delete');
+    await wait(300);
+  });
+  const [moved, resized, trimmed, nudged, duplicated, deleted] = gestures.map((g) => g.clip);
+  check(
+    'a drag moves the clip 2 bars back, its right edge shortens it, its left edge trims it (its end '
+      + 'stays, its chase starts 2 bars in), Right nudges it a beat',
+    moved.start === clip.start - 2 && moved.length === clip.length
+      && resized.start === moved.start && resized.length === clip.length - 4
+      && trimmed.start === resized.start + 2 && trimmed.length === resized.length - 2
+      && trimmed.offset === 2 && nudged.start === trimmed.start + 0.25,
+    {
+      clip, moved, resized, trimmed, nudged,
+    },
+  );
+  check(
+    'Ctrl+D adds a copy, Delete removes it',
+    gestures[4].clips === opened.clips + 1 && gestures[5].clips === opened.clips
+      && duplicated.id === nudged.id && deleted.id === nudged.id,
+    gestures.map((g) => `${g.name}: ${g.clips} clips`),
+  );
+  check(
+    'every clip gesture is one undo step, named after it',
+    gestures.every((g) => g.steps === 1 && g.label === g.name),
+    gestures.map((g) => `${g.name}: ${g.steps} step(s), "${g.label}"`),
+  );
+  const undone = await page.evaluate(async (file, n) => {
+    const { show } = window.__check;
+    const H = (await window.__check.module(file)).default;
+    for (let i = 0; i < n; i += 1) H.undo();
+    show.refreshSaveState();
+    return { saved: show.saveState, clips: show.timeline.clips.length };
+  }, HISTORY, gestures.length);
+  const restored = await clipOf();
+  check(
+    'undoing them all puts the clip back and the show back to saved',
+    undone.saved && undone.clips === opened.clips && restored.start === clip.start
+      && restored.length === clip.length && restored.offset === clip.offset,
+    { undone, restored },
+  );
+
+  // Playing: the chase under the playhead on each lane, and only those
+  const lanes = () => page.evaluate(() => {
+    const { timeline } = window.__check.show;
+    const wrong = [];
+    timeline.groups.forEach((g) => {
+      const at = timeline.clipAt(g.id, timeline.position);
+      const under = at ? timeline.chaseOf(at) : null;
+      g.chasePool.chases.forEach((c) => {
+        if (!!c.state !== (c === under)) wrong.push(`${g.name}: ${c.name} ${c.state ? 'plays' : 'stopped'}`);
+      });
+    });
+    return { playing: timeline.playing, position: timeline.position, wrong };
+  });
+  const transport = (label) => page.evaluate((l) => {
+    const b = [...document.querySelectorAll('.timeline_transport .uikit_button')]
+      .find((e) => e.textContent.trim() === l);
+    const r = b.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, lit: b.classList.contains('toggled') };
+  }, label);
+  let play = await transport('Play');
+  await page.evaluate((l) => window.__check.step(l), 'Play');
+  await page.mouse.click(play.x, play.y);
+  await wait(2000);
+  const played = await lanes();
+  play = await transport('Play');
+  check(
+    'Play runs the playhead and lights up; each lane plays the chase of its clip under the playhead, nothing else',
+    played.playing && played.position > 0.2 && play.lit && !played.wrong.length,
+    played,
+  );
+  const ruler = await page.evaluate(() => {
+    const r = document.querySelector('.arrangement .uikit_timeline_ruler').getBoundingClientRect();
+    const grid = document.querySelector('.arrangement .uikit_timeline').getBoundingClientRect();
+    return { x: Math.min(r.right, grid.right) - 40, y: r.y + r.height / 2 };
+  });
+  await page.evaluate((l) => window.__check.step(l), 'seek on the ruler');
+  await page.mouse.click(ruler.x, ruler.y);
+  await wait(800);
+  const sought = await lanes();
+  check(
+    'a click on the ruler jumps there while it plays; the lanes follow',
+    sought.playing && sought.position > played.position + 2 && !sought.wrong.length,
+    { from: played.position, to: sought.position, wrong: sought.wrong },
+  );
+  const stop = await transport('Stop');
+  await page.evaluate((l) => window.__check.step(l), 'Stop');
+  await page.mouse.click(stop.x, stop.y);
+  await wait(500);
+  const stopped = await lanes();
+  const after = await page.evaluate(async (file) => {
+    const { show } = window.__check;
+    const H = (await window.__check.module(file)).default;
+    show.refreshSaveState();
+    return {
+      steps: H.undoStack.length,
+      saved: show.saveState,
+      playing: show.groupPool.groups.flatMap((g) => g.chasePool.chases)
+        .filter((c) => c.state).map((c) => c.name),
+    };
+  }, HISTORY);
+  check(
+    'Stop stops every chase and takes the playhead back to the start; playing is no undo step and keeps the show saved',
+    !stopped.playing && stopped.position === 0 && !after.playing.length && after.saved
+      && after.steps === base.steps,
+    { stopped, after },
+  );
+
+  const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
+  check(`no gesture blocks the main thread over ${MAX_BLOCK_MS} ms`, !blocks.length, blocks.join('; ') || 'none');
   await page.evaluate(() => {
     document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
   });
