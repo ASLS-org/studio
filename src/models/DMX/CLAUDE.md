@@ -31,7 +31,9 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 ├─ timeline     Timeline (timeline.model.js) → Clip (group id, chase uid, start/length/offset in
 │                bars); saved, undoable; while it plays one Live animation starts each lane's
 │                clip chase at a position (`Chase.cue(…, { at, loop })`, `Chase.seek`): no
-│                Quantize, no fade-in from the chase's start
+│                Quantize, no fade-in from the chase's start; → TempoPoint (at, bpm; ramps
+│                between points, two on a beat jump) sets `Live.bpm` per tick while it plays
+│                (`bpmAt`, `secondsAt`); `Show._bpm` is the saved BPM, `tempoLocked` meanwhile
 ├─ outputPool   OutputPool → WscGateway (plugins/wsc.connection.js) + DmxRoute (route.model.js)
 └─ Live         live.model.js: singleton clock, BPM, tap tempo, animation pool
 ```
@@ -148,7 +150,10 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   (in beats, fractions allowed) the callback starts on the next multiple of that many beats of
   Live time. Chases store their Quantize as an option index and convert it with
   `CHASE_QUANTIZE_BEATS`. Always pair it with `Live.remove(id)`.
-  Time units: `Live.beatDuration` / `Live.barDuration` in ms, derived from BPM.
+  **Live time is tempo time:** `Live.time` advances `dt × bpm / REFERENCE_BPM` (120) a tick, and
+  `beatDuration` / `barDuration` are fixed (500 / 2000 ms of Live time), so a BPM change only
+  changes the clock's speed and nothing playing jumps. Never compare `Live.time` or `barDuration`
+  with real time (`performance.now`): seconds on screen come from the BPM (`Timeline.secondsAt`).
 - **Fades:** `Fade.getValue(time, duration)` solves the Bézier for time (x(t) = time fraction,
   Newton then bisection, no allocation) and plays y(t), so playback matches the drawn curve.
   Presets are indexed in `FADE_PRESETS` order (stored in showfiles): append, never reorder.
