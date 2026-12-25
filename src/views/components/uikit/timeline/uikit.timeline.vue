@@ -43,6 +43,37 @@
           />
         </div>
       </div>
+      <!-- A band under the ruler (the Timeline's tempo lane): sticky with it, a head of its own,
+           the grid, the shade after the end and the playhead as the rows have them -->
+      <div
+        v-if="$slots.band"
+        class="uikit_timeline_band"
+      >
+        <div class="uikit_timeline_band_head">
+          <slot name="band-head" />
+        </div>
+        <div
+          class="uikit_timeline_band_track"
+          :style="{ width: `${width}px` }"
+        >
+          <slot
+            name="band"
+            :cell="cell"
+            :width="width"
+            :tick-at="tickAt"
+          />
+          <div
+            v-if="end !== null && end < ticks"
+            class="uikit_timeline_end"
+            :style="{ left: `${end * cell}px` }"
+          />
+          <uk-timeline-playhead
+            v-if="position"
+            :position="position"
+            :cell="cell"
+          />
+        </div>
+      </div>
       <div class="uikit_timeline_body">
         <div class="uikit_timeline_heads">
           <slot name="heads" />
@@ -100,7 +131,9 @@ const WHEEL_FACTOR = 1.15;
  *   Timeline mode draw them: sticky lane heads on the left (`heads` slot), the ruler on top
  *   (labels every quarter, bar or few bars as the zoom allows), the rows (`rows` slot, given
  *   `cell`, `width` and `tickAt(clientX)`; give each row the class `uk_timeline_row` for the grid
- *   lines), the stretch after `end` shaded and the maroon playhead. Zoom: drag the ruler up or
+ *   lines), the stretch after `end` shaded and the maroon playhead. An optional band between the
+ *   ruler and the rows stays in view with the ruler (`band-head` and `band` slots, the latter
+ *   given what `rows` is; it sets its own height). Zoom: drag the ruler up or
  *   down, or Ctrl+wheel; a double-click on the ruler resets it. A press on the ruler, or a drag
  *   of the playhead's grip, emits `seek`
  * @namespace uikit/timeline
@@ -444,6 +477,35 @@ export default {
   transform: rotate(45deg);
   background: rgba(231, 231, 231, 0.281);
   pointer-events: none;
+}
+.uikit_timeline_band {
+  position: sticky;
+  top: 25px; /* under the ruler */
+  z-index: 19; /* under the ruler, over the heads and rows scrolled under it */
+  display: flex;
+  flex: none;
+  border-bottom: 1px solid var(--primary-dark); /* part of the rows' pitch */
+}
+.uikit_timeline_band_head {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  width: var(--uikit-timeline-heads);
+  box-sizing: border-box;
+  background: var(--primary-light);
+  border-right: 1px solid var(--primary-dark);
+}
+/* Solid, with the rows' grid lines */
+.uikit_timeline_band_track {
+  position: relative;
+  flex: none;
+  background-color: var(--primary-light-alt);
+  background-image:
+    linear-gradient(to right, var(--secondary-light) 1px, transparent 1px),
+    linear-gradient(to right, var(--primary-dark) 1px, transparent 1px);
+  background-size: var(--uikit-timeline-major) 100%, var(--uikit-timeline-minor) 100%;
 }
 .uikit_timeline_body {
   position: relative;
