@@ -9,9 +9,9 @@ Everything runs on one clock, shown in the toolbar:
 
 | Control | Description |
 | --- | --- |
-| **BPM** | The tempo, in beats per minute. Cue and chase durations are in bars of 4 beats, so they follow it |
+| **BPM** | The tempo, in beats per minute. Cue and chase durations are in bars of 4 beats, so they follow it. Locked while the timeline plays its [tempo lane](/programming/timelines#the-tempo-lane) |
 | Play state (**playing**, **paused**) | Click it, or press <kbd>Space</kbd>, to pause or resume the show. Paused, cues and chases freeze where they are; your lights keep their current values |
-| **Tap Tempo** | Click it on the beat a few times to set the BPM from your taps |
+| **Tap Tempo** | Click it on the beat a few times to set the BPM from your taps. Greyed out while the tempo lane sets the tempo |
 
 Pausing is how you freeze a moving look to check it, or hold the rig during a speech, without
 losing your place in a chase: output keeps running, your lights keep their current values, and a
