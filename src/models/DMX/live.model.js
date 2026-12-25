@@ -35,6 +35,13 @@ const TAP_PRECISION = 5;
  * @constant {Number} DEFAULT_LIVE_BPM
  */
 const DEFAULT_LIVE_BPM = 120;
+/**
+ * The tempo Live time is measured at: a beat of Live time lasts 500 ms whatever the BPM, and the
+ * clock runs faster or slower with the tempo
+ *
+ * @constant {Number} REFERENCE_BPM
+ */
+export const REFERENCE_BPM = 120;
 
 const taps = [];
 
@@ -86,8 +93,10 @@ class Live {
     // eslint-disable-next-line no-use-before-define
     if (!liveInstance) {
       this.time = 0;
+      // Live time played so far (the shown `time` reads 0 while stopped, then goes on from here)
+      this.clock = 0;
       this.tick = 0;
-      this.pauseTimeOffset = 0;
+      this.realTime = null;
       this.bpm = DEFAULT_LIVE_BPM;
       this.animations = [];
       this.frameCallbacks = [];
@@ -113,14 +122,12 @@ class Live {
       case LIVE_STATES.IDLE:
         this.time = 0;
         this.tick = 0;
-        this.pauseStartTime = this.realTime - this.pauseTimeOffset;
         this._state = LIVE_STATES.IDLE;
         break;
       case LIVE_STATES.PLAYING:
         this._state = LIVE_STATES.PLAYING;
         break;
       case LIVE_STATES.PAUSED:
-        this.pauseStartTime = this.realTime - this.pauseTimeOffset;
         this._state = LIVE_STATES.PAUSED;
         break;
       default: break;
@@ -162,17 +169,19 @@ class Live {
   }
 
   /**
-   * Beat duration in milliseconds
+   * A beat in Live time (ms at `REFERENCE_BPM`): fixed, since Live time runs with the tempo.
+   * Never real time: seconds on screen come from the BPM itself
    *
    * @readonly
    * @type {number}
    */
+  // eslint-disable-next-line class-methods-use-this
   get beatDuration() {
-    return 60000 / this.bpm;
+    return 60000 / REFERENCE_BPM;
   }
 
   /**
-   * Bar duration in milliseconds
+   * A bar in Live time (four beats)
    *
    * @readonly
    * @type {number}
@@ -220,16 +229,18 @@ class Live {
   update() {
     // Set while the tick runs: the undo history warns (dev) when a saved field is written then
     this.ticking = true;
-    const time = parseInt(performance.now(), 10);
-    this.realTime = time;
+    // Live time runs with the tempo: a tempo change only changes its speed, so what plays (in
+    // bars) goes on from where it is
+    const now = performance.now();
+    const dt = this.realTime === null ? 0 : now - this.realTime;
+    this.realTime = now;
     if (this.state === LIVE_STATES.PLAYING) {
-      this.time = time - this.pauseTimeOffset;
+      this.clock += (dt * this.bpm) / REFERENCE_BPM;
+      this.time = this.clock;
       this.animations.forEach((animation) => {
         animation.update(this.time);
       });
-      this.tick = ((parseInt(this.time, 10) / parseInt(this.beatDuration, 10)) % 4);
-    } else {
-      this.pauseTimeOffset = time - this.pauseStartTime;
+      this.tick = ((this.time / this.beatDuration) % 4);
     }
     // Merge: the slots cues hold are written once the tick's cues ran
     Claims.settle();
@@ -263,7 +274,7 @@ class Live {
         const step = quantize * this.beatDuration;
         const boundary = Math.floor(t / step);
         // Starts when Live time enters another quantize interval: the next boundary, or any jump
-        // (transport stopped or reset, tempo changed), so a waiting animation never stays stuck
+        // (transport stopped or reset), so a waiting animation never stays stuck
         if (first === null) {
           first = boundary;
         } else if (boundary !== first) {

@@ -76,7 +76,8 @@ class Show extends EventEmitter {
     // The show's sections: the Master rows' names, colours and kept groups
     this.sections = new Sections();
     // The show's timeline: chases arranged on their groups' lanes
-    this.timeline = new Timeline(() => this.groupPool.groups);
+    this._bpm = Live.bpm;
+    this.timeline = new Timeline(() => this.groupPool.groups, () => this._bpm);
     this.master.sections = this.sections;
     this.universePool.sink = this.outputPool;
     this.universePool.master = this.master;
@@ -121,7 +122,8 @@ class Show extends EventEmitter {
   get showData() {
     return {
       name: this.name,
-      bpm: this.bpm,
+      // The show's own: not the tempo a playing timeline sets
+      bpm: this._bpm,
       fixtures: this.fixturePool.fixtures.map((f) => f.showData),
       universes: this.universePool.universes.map((u) => u.showData),
       groups: this.groupPool.groups.map((g) => g.showData),
@@ -204,18 +206,31 @@ class Show extends EventEmitter {
   }
 
   /**
-   * Show's BPM value as defined in the Live singleton
+   * The tempo: the show's own (saved), set by hand; reads what plays, which is the tempo lane's
+   * while the timeline sets it (`tempoLocked`: then setting it does nothing)
    *
    * @type {Number}
    */
-  // eslint-disable-next-line class-methods-use-this
   set bpm(bpm) {
+    if (this.tempoLocked) return;
+    this._bpm = bpm;
     Live.bpm = bpm;
   }
 
   // eslint-disable-next-line class-methods-use-this
   get bpm() {
     return Live.bpm;
+  }
+
+  /**
+   * Whether the timeline sets the tempo (it plays with tempo changes): the BPM field, Tap and
+   * their control targets do nothing then
+   *
+   * @readonly
+   * @type {Boolean}
+   */
+  get tempoLocked() {
+    return this.timeline.drivesTempo;
   }
 
   /**
@@ -255,6 +270,7 @@ class Show extends EventEmitter {
    * Forwards tap tempo request to live singleton
    */
   tapTempo() {
+    if (this.tempoLocked) return this.bpm;
     this.bpm = Live.tapTempo();
     return this.bpm;
   }

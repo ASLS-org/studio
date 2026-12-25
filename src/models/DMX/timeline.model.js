@@ -12,6 +12,21 @@ export const MIN_CLIP_LENGTH = 1 / 4;
 /** A position in bars on the grid, at least `min` */
 const bars = (value, min = 0) => Math.max(min, Math.round((Number(value) || 0) / GRID) * GRID);
 
+/** The step a tempo point snaps to, in bars (a beat) */
+const TEMPO_GRID = 1 / 4;
+
+/** The tempo a tempo point can set, in BPM */
+export const TEMPO_RANGE = [20, 300];
+
+/** A tempo point's position in bars, on a beat */
+const beats = (value) => Math.max(0, Math.round((Number(value) || 0) / TEMPO_GRID) * TEMPO_GRID);
+
+/** A tempo in range, to a tenth of a BPM */
+const tempo = (value) => {
+  const bpm = Math.round((Number(value) || TEMPO_RANGE[0]) * 10) / 10;
+  return Math.min(TEMPO_RANGE[1], Math.max(TEMPO_RANGE[0], bpm));
+};
+
 /** The next id in a list of items with ids */
 const nextId = (items) => items.reduce((max, item) => Math.max(max, item.id), -1) + 1;
 
@@ -162,6 +177,74 @@ export class Clip {
 }
 
 /**
+ * @class TempoPoint
+ * @classdesc A point of the timeline's tempo automation: a tempo at a position, the tempo ramping
+ * along the line to the next point (two points on one beat: a jump)
+ */
+export class TempoPoint {
+  /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Tempo Point';
+  }
+
+  /**
+   * Creates a tempo point
+   *
+   * @param {Object} data
+   * @param {Number} data.id unique in its timeline
+   * @param {Number} data.at where it starts, in bars (on a beat)
+   * @param {Number} data.bpm its tempo (`TEMPO_RANGE`)
+   */
+  constructor(data = {}) {
+    History.created(this);
+    this.id = data.id;
+    this.at = data.at;
+    this.bpm = data.bpm;
+  }
+
+  /**
+   * Where it is, in bars from the timeline's start (on a beat)
+   *
+   * @type {Number}
+   */
+  set at(value) {
+    if (History.on) History.record(this, 'at');
+    this._at = beats(value);
+  }
+
+  get at() {
+    return this._at;
+  }
+
+  /**
+   * Its tempo in BPM (`TEMPO_RANGE`, to a tenth)
+   *
+   * @type {Number}
+   */
+  set bpm(value) {
+    if (History.on) History.record(this, 'bpm');
+    this._bpm = tempo(value);
+  }
+
+  get bpm() {
+    return this._bpm;
+  }
+
+  /**
+   * What the show saves
+   *
+   * @type {Object}
+   */
+  get showData() {
+    return { at: this.at, bpm: this.bpm };
+  }
+}
+
+/**
  * @class Timeline
  * @classdesc The show arranged ahead of time (one per show): chases placed as clips on their
  * groups' lanes (a lane per group, not saved), played from any position
@@ -177,13 +260,19 @@ export default class Timeline {
   }
 
   /**
-   * Creates the show's timeline, with no clips
+   * Creates the show's timeline, with no clips and no tempo points
    *
    * @param {Function} groups gives the show's groups (its lanes, in order)
+   * @param {Function} [ownBpm] gives the show's own BPM (with no tempo points, and what Stop
+   *   gives back)
    */
-  constructor(groups) {
+  constructor(groups, ownBpm = () => Live.bpm) {
     this.groupsOf = groups;
+    this.ownBpm = ownBpm;
     this.clips = [];
+    // The tempo lane's automation: tempo points in order (by position; on one beat, a jump, the
+    // arriving one first)
+    this.tempos = [];
     // Playback state, never saved: the playhead in bars, the Live animation, the last tick's
     // time and each group's lane (the clip and the chase it plays)
     this.position = 0;
@@ -211,6 +300,13 @@ export default class Timeline {
   load(data) {
     this.stop();
     this.clips = ((data && data.clips) || []).map((c, i) => new Clip({ ...c, id: i }));
+    // In their saved order, sorted by position (a stable sort keeps a jump's order); a beat
+    // keeps its first and last points
+    const points = ((data && data.tempos) || []).map((t, i) => new TempoPoint({ ...t, id: i }))
+      .sort((a, b) => a.at - b.at);
+    this.tempos = points.filter((t, i) => !(points[i - 1] && points[i - 1].at === t.at
+      && points[i + 1] && points[i + 1].at === t.at));
+    this.tempos.forEach((t, i) => { t.id = i; });
   }
 
   /**
@@ -478,6 +574,199 @@ export default class Timeline {
   }
 
   /**
+   * The tempo points on a beat (none, one, or a jump's two)
+   *
+   * @public
+   * @param {Number} at in bars
+   * @returns {Array<TempoPoint>}
+   */
+  tempoOn(at) {
+    const position = beats(at);
+    return this.tempos.filter((t) => t.at === position);
+  }
+
+  /**
+   * Puts a tempo point in at an index, as an undoable change (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {TempoPoint} point
+   * @param {Number} index its place in order
+   */
+  insertTempo(point, index) {
+    this.tempos.splice(index, 0, point);
+  }
+
+  /**
+   * Adds a tempo point, as an undoable change. On a beat with one point it makes a jump: the new
+   * point goes on the side whose line it continues (arriving when its tempo is nearer the point
+   * before than that one's is, else leaving). On a beat with two, the leaving one takes the tempo
+   *
+   * @public
+   * @param {{at: Number, bpm: Number}} data
+   * @returns {TempoPoint}
+   */
+  addTempo({ at, bpm }) {
+    const there = this.tempoOn(at);
+    if (there.length > 1) {
+      there[1].bpm = bpm;
+      return there[1];
+    }
+    const point = new TempoPoint({ at, bpm, id: nextId(this.tempos) });
+    // After every point at or before its beat, or before the one on it when it arrives there
+    let index = 0;
+    while (index < this.tempos.length && this.tempos[index].at <= point.at) index += 1;
+    if (there.length) {
+      const other = there[0];
+      const i = this.tempos.indexOf(other);
+      const prev = this.tempos[i - 1];
+      const next = this.tempos[i + 1];
+      const arrives = prev
+        ? Math.abs(point.bpm - prev.bpm) < Math.abs(other.bpm - prev.bpm)
+        : !!next && Math.abs(point.bpm - next.bpm) > Math.abs(other.bpm - next.bpm);
+      if (arrives) index = i;
+    }
+    History.change(
+      () => reactive(this).deleteTempo(point),
+      () => reactive(this).insertTempo(point, index),
+      () => this.insertTempo(point, index),
+      'Add Tempo Point',
+    );
+    return point;
+  }
+
+  /**
+   * Deletes a tempo point, as an undoable change
+   *
+   * @public
+   * @param {TempoPoint} point
+   */
+  deleteTempo(point) {
+    const index = this.tempos.indexOf(point);
+    if (index < 0) return;
+    History.change(
+      () => reactive(this).insertTempo(point, index),
+      () => reactive(this).deleteTempo(point),
+      () => this.tempos.splice(index, 1),
+      'Delete Tempo Point',
+    );
+  }
+
+  /**
+   * Where a tempo point may go: between its neighbours (on their beat makes a jump, unless that
+   * beat has two already)
+   *
+   * @public
+   * @param {TempoPoint} point
+   * @param {Number} at wanted, in bars
+   * @returns {Number} in bars, on a beat
+   */
+  tempoRoom(point, at) {
+    const index = this.tempos.indexOf(point);
+    const prev = this.tempos[index - 1];
+    const next = this.tempos[index + 1];
+    let to = beats(at);
+    if (prev) {
+      const full = this.tempos[index - 2] && this.tempos[index - 2].at === prev.at;
+      to = Math.max(to, prev.at + (full ? TEMPO_GRID : 0));
+    }
+    if (next) {
+      const full = this.tempos[index + 2] && this.tempos[index + 2].at === next.at;
+      to = Math.min(to, next.at - (full ? TEMPO_GRID : 0));
+    }
+    return to;
+  }
+
+  /**
+   * Moves a tempo point (kept between its neighbours) or sets its tempo. Run it in a
+   * `History.step`
+   *
+   * @public
+   * @param {TempoPoint} point
+   * @param {{at: ?Number, bpm: ?Number}} to what changes
+   */
+  setTempo(point, { at = point.at, bpm = point.bpm }) {
+    const to = this.tempoRoom(point, at);
+    if (to !== point.at) point.at = to;
+    if (tempo(bpm) !== point.bpm) point.bpm = bpm;
+  }
+
+  /**
+   * The tempo at a position: along the line between the points around it, the first point's
+   * before it, the last one's after it, the leaving point's on a jump; the show's own BPM with no
+   * points. No allocation (per tick)
+   *
+   * @public
+   * @param {Number} position in bars
+   * @returns {Number} BPM
+   */
+  bpmAt(position) {
+    const { tempos } = this;
+    const n = tempos.length;
+    if (!n) return this.ownBpm();
+    if (position < tempos[0].at) return tempos[0].bpm;
+    // The last point at or before the position (a jump's leaving one)
+    let i = 0;
+    while (i + 1 < n && tempos[i + 1].at <= position + 1e-9) i += 1;
+    const a = tempos[i];
+    const b = tempos[i + 1];
+    if (!b) return a.bpm;
+    return a.bpm + ((b.bpm - a.bpm) * (position - a.at)) / (b.at - a.at);
+  }
+
+  /**
+   * The time from the timeline's start to a position, through the tempo lane: holds and jumps,
+   * and ramps (the integral of 240 / bpm along each line); the show's own BPM with no points
+   *
+   * @public
+   * @param {Number} position in bars
+   * @returns {Number} seconds
+   */
+  secondsAt(position) {
+    const { tempos } = this;
+    const n = tempos.length;
+    // A stretch of `length` bars going from `a` to `b` BPM
+    const span = (length, a, b) => (Math.abs(b - a) < 1e-9
+      ? (length * 240) / a : (240 * length * Math.log(b / a)) / (b - a));
+    if (!n) return (position * 240) / this.ownBpm();
+    const first = tempos[0];
+    if (position <= first.at) return (position * 240) / first.bpm;
+    let seconds = (first.at * 240) / first.bpm;
+    for (let i = 0; i + 1 < n; i++) {
+      const a = tempos[i];
+      const b = tempos[i + 1];
+      if (b.at > a.at) {
+        const end = Math.min(position, b.at);
+        const reached = a.bpm + ((b.bpm - a.bpm) * (end - a.at)) / (b.at - a.at);
+        seconds += span(end - a.at, a.bpm, reached);
+        if (position <= b.at) return seconds;
+      }
+    }
+    const last = tempos[n - 1];
+    return seconds + ((position - last.at) * 240) / last.bpm;
+  }
+
+  /**
+   * Whether the tempo lane sets the show's tempo now: it plays and has tempo points
+   *
+   * @readonly
+   * @type {Boolean}
+   */
+  get drivesTempo() {
+    return this.playing && this.tempos.length > 0;
+  }
+
+  /**
+   * Sets Live's tempo to the lane's at the playhead (the show's own with no points). No
+   * allocation (per tick)
+   *
+   * @private
+   */
+  followTempo() {
+    const bpm = this.bpmAt(this.position);
+    if (Live.bpm !== bpm) Live.bpm = bpm;
+  }
+
+  /**
    * Where a clip's chase is at a position, in ms into the chase
    *
    * @private
@@ -504,11 +793,13 @@ export default class Timeline {
     raw.last = Live.time;
     raw.lanes = {};
     this.animationId = Live.add(raw.tick.bind(raw), 0);
+    raw.followTempo();
     raw.playLanes(true);
   }
 
   /**
-   * Stops: its clips' chases stop and its playhead goes back to the start
+   * Stops: its clips' chases stop, the show gets its own BPM back and the playhead goes back to
+   * the start
    *
    * @public
    */
@@ -519,6 +810,7 @@ export default class Timeline {
       this.animationId = null;
       Object.values(raw.lanes).forEach((lane) => raw.stopLane(lane));
       raw.lanes = {};
+      Live.bpm = raw.ownBpm();
     }
     this.position = 0;
   }
@@ -543,15 +835,16 @@ export default class Timeline {
     const raw = toRaw(this);
     raw.position = Math.max(0, Number(position) || 0);
     if (raw.playing) {
-      // The playhead is there now
+      // The playhead is there now, at the tempo there
       raw.last = Live.time;
+      raw.followTempo();
       raw.playLanes(true);
     }
   }
 
   /**
-   * One tick: the playhead moves on at the show's BPM, each lane follows it, and the timeline
-   * stops at the end of its last clip. No allocation
+   * One tick: the playhead moves on at the tempo, which follows the tempo lane, each lane
+   * follows it, and the timeline stops at the end of its last clip. No allocation
    *
    * @private
    * @param {Number} time Live time in ms
@@ -560,12 +853,38 @@ export default class Timeline {
     const dt = time - this.last;
     this.last = time;
     // Live time goes back to 0 when the show clock stops: count nothing
-    if (dt > 0) this.position += dt / Live.barDuration;
+    if (dt > 0) {
+      const from = this.position;
+      this.position += dt / Live.barDuration;
+      // A tempo point crossed in this tick: the time after it runs at the tempo there, so a
+      // jump lands on its beat
+      const point = this.nextTempo(from, this.position);
+      if (point) {
+        this.position = point.at + ((this.position - point.at) * this.bpmAt(point.at)) / Live.bpm;
+      }
+      this.followTempo();
+    }
     if (this.position >= this.end) {
       reactive(this).stop();
       return;
     }
     this.playLanes(false);
+  }
+
+  /**
+   * The first tempo point after a position and up to another, or null. No allocation (per tick)
+   *
+   * @private
+   * @param {Number} from in bars (excluded)
+   * @param {Number} to in bars (included)
+   * @returns {?TempoPoint}
+   */
+  nextTempo(from, to) {
+    const { tempos } = this;
+    for (let i = 0; i < tempos.length; i++) {
+      if (tempos[i].at > from) return tempos[i].at <= to ? tempos[i] : null;
+    }
+    return null;
   }
 
   /**
@@ -628,6 +947,7 @@ export default class Timeline {
   get showData() {
     return {
       clips: this.clips.filter((c) => this.chaseOf(c)).map((c) => c.showData),
+      tempos: this.tempos.map((t) => t.showData),
     };
   }
 }
