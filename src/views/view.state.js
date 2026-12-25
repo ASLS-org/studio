@@ -37,7 +37,7 @@ export const MODES = [
     icon: 'waveform',
     color: 'var(--accent-amber)',
     shortcut: 'Alt+2',
-    available: false,
+    available: true,
   },
   {
     key: 'console',
@@ -112,6 +112,9 @@ export default class ViewState {
     /** Console: the page in view (its id), whether it is locked (kept on the device) */
     this.consolePageId = 0;
     this.consoleLocked = false;
+    /** Timeline: the clips selected (ids) and the one clicked last (its panel shows) */
+    this.clipIds = [];
+    this.clipId = null;
     /** Panel asked for (the `panel` getter falls back when its target is gone) */
     this._panel = PANELS.UNIVERSE;
     /** @type {?Number} universe in view */
@@ -544,6 +547,8 @@ export default class ViewState {
     this.hoverIds = null;
     this.hoverColor = null;
     this.consolePageId = 0;
+    this.clipIds = [];
+    this.clipId = null;
   }
 
   /* -------------------------------------------------------------------------------------- */
@@ -584,6 +589,44 @@ export default class ViewState {
     } catch (e) {
       // Storage full or blocked: the lock still applies for this session
     }
+  }
+
+  /* -------------------------------------------------------------------------------------- */
+  /* Timeline                                                                                */
+  /* -------------------------------------------------------------------------------------- */
+
+  /**
+   * The clips selected (those still there, their chase too)
+   *
+   * @type {Array<Object>}
+   */
+  get clips() {
+    const timeline = this.show?.timeline;
+    if (!timeline) return [];
+    return this.clipIds.map((id) => timeline.clips.find((c) => c.id === id))
+      .filter((clip) => clip && timeline.chaseOf(clip));
+  }
+
+  /**
+   * The selected clip clicked last, else the last selected one (its panel shows), or null
+   *
+   * @type {?Object}
+   */
+  get clip() {
+    const { clips } = this;
+    return clips.find((c) => c.id === this.clipId) || clips[clips.length - 1] || null;
+  }
+
+  /**
+   * Selects clips (none clears the selection)
+   *
+   * @public
+   * @param {Array<Number>} ids
+   * @param {?Number} [last] the one clicked last (the last id by default)
+   */
+  selectClips(ids, last = ids[ids.length - 1] ?? null) {
+    this.clipIds = ids.map(Number);
+    this.clipId = last === null ? null : Number(last);
   }
 
   /* -------------------------------------------------------------------------------------- */

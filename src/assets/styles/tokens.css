@@ -47,6 +47,9 @@
   /* Curve editors' control points (scene fades, effect curves) */
   --curve-handle: #B6B7B5;
 
+  /* A timeline past its end: a dark shade over the rows (hard-light blend) */
+  --timeline-past-end: #0c0e0a7c;
+
   /* "Idle" surface: diagonal stripes over the panel shade, behind empty or resting areas
      (empty lists, the modifier strip, the group pool) */
   --idle-stripes: repeating-linear-gradient(

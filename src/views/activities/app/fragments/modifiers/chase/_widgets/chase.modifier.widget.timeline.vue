@@ -4,246 +4,192 @@
     class="widget_pool_timeline"
     :header="header"
   >
-    <uk-flex
-      col
+    <uk-timeline
+      ref="timeline"
       class="widget_pool_timeline_grid_wrapper"
+      stretch
+      :ticks="pool.actualDuration * pool.barSubDiv"
+      :ticks-per-bar="pool.barSubDiv"
+      :end="pool.duration * pool.barSubDiv"
+      :position="cursorTick"
+      @seek="seek"
     >
-      <div class="widget_pool_timeline_fold_btn">
-        <uk-button
-          v-model="folded"
-          style="width: 100%; height: 100%"
-          square
-          color="var(--accent-blue)"
-          toggleable
-          label="fold cues"
-          icon="hide"
-        />
-      </div>
-      <uk-flex
-        ref="scrollable"
-        class="widget_pool_timeline_grid_wrapper"
-      >
-        <uk-flex
-          col
-          class="widget_pool_timeline_items"
-        >
-          <!-- The lanes under their family's head, as in the cue pool -->
-          <template
-            v-for="section in sections"
-            :key="section.key"
-          >
-            <!-- A click folds or unfolds the family's lanes -->
-            <div
-              v-show="sectionShown(section)"
-              class="widget_pool_timeline_family"
-              :class="`timeline_family_${section.key}`"
-              :style="{ '--family': section.color }"
-              :title="familyFolded[section.key] ? `Show ${section.label}` : `Fold ${section.label}`"
-              @click="toggleFamily(section)"
-            >
-              <span
-                class="widget_pool_timeline_family_arrow"
-                :class="[masks.arrow, { open: !familyFolded[section.key] }]"
-              />
-              <span
-                class="widget_pool_timeline_family_icon"
-                :class="section.mask"
-              />
-              <h4 class="widget_pool_timeline_family_label">
-                {{ section.label }}
-              </h4>
-              <p
-                v-if="holderNames[section.key]"
-                class="widget_pool_timeline_family_now"
-                :title="`Now: ${holderNames[section.key]}`"
-              >
-                {{ holderNames[section.key] }}
-              </p>
-            </div>
-            <!-- The lane's cue, as the cue pool's row shows it -->
-            <div
-              v-for="lane in section.lanes"
-              v-show="laneShown(section, lane)"
-              :key="lane.index"
-              :ref="`cue-${lane.index}`"
-              class="widget_pool_timeline_item"
-              :style="{ '--family': section.color }"
-            >
-              <uk-cue-picture :picture="contentOf(lane.pool.cue).picture" />
-              <span class="widget_pool_timeline_item_label">
-                <span class="widget_pool_timeline_item_title">
-                  <span
-                    class="widget_pool_timeline_item_type"
-                    :class="masks[lane.pool.cue.type ? 'waveform' : 'mixer']"
-                  />
-                  <h4 class="widget_pool_timeline_item_text">
-                    {{ lane.pool.name }}
-                  </h4>
-                </span>
-                <p class="widget_pool_timeline_item_value">
-                  {{ contentOf(lane.pool.cue).summary }}
-                </p>
-              </span>
-            </div>
-          </template>
-        </uk-flex>
-        <div class="widget_pool_timeline_duration_floater">
-          <div
-            class="widget_pool_timeline_duration_overflow_overlay"
-            :style="computeDurationOverflowOverlayStyle()"
-          />
-          <div
-            ref="cursor"
-            class="widget_pool_timeline_cursor"
-            :style="computeCursorStyle()"
-            @mousedown="startDragCursor"
+      <template #corner>
+        <div class="widget_pool_timeline_fold_btn">
+          <uk-button
+            v-model="folded"
+            style="width: 100%; height: 100%"
+            square
+            color="var(--accent-blue)"
+            toggleable
+            label="fold cues"
+            icon="hide"
           />
         </div>
-        <uk-flex
-          style="height: fit-content; min-height: 100%"
-          col
+      </template>
+      <template #heads>
+        <!-- The lanes under their family's head, as in the cue pool -->
+        <template
+          v-for="section in sections"
+          :key="section.key"
         >
-          <uk-flex
-            class="widget_pool_timeline_grid_label_wrapper"
-            :style="computeRowStyle()"
-            @dblclick="resetZoom"
-            @mousedown="startZoom"
+          <!-- A click folds or unfolds the family's lanes -->
+          <div
+            v-show="sectionShown(section)"
+            class="widget_pool_timeline_family"
+            :class="`timeline_family_${section.key}`"
+            :style="{ '--family': section.color }"
+            :title="familyFolded[section.key] ? `Show ${section.label}` : `Fold ${section.label}`"
+            @click="toggleFamily(section)"
           >
-            <div
-              class="widget_pool_timeline_grid_label"
-              :style="computeRowStyle()"
-              @dblclick="resetZoom"
-              @mousedown="startZoom"
+            <span
+              class="widget_pool_timeline_family_arrow"
+              :class="[masks.arrow, { open: !familyFolded[section.key] }]"
             />
-            <div
-              v-for="bar in pool.actualDuration * 4"
-              :key="bar"
-              :style="{ left: `${cellWidth * 16 * (bar - 1)}px` }"
-              class="widget_pool_timeline_grid_label_bar"
+            <span
+              class="widget_pool_timeline_family_icon"
+              :class="section.mask"
+            />
+            <h4 class="widget_pool_timeline_family_label">
+              {{ section.label }}
+            </h4>
+            <p
+              v-if="holderNames[section.key]"
+              class="widget_pool_timeline_family_now"
+              :title="`Now: ${holderNames[section.key]}`"
             >
-              {{ Math.ceil((bar) / 4) }}.{{ (bar - 1) % 4 }}
-            </div>
-          </uk-flex>
-          <uk-flex
-            ref="grid"
-            col
-            style="flex: 1"
+              {{ holderNames[section.key] }}
+            </p>
+          </div>
+          <!-- The lane's cue, as the cue pool's row shows it -->
+          <div
+            v-for="lane in section.lanes"
+            v-show="laneShown(section, lane)"
+            :key="lane.index"
+            class="widget_pool_timeline_item"
+            :style="{ '--family': section.color }"
           >
-            <template
-              v-for="section in sections"
-              :key="section.key"
+            <uk-cue-picture :picture="contentOf(lane.pool.cue).picture" />
+            <span class="widget_pool_timeline_item_label">
+              <span class="widget_pool_timeline_item_title">
+                <span
+                  class="widget_pool_timeline_item_type"
+                  :class="masks[lane.pool.cue.type ? 'waveform' : 'mixer']"
+                />
+                <h4 class="widget_pool_timeline_item_text">
+                  {{ lane.pool.name }}
+                </h4>
+              </span>
+              <p class="widget_pool_timeline_item_value">
+                {{ contentOf(lane.pool.cue).summary }}
+              </p>
+            </span>
+          </div>
+        </template>
+      </template>
+      <template #rows="{ cell, tickAt }">
+        <template
+          v-for="section in sections"
+          :key="section.key"
+        >
+          <!-- Who holds the family over time, by the playback rules -->
+          <div
+            v-show="sectionShown(section)"
+            class="widget_pool_timeline_family_row"
+            :style="{ '--family': section.color }"
+          >
+            <div
+              v-for="(stretch, i) in holdersOf(section)"
+              :key="i"
+              class="widget_pool_timeline_holder"
+              :style="computeStretchStyle(stretch, cell)"
+              :title="`${section.label}: ${stretch.cue.name}`"
             >
-              <!-- Who holds the family over time, by the playback rules -->
+              <uk-cue-picture
+                small
+                :picture="contentOf(stretch.cue).picture"
+              />
+              <p class="widget_pool_timeline_holder_name">
+                {{ stretch.cue.name }}
+              </p>
+            </div>
+          </div>
+          <div
+            v-for="lane in section.lanes"
+            v-show="laneShown(section, lane)"
+            :key="lane.index"
+            :style="{ '--family': section.color }"
+            class="uk_timeline_row widget_pool_timeline_grid_row"
+            @dblclick="(e) => addCueItem(Math.floor(tickAt(e.clientX)), lane.pool)"
+          >
+            <div
+              :key="renderKey"
+              class="widget_pool_timeline_grid_row_sub"
+            >
               <div
-                v-show="sectionShown(section)"
-                class="widget_pool_timeline_family_row"
-                :style="[computeRowStyle(), { '--family': section.color }]"
+                v-for="(cueItem, itemIndex) in lane.pool.items"
+                :key="itemIndex"
+                class="widget_pool_timeline_item_cue"
+                :style="computeCueStyle(cueItem, cell)"
+                :title="itemTitle(cueItem)"
+                @dblclick.stop
               >
                 <div
-                  v-for="(stretch, i) in holdersOf(section)"
-                  :key="i"
-                  class="widget_pool_timeline_holder"
-                  :style="computeStretchStyle(stretch)"
-                  :title="`${section.label}: ${stretch.cue.name}`"
+                  class="widget_pool_timeline_item_cue_body"
+                  @contextmenu.prevent="deleteCueItem(lane.pool, cueItem)"
+                  @mousedown="(e) => startDragCue(e, cell, cueItem, lane.pool.items)"
                 >
-                  <uk-cue-picture
-                    small
-                    :picture="contentOf(stretch.cue).picture"
-                  />
-                  <p class="widget_pool_timeline_holder_name">
-                    {{ stretch.cue.name }}
-                  </p>
-                </div>
-              </div>
-              <uk-flex
-                v-for="lane in section.lanes"
-                v-show="laneShown(section, lane)"
-                :key="lane.index"
-                :style="[computeRowStyle(), { '--family': section.color }]"
-                class="widget_pool_timeline_grid_row"
-                @dblclick="(e) => addCueItem(e, lane.pool)"
-              >
-                <div
-                  :key="renderKey"
-                  class="widget_pool_timeline_grid_row_sub"
-                  style="width: 100%; position: relative; min-height: 1%"
-                  :style="{
-                    backgroundSize: `${cellWidth*16}px`
-                  }"
-                >
-                  <div
-                    v-for="(cueItem, itemIndex) in lane.pool.items"
-                    :key="itemIndex"
-                    :ref="`cue-${lane.index}-${itemIndex}`"
-                    class="widget_pool_timeline_item_cue"
-                    :style="computeCueStyle(cueItem)"
-                    :title="itemTitle(cueItem)"
-                    @dblclick.stop
+                  <svg
+                    class="widget_pool_timeline_item_cue_body_curve"
+                    width="100%"
+                    height="100%"
+                    :viewBox="curveViewBox(cueItem, cell)"
+                    preserveAspectRatio="none"
+                    xmlns="http://www.w3.org/2000/svg"
                   >
-                    <div
-                      class="widget_pool_timeline_item_cue_body"
-                      @contextmenu.prevent="deleteCueItem(lane.pool, cueItem)"
-                      @mousedown="(e) => startDragCue(
-                        e,
-                        `cue-${lane.index}-${itemIndex}`,
-                        cueItem, lane.pool.items
-                      )"
-                    >
-                      <svg
-                        class="widget_pool_timeline_item_cue_body_curve"
-                        width="100%"
-                        height="100%"
-                        :viewBox="curveViewBox(cueItem)"
-                        preserveAspectRatio="none"
-                        xmlns="http://www.w3.org/2000/svg"
-                      >
-                        <path :d="computeCueItemCurve(cueItem, lane.pool)" />
-                      </svg>
+                    <path :d="computeCueItemCurve(cueItem, lane.pool, cell)" />
+                  </svg>
 
-                      <uk-cue-picture
-                        class="widget_pool_timeline_item_cue_picture"
-                        :picture="contentOf(lane.pool.cue).picture"
-                      />
-                      <h4 class="widget_pool_timeline_item_cue_text">
-                        {{ cueItem.name }}
-                      </h4>
-                    </div>
-                    <!-- Stretches off stage: covered (striped), turned off (dimmed) -->
-                    <span
-                      v-for="(stretch, i) in coveredOf(cueItem)"
-                      :key="`c${i}`"
-                      class="widget_pool_timeline_item_covered"
-                      :style="computeStretchStyle(stretch, cueItem)"
-                    />
-                    <span
-                      v-if="offOf(cueItem) !== null"
-                      class="widget_pool_timeline_item_off"
-                      :style="computeStretchStyle({
-                        from: offOf(cueItem), to: cueItem.tick + cueItem.length,
-                      }, cueItem)"
-                    />
-                    <div
-                      class="widget_pool_timeline_item_cue_resize"
-                      @mousedown="(e) => startResizeCue(
-                        e,
-                        `cue-${lane.index}-${itemIndex}`,
-                        cueItem,
-                        lane.pool.items
-                      )"
-                    />
-                  </div>
+                  <uk-cue-picture
+                    class="widget_pool_timeline_item_cue_picture"
+                    :picture="contentOf(lane.pool.cue).picture"
+                  />
+                  <h4 class="widget_pool_timeline_item_cue_text">
+                    {{ cueItem.name }}
+                  </h4>
                 </div>
-              </uk-flex>
-            </template>
-          </uk-flex>
-        </uk-flex>
-      </uk-flex>
-    </uk-flex>
+                <!-- Stretches off stage: covered (striped), turned off (dimmed) -->
+                <span
+                  v-for="(stretch, i) in coveredOf(cueItem)"
+                  :key="`c${i}`"
+                  class="widget_pool_timeline_item_covered"
+                  :style="computeStretchStyle(stretch, cell, cueItem)"
+                />
+                <span
+                  v-if="offOf(cueItem) !== null"
+                  class="widget_pool_timeline_item_off"
+                  :style="computeStretchStyle({
+                    from: offOf(cueItem), to: cueItem.tick + cueItem.length,
+                  }, cell, cueItem)"
+                />
+                <div
+                  class="widget_pool_timeline_item_cue_resize"
+                  @mousedown="(e) => startResizeCue(e, cell, cueItem, lane.pool.items)"
+                />
+              </div>
+            </div>
+          </div>
+        </template>
+      </template>
+    </uk-timeline>
   </uk-widget>
 </template>
 
 <script>
 import { nextTick } from 'vue';
+import {
+  pointerSession, positionFor, lengthFor, roomFor,
+} from '@/views/components/uikit/timeline/timeline.gestures';
 import LiveMixin from '@/views/mixins/live.mixin';
 import {
   FAMILY_KEYS, familyIndex,
@@ -316,41 +262,14 @@ export default {
        * Widget header data
        */
       header: {
-        title: 'Timeline',
+        title: 'Sequence',
       },
-      /**
-       * Zooming amount
-       */
-      zoom: 0,
       /**
        * Fold cues flag (only display rows containing cue items)
        */
       folded: false,
       /**
-       * Holds reference to cue item movement / zoom drag start position
-       */
-      moveStart: 0,
-      /**
-       * Holds reference to zoom start position
-       */
-      zoomStart: 0,
-      /**
-       * Width of a cell. Will be recomputed depending on chase duration and zoom amount
-       */
-      cellWidth: 10,
-      /**
-       * Reference to timeline container width.
-       * Will be recomputed depending on chase duration and zoom amount
-       */
-      containerWidth: 0,
-      /**
-       * Scroll offset captured when the playhead cursor drag starts.
-       */
-      deltaCursor: 0,
-      /**
-       * Cleanup callbacks for any in-progress window-level drag session
-       * (cue drag/resize, cursor drag, zoom). Drained on unmount so we
-       * never leak listeners if the component is destroyed mid-drag.
+       * Cleanup callbacks of the item drags in flight (cue drag or resize), drained on unmount
        */
       activeSessions: [],
       /**
@@ -426,30 +345,22 @@ export default {
   watch: {
     'pool.duration': function poolDurationWatcher() {
       this.resetZoom();
-      this.computeRowStyle();
     },
     'pool.actualDuration': function poolActualDurationWatcher() {
       this.resetZoom();
-      this.computeRowStyle();
     },
     pool() {
+      this.resetZoom();
       this.forceReRender();
-      this.$refs.scrollable.$el.scroll(0, 0);
+      this.scrollHome();
     },
     folded() {
       this.forceReRender();
-      this.$refs.scrollable.$el.scroll(0, 0);
+      this.scrollHome();
     },
   },
-  mounted() {
-    this.zoom = 0;
-    this.computeRowStyle();
-    window.addEventListener('resize', this.handleWindowResize);
-  },
   beforeUnmount() {
-    window.removeEventListener('resize', this.handleWindowResize);
-    // Drain any drag/zoom session still in flight so its window listeners
-    // don't outlive this component.
+    // Drain any drag still in flight so its window listeners don't outlive this component
     this.activeSessions.slice().forEach((cleanup) => cleanup());
   },
   methods: {
@@ -527,21 +438,20 @@ export default {
       return result ? result.offAt : null;
     },
     /**
-     * Position and width of a stretch (ticks): on the timeline, or inside an item; a holder's in
-     * its cue's colour
+     * Position and width of a stretch (ticks): on the timeline, or inside an item
      *
      * @public
      * @param {Object} stretch `{ from, to, cue? }`
+     * @param {Number} cell pixels per tick
      * @param {?Object} [cueItem] the item it is drawn in
      * @returns {Object} css
      */
-    computeStretchStyle(stretch, cueItem = null) {
+    computeStretchStyle(stretch, cell, cueItem = null) {
       const origin = cueItem ? cueItem.tick : 0;
-      const style = {
-        left: `${(stretch.from - origin) * this.cellWidth}px`,
-        width: `${(stretch.to - stretch.from) * this.cellWidth}px`,
+      return {
+        left: `${(stretch.from - origin) * cell}px`,
+        width: `${(stretch.to - stretch.from) * cell}px`,
       };
-      return style;
     },
     /**
      * A time in ticks as the timeline's labels write it (bar.quarter)
@@ -577,79 +487,30 @@ export default {
       return lines.join('\n');
     },
     /**
-     * Window resize handler (kept as a bound method so it can be removed
-     * again in beforeUnmount - an inline arrow function couldn't be).
+     * Keeps a drag's cleanup until it ends or the widget goes
      *
      * @public
+     * @param {Function} start starts the session, given its end callback; returns its cleanup
      */
-    handleWindowResize() {
-      this.resetZoom();
-      this.computeRowStyle();
-    },
-    /**
-     * Starts a window-level mousemove/mouseup pointer session and takes care
-     * of removing both listeners on mouseup (or on component teardown).
-     * Centralises the add/remove-listener bookkeeping that used to be
-     * duplicated - and partly broken - across every drag/resize/zoom handler.
-     *
-     * @public
-     * @param {Function} onMove called with the mousemove event
-     * @param {Function} [onEnd] optional, called with the mouseup event
-     * @returns {Function} cleanup function, in case the caller needs to
-     *  cancel the session early
-     */
-    beginPointerSession(onMove, onEnd) {
-      const move = (e) => onMove(e);
-      // `up` and `cleanup` refer to each other: declare both before either runs
-      const listeners = {};
-      const cleanup = () => {
-        window.removeEventListener('mousemove', move);
-        window.removeEventListener('mouseup', listeners.up);
-        const idx = this.activeSessions.indexOf(cleanup);
-        if (idx !== -1) this.activeSessions.splice(idx, 1);
-      };
-      listeners.up = (e) => {
-        cleanup();
-        if (onEnd) onEnd(e);
-      };
-      const { up } = listeners;
-      window.addEventListener('mousemove', move);
-      window.addEventListener('mouseup', up);
+    trackSession(start) {
+      const cleanup = start(() => {
+        const index = this.activeSessions.indexOf(cleanup);
+        if (index !== -1) this.activeSessions.splice(index, 1);
+      });
       this.activeSessions.push(cleanup);
-      return cleanup;
     },
     /**
-     * Computes a cue item's position, width and color
+     * Computes a cue item's position and width
      *
      * @public
      * @param {Object} cue handle to cue item
-     * @returns {Object} css left position, width and background color
+     * @param {Number} cell pixels per tick
+     * @returns {Object} css left position and width
      */
-    computeCueStyle(cue) {
+    computeCueStyle(cue, cell) {
       return {
-        left: `${cue.tick * this.cellWidth}px`,
-        width: `${cue.length * this.cellWidth - 1}px`,
-      };
-    },
-    /**
-     * Computes row width and cell grid size based on duration and zoom amount
-     *
-     * @public
-     * @returns {Object} css background size and width
-     */
-    computeRowStyle() {
-      let minCellWidth = 10;
-      const cellWidth = minCellWidth + this.zoom * minCellWidth;
-      let containerWidth = cellWidth * this.pool.barSubDiv * this.pool.actualDuration;
-      if (this.$el && containerWidth < this.$el.offsetWidth) {
-        minCellWidth = this.$el.offsetWidth / (this.pool.barSubDiv * this.pool.actualDuration);
-      }
-      this.cellWidth = Math.round(Math.max(cellWidth, minCellWidth));
-      containerWidth = this.cellWidth * this.pool.barSubDiv * this.pool.actualDuration;
-      this.containerWidth = containerWidth;
-      return {
-        backgroundSize: `${this.cellWidth}px`,
-        width: `${this.containerWidth}px`,
+        left: `${cue.tick * cell}px`,
+        width: `${cue.length * cell - 1}px`,
       };
     },
     /**
@@ -657,10 +518,11 @@ export default {
      *
      * @public
      * @param {Object} cueItem
+     * @param {Number} cell pixels per tick
      * @returns {String}
      */
-    curveViewBox(cueItem) {
-      return `0 0 ${this.cellWidth * cueItem.length || 1} ${CURVE_HEIGHT}`;
+    curveViewBox(cueItem, cell) {
+      return `0 0 ${cell * cueItem.length || 1} ${CURVE_HEIGHT}`;
     },
     /**
      * Computes cue item curve as svg path data: x in item pixels, y over CURVE_HEIGHT units that
@@ -669,11 +531,12 @@ export default {
      * @public
      * @param {Object} cueItem
      * @param {Object} lane the cue's lane in the chase (an edge continuing across the loop is flat)
+     * @param {Number} cell pixels per tick
      * @returns {String|null}
      */
-    computeCueItemCurve(cueItem, lane) {
+    computeCueItemCurve(cueItem, lane, cell) {
       const cue = cueItem.handle;
-      const width = this.cellWidth * cueItem.length;
+      const width = cell * cueItem.length;
       const h = CURVE_HEIGHT;
       const { lengthMS } = cueItem;
       if (!cue || !cue.fadeIn || !(lengthMS > 0) || !(width > 0)) return null;
@@ -702,61 +565,44 @@ export default {
         : ` L ${n(width)},0 L ${n(width)},${h}`;
       return `${d} Z`;
     },
-
     /**
-     * Computes timeline's cursor position
+     * The chase's playhead, in ticks (read live by the timeline's playhead)
      *
      * @public
-     * @returns {Object} css left position styling
+     * @returns {Number}
      */
-    computeCursorStyle() {
-      return {
-        left: `${this.live(this.pool.elapsedPerc) * (this.pool.duration * this.cellWidth * this.pool.barSubDiv)}px`,
-      };
+    cursorTick() {
+      return (Number(this.pool.elapsedPerc) || 0) * this.pool.duration * this.pool.barSubDiv;
     },
     /**
-     * Computes duration overflow overlay width and position
+     * The ruler pressed or the playhead dragged: a playing chase goes on from there
      *
      * @public
+     * @param {Number} tick
      */
-    computeDurationOverflowOverlayStyle() {
-      return {
-        left: `${this.cellWidth * 16 * (this.pool.duration * 4)}px`,
-        width: `${this.cellWidth * 16 * (this.pool.actualDuration - this.pool.duration) * 4}px`,
-      };
+    seek(tick) {
+      if (!this.pool.state) return;
+      const end = this.pool.duration * this.pool.barSubDiv;
+      this.pool.seek(Math.min(Math.floor(tick), end - 1) * this.pool.tickDuration);
+      this.$liveTicker.bump();
     },
     /**
-     * Resets timeline zoom value to zero
+     * Resets the timeline's zoom
      *
      * @public
      */
     resetZoom() {
-      this.zoom = 0;
+      if (this.$refs.timeline) this.$refs.timeline.resetZoom();
       this.forceReRender();
     },
     /**
-     * Initiates zooming procedure
+     * Scrolls back to the start
      *
      * @public
-     * @param {Object} e mousedown event
      */
-    startZoom(e) {
-      this.$utils.setCapture(e.currentTarget, 'row-resize');
-      this.moveStart = e.clientY;
-      this.zoomStart = this.zoom;
-      this.beginPointerSession((moveEvent) => this.handleZoom(moveEvent));
-    },
-    /**
-     * Handles zooming procedure
-     *
-     * @public
-     * @param {Object} e mousemove event
-     */
-    handleZoom(e) {
-      this.zoom = Math.max(
-        this.zoomStart + (this.moveStart - e.clientY) / this.$el.clientHeight,
-        0,
-      );
+    scrollHome() {
+      const el = this.$refs.timeline && this.$refs.timeline.scrollElement();
+      if (el) el.scroll(0, 0);
     },
     /**
      * Deletes a cue item from the selected chase's cue item pool
@@ -769,24 +615,19 @@ export default {
       cueItemPool.delete(cueItem);
     },
     /**
-     * Adds a cue item to the selected chase's cue item pool
+     * Adds a cue item to a lane at a tick, up to the next item
      *
      * @public
-     * @param {Object} e click event
+     * @param {Number} tick where it starts
      * @param {Object} cueItemPool handle to cue item pool
      */
-    addCueItem(e, cueItemPool) {
-      const gridEl = this.$refs.grid.$el;
-      const gridElBox = gridEl.getBoundingClientRect();
-      const leftOffset = gridEl.scrollLeft - gridElBox.left;
-      const tick = Math.floor((e.clientX + leftOffset) / this.cellWidth);
+    addCueItem(tick, cueItemPool) {
       // An effect's item lasts its Duration; a scene's fits its fades (a bar at least)
       const { cue } = cueItemPool;
       const bars = cue.type === 0
         ? Math.max(1, Math.ceil(cue.fadeIn.duration + cue.fadeOut.duration))
         : cue.duration;
-      const requestedDuration = bars * this.pool.barSubDiv;
-      const tickDuration = this.computeAvailableLength(tick, requestedDuration, cueItemPool.items);
+      const tickDuration = roomFor(tick, bars * this.pool.barSubDiv, cueItemPool.items);
       cueItemPool.addRaw({
         tickStart: tick,
         tickDuration,
@@ -794,182 +635,39 @@ export default {
       });
     },
     /**
-     * Cue resizing procedure initialisation
+     * An item's right edge dragged: it is resized up to the next item
      *
      * @public
-     * @param {Object} e mousedown event
-     * @param {String} ref cue reference string
-     * @param {Object} handle handle to cue instance to be resized
-     * @param {Array} neighbours list of cue items adjacent to the cue item being resized
+     * @param {MouseEvent} e mousedown event
+     * @param {Number} cell pixels per tick
+     * @param {Object} cueItem the item resized
+     * @param {Array} neighbours its lane's items
      */
-    startResizeCue(e, ref, handle, neighbours) {
-      const cueEl = this.$refs[ref] && this.$refs[ref][0];
-      if (!cueEl) return;
+    startResizeCue(e, cell, cueItem, neighbours) {
       this.$utils.setCapture(e.currentTarget, 'col-resize');
-      const ctx = {
-        moveStart: e.clientX - cueEl.getBoundingClientRect().width,
-        snapWidth: this.cellWidth,
-        cue: handle,
-        neighbours,
-      };
-      this.beginPointerSession((moveEvent) => this.resizeCue(moveEvent, ctx));
+      const moveStart = e.clientX - cueItem.length * cell;
+      this.trackSession((end) => pointerSession((ev) => {
+        const requested = Math.floor((ev.clientX - moveStart) / cell);
+        // 0 is legitimate (no room at all): never `||` it away
+        cueItem.length = Math.max(lengthFor(requested, cueItem, neighbours), 0);
+      }, end));
     },
     /**
-     * Cue resizing procedure
+     * An item's body dragged: it moves along its lane, never over another item
      *
      * @public
-     * @param {Object} e mousemove event
-     * @param {Object} ctx context object holding references necessary for resize operation
+     * @param {MouseEvent} e mousedown event
+     * @param {Number} cell pixels per tick
+     * @param {Object} cueItem the item moved
+     * @param {Array} neighbours its lane's items
      */
-    resizeCue(e, ctx) {
-      const moveOffset = e.clientX - ctx.moveStart;
-      const requestedLength = Math.floor(moveOffset / ctx.snapWidth);
-      // NB: computeCueResizeCollision can legitimately return 0 (no room at
-      // all) - don't `|| requestedLength` that away, it would let the cue
-      // overlap its neighbour.
-      ctx.cue.length = Math.max(
-        this.computeCueResizeCollision(requestedLength, ctx.cue, ctx.neighbours),
-        0,
-      );
-    },
-    /**
-     * Cue dragging procedure initialisation
-     *
-     * @public
-     * @param {Object} e mousedown event
-     * @param {String} ref cue reference string
-     * @param {Object} handle handle to cue instance to be resized
-     * @param {Array} neighbours list of cue items adjacent to the cue item being dragged
-     */
-    startDragCue(e, ref, handle, neighbours) {
-      // TODO: find a way to successfully use setCapture with right click enabled
-      // this.$utils.setCapture(e.currentTarget, "grab");
-      const cueEl = this.$refs[ref] && this.$refs[ref][0];
-      if (!cueEl) return;
-      const ctx = {
-        startX: e.clientX - cueEl.offsetLeft,
-        snapWidth: this.cellWidth,
-        cue: handle,
-        neighbours,
-      };
-      this.beginPointerSession((moveEvent) => this.dragCue(moveEvent, ctx));
-    },
-    /**
-     * Cue dragging procedure
-     *
-     * @public
-     * @param {Object} e mousemove event
-     * @param {Object} ctx context object holding references necessary for drag operation
-     */
-    dragCue(e, ctx) {
-      const moveOffset = e.clientX - ctx.startX;
-      const requestedTick = Math.floor(moveOffset / ctx.snapWidth);
-      // Collision resolution only needs to run once per move event - the
-      // previous version ran it twice and, since 0 is a valid resolved
-      // tick, `|| tick` could silently discard a correct collision result.
-      const resolvedTick = this.computeCuePositionCollision(
-        requestedTick,
-        ctx.cue.length,
-        ctx.cue,
-        ctx.neighbours,
-      );
-      ctx.cue.tick = Math.max(resolvedTick, 0);
-    },
-    /**
-     * Cursor dragging procedure initialisation
-     *
-     * @public
-     */
-    startDragCursor() {
-      const { scrollLeft } = this.$refs.scrollable.$el;
-      this.deltaCursor = scrollLeft;
-      this.$utils.setCapture(this.$refs.cursor, 'col-resize');
-      this.beginPointerSession((moveEvent) => this.dragCursor(moveEvent));
-    },
-    /**
-     * Cursor dragging procedure
-     *
-     * @public
-     * @param {Object} e mousemove event
-     */
-    dragCursor(e) {
-      const time = (e.clientX + this.deltaCursor) * (this.pool.tickDuration / this.cellWidth) - 50;
-      this.pool.update(time);
-    },
-    /**
-     * Computes a cue item's position after resolving collisions with its
-     * neighbours: if the requested tick overlaps a neighbour, the cue snaps
-     * to whichever free side of that neighbour is closer, then falls back to
-     * "after the furthest neighbour" if that slot is itself occupied
-     * (chain-collision case).
-     *
-     * @public
-     * @param {Number} tick tick number to which the cue item should be moved
-     * @param {Number} length width of the cue item being moved
-     * @param {Object} cue handle to cue item instance being moved
-     * @param {Array} neighbours list of cue items adjacent to the cue item being dragged
-     * @returns {Number} new cue item tick value
-     */
-    computeCuePositionCollision(tick, length, cue, neighbours) {
-      const requestedTick = Math.max(tick, 0);
-      const requestedEnd = requestedTick + length;
-      const others = neighbours.filter((n) => n !== cue);
-
-      const collision = others.find(
-        (n) => requestedTick < n.tick + n.length && requestedEnd > n.tick,
-      );
-      if (!collision) return requestedTick;
-
-      const positionBefore = Math.max(0, collision.tick - length);
-      const positionAfter = collision.tick + collision.length;
-      let newPosition = Math.abs(positionBefore - requestedTick)
-        <= Math.abs(positionAfter - requestedTick)
-        ? positionBefore
-        : positionAfter;
-
-      const stillColliding = others.some(
-        (n) => newPosition < n.tick + n.length && newPosition + length > n.tick,
-      );
-      if (stillColliding) {
-        // Chain collision - simplest correct fallback is to place the cue
-        // right after the furthest-reaching neighbour.
-        newPosition = others.reduce((furthest, n) => Math.max(furthest, n.tick + n.length), 0);
-      }
-
-      return newPosition;
-    },
-    /**
-     * Computes the maximum allowable length for a cue item during resizing
-     * to avoid collisions with neighbouring items.
-     *
-     * @public
-     * @param {Number} desiredLength width that the cue item is being resized to
-     * @param {Object} cue handle to cue item instance being resized
-     * @param {Array} neighbours list of cue items adjacent to the cue item being resized
-     * @returns {Number} maximum allowable length for the cue item
-     */
-    computeCueResizeCollision(desiredLength, cue, neighbours) {
-      return neighbours
-        .filter((n) => n !== cue && n.tick > cue.tick)
-        .reduce((maxLength, n) => Math.min(maxLength, n.tick - cue.tick), desiredLength);
-    },
-    /**
-     * Determines the maximum allowable length for a new cue item at a
-     * specific tick position without colliding with any existing cue items.
-     *
-     * @public
-     * @param {Number} tick cue item's starting tick position
-     * @param {Number} requestedLength desired cue item's length in ticks
-     * @param {Array} neighbours list of existing cue items
-     * @returns {Number} maximum allowable length for the new cue item
-     */
-    computeAvailableLength(tick, requestedLength, neighbours) {
-      return neighbours
-        .filter((n) => n.tick <= tick + requestedLength && tick < n.tick + n.length)
-        .reduce((available, n) => {
-          const availableSpace = n.tick - tick;
-          return availableSpace >= 0 && availableSpace < available ? availableSpace : available;
-        }, requestedLength);
+    startDragCue(e, cell, cueItem, neighbours) {
+      if (e.button !== 0) return;
+      const startX = e.clientX - cueItem.tick * cell;
+      this.trackSession((end) => pointerSession((ev) => {
+        const requested = Math.floor((ev.clientX - startX) / cell);
+        cueItem.tick = Math.max(positionFor(requested, cueItem.length, cueItem, neighbours), 0);
+      }, end));
     },
     /**
      * Force full component re-render (bumps renderKey to remount the grid
@@ -993,30 +691,6 @@ export default {
   width: 100%;
   position: relative;
 }
-.widget_pool_timeline_grid_wrapper {
-  position: relative;
-  height: 100%;
-  width: 100%;
-  overflow: auto;
-  background: var(--primary-light);
-}
-.widget_pool_timeline_grid_wrapper:nth-child(1) {
-  overflow: hidden;
-}
-.widget_pool_timeline_items {
-  display: flex;
-  z-index: 10;
-  background: var(--primary-light);
-  min-width: 180px;
-  max-width: 180px;
-  flex-direction: column;
-  border-right: 1px solid var(--primary-dark);
-  position: sticky;
-  left: 0px;
-  padding-top: 25px;
-  height: fit-content;
-  min-height: 100%;
-}
 /* A lane's head: its cue as the cue pool's row shows it */
 .widget_pool_timeline_item {
   display: flex;
@@ -1029,15 +703,9 @@ export default {
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
-  min-width: 180px;
-  max-width: 180px;
   min-height: var(--row-height-tall);
   /* Its family's accent along its left edge */
   box-shadow: inset 3px 0 0 var(--family);
-  position: sticky;
-  left: 0px;
-  z-index: 10;
-  border-right: 1px solid var(--primary-dark) !important;
   border-bottom: 1px solid var(--primary-dark) !important;
 }
 .widget_pool_timeline_item_label {
@@ -1074,82 +742,6 @@ export default {
 }
 .disabled h4 {
   color: var(--secondary-light);
-}
-.widget_pool_timeline_grid {
-  position: relative;
-  background: var(--primary-light);
-  width: 100%;
-  height: 100%;
-}
-.widget_pool_timeline_cursor {
-  width: 2px;
-  background: var(--accent-maroon);
-  position: absolute;
-  height: 100%;
-  margin-top: 12px; /* lines the cursor up with the grid (fixed) */
-  z-index: 30;
-  opacity: .8;
-}
-.widget_pool_timeline_cursor:hover, .widget_pool_timeline_cursor:active {
-  opacity: 1;
-}
-.widget_pool_timeline_cursor:before {
-  position: absolute;
-  content: "";
-  box-sizing: content-box;
-  width: 10px;
-  height: 10px;
-  background:
-    linear-gradient(
-      45deg,
-      transparent 0%,
-      transparent 50%,
-      var(--accent-maroon) 50%,
-      var(--accent-maroon) 100%
-    );
-  z-index: 10;
-  transform: rotate(45deg);
-  left: -5px;
-  cursor: pointer;
-}
-.widget_pool_timeline_cursor:active:before {
-  cursor: move !important;
-}
-.widget_pool_timeline_grid_row {
-  border-bottom: 1px solid var(--primary-dark);
-  background: var(--secondary-darker);
-  background-image:
-    linear-gradient(
-      to right,
-      var(--primary-dark) 0,
-      var(--primary-dark) 1px,
-      transparent 1px,
-      transparent 100%
-    ) !important;
-  background-size: 10px 100%;
-  background-position: 0px !important;
-  min-width: 100%;
-  min-height: var(--row-height-tall);
-  flex: 1;
-}
-.widget_pool_timeline_grid_label {
-  position: absolute;
-  min-height: 12px !important;
-  height: 12px;
-  top: 12px;
-  background-position: 0px !important;
-  background-image:
-    linear-gradient(
-      to right,
-      var(--secondary-dark) 0,
-      var(--secondary-dark) 1px,
-      transparent 1px,
-      transparent 100%
-    ) !important;
-  z-index: 0;
-}
-.widget_pool_timeline_grid_row:nth-child(odd) {
-  background: var(--primary-light-alt);
 }
 /* An item: tinted with its family's accent, its cue's picture and name over its fade curve */
 .widget_pool_timeline_item_cue {
@@ -1197,76 +789,6 @@ export default {
   white-space: nowrap;
   font-family: roboto-medium;
 }
-.widget_pool_timeline_grid_label_bar {
-  font-family: Roboto-medium;
-  color: var(--secondary-lighter);
-  font-size: var(--font-sm);
-  position: absolute;
-  padding: var(--space-1) var(--space-4);
-  height: 100%;
-  border-left: 1px solid var(--secondary-light);
-  z-index: -1;
-  pointer-events: none;
-  line-height: 5px;
-  top: 5px;
-  box-sizing: content-box;
-}
-.widget_pool_timeline_fold_btn {
-  min-width: 180px;
-  max-width: 180px;
-  height: 25px;
-  position: absolute;
-  opacity: 1 !important;
-  top: 0px;
-  left: 0px;
-  z-index: 10;
-  background: var(--primary-light);
-  border-bottom: 1px solid var(--primary-dark);
-  border-right: 1px solid var(--primary-dark);
-}
-.widget_pool_timeline_grid_label_wrapper {
-  position: sticky;
-  top: 0px;
-  z-index: 20;
-  min-height: 25px;
-  background-color: var(--primary-lighter-alt) !important;
-  border-bottom: 1px solid var(--primary-dark);
-  cursor: zoom-in;
-  overflow: hidden;
-}
-.widget_pool_timeline_grid_label_wrapper:active {
-  cursor: row-resize;
-}
-.widget_pool_timeline_duration_overflow_overlay:before {
-  position: absolute;
-  content: "";
-  width: 10px;
-  height: 10px;
-  z-index: 10;
-  transform: rotate(45deg);
-  background: rgba(231, 231, 231, 0.281);
-  margin-left: -6px;
-  top: 2px;
-  cursor: pointer;
-}
-.widget_pool_timeline_duration_overflow_overlay {
-  height: 100%;
-  background: #0c0e0a7c;
-  mix-blend-mode: hard-light;
-  position: absolute;
-  top: 0px;
-  z-index: 30;
-  cursor: unset !important;
-  pointer-events: none;
-  border-left: 1px dashed rgba(231, 231, 231, 0.281);
-}
-.widget_pool_timeline_duration_floater {
-  position: sticky;
-  top: 0px;
-  height: 100%;
-  width: 100%;
-  z-index: 5;
-}
 .widget_pool_timeline_item_cue_body_curve {
   position: absolute;
   left: 0;
@@ -1282,30 +804,17 @@ export default {
 .widget_pool_timeline_item_cue_body_curve path {
   vector-effect: non-scaling-stroke;
 }
-.widget_pool_timeline_grid_row_sub {
-  background-image: linear-gradient(
-    to right,
-    var(--secondary-light) 1px,
-    var(--secondary-light) 1px,
-  #fff0 1px,
-  #fff0 100%
-  ) !important;
-  background-size: 160px;
-}
 /* A family's head, on both sides at the same fixed height (it is part of the rows' pitch) */
 .widget_pool_timeline_family {
   display: flex;
   align-items: center;
   gap: var(--space-2);
   flex: none;
-  min-width: 180px;
-  max-width: 180px;
   height: 24px;
   padding: 0 var(--space-4);
   cursor: pointer;
   box-sizing: border-box;
   background: var(--primary-dark-alt);
-  border-right: 1px solid var(--primary-dark);
   border-bottom: 1px solid var(--primary-dark);
   /* Its family's accent along its left edge */
   box-shadow: inset 3px 0 0 var(--family);
@@ -1398,5 +907,18 @@ export default {
   background: var(--primary-light);
   opacity: calc(1 - var(--opacity-dimmed));
   pointer-events: none;
+}
+/* The fold button fills the timeline's corner */
+.widget_pool_timeline_fold_btn {
+  width: 100%;
+  height: 100%;
+}
+/* A lane's items, over its row's grid lines, the row's height */
+.widget_pool_timeline_grid_row {
+  display: flex;
+}
+.widget_pool_timeline_grid_row_sub {
+  position: relative;
+  flex: 1;
 }
 </style>

@@ -16,7 +16,7 @@
              WebGL state survives a switch. Program's regions are hidden, not unmounted -->
         <uk-flex
           class="top_fragments"
-          :class="{ full: !program }"
+          :class="{ full: inConsole }"
           :style="{ '--patch-bay-width': `${patchBayWidth}px` }"
         >
           <app-live-region :shown="program">
@@ -37,24 +37,39 @@
           <!-- Mounted on its first visit, then hidden like Program's panels: switching back is
                instant and its widgets don't refresh while hidden -->
           <app-live-region
+            v-if="timelineVisited"
+            :shown="inTimeline"
+          >
+            <timeline-arrangement
+              v-show="inTimeline"
+              class="mode_panel"
+            />
+          </app-live-region>
+          <app-live-region
             v-if="consoleVisited"
             :shown="inConsole"
           >
             <console-fragment
               v-show="inConsole"
-              class="console_area"
+              class="mode_panel"
             />
           </app-live-region>
           <visualizer />
         </uk-flex>
-        <!-- The border between the top panels and the modifier strip: drag it to share the
-             height -->
+        <!-- The border between the top panels and the modifier strip (Timeline: the clip
+             panel, always there so the visualizer keeps its size): drag it to share the height -->
         <uk-resize-handle
-          v-show="program"
+          v-show="program || inTimeline"
           axis="y"
         />
         <app-live-region :shown="program">
           <modifier v-show="program" />
+        </app-live-region>
+        <app-live-region
+          v-if="timelineVisited"
+          :shown="inTimeline"
+        >
+          <timeline-clip v-show="inTimeline" />
         </app-live-region>
       </uk-flex>
     </uk-flex>
@@ -89,6 +104,8 @@ import Visualizer from './fragments/visualizer/visualizer.fragment.vue';
 import Modifier from './fragments/modifiers/modifier.fragment.vue';
 import ModeRail from './fragments/rail/rail.fragment.vue';
 import ConsoleFragment from './fragments/console/console.fragment.vue';
+import TimelineArrangement from './fragments/timeline/timeline.arrangement.vue';
+import TimelineClip from './fragments/timeline/timeline.clip.vue';
 import AppLiveRegion from './app.live.region.vue';
 
 import PopupSplash from './_popups/popup.splash.vue';
@@ -110,6 +127,8 @@ export default {
     Modifier,
     ModeRail,
     ConsoleFragment,
+    TimelineArrangement,
+    TimelineClip,
     AppLiveRegion,
     PopupSplash,
     ErrorPopup,
@@ -148,6 +167,10 @@ export default {
        * Whether Console has been shown (it is mounted from then on)
        */
       consoleVisited: this.$view.mode === 'console',
+      /**
+       * Whether Timeline has been shown (it is mounted from then on)
+       */
+      timelineVisited: this.$view.mode === 'timeline',
     };
   },
   computed: {
@@ -168,6 +191,14 @@ export default {
       return this.$view.mode === 'console';
     },
     /**
+     * Whether Timeline is the mode
+     *
+     * @type {Boolean}
+     */
+    inTimeline() {
+      return this.$view.mode === 'timeline';
+    },
+    /**
      * Error popup display state (stays open across a show load)
      */
     errorPopupState: modal('app.error', 'app', true),
@@ -182,6 +213,9 @@ export default {
      */
     inConsole(shown) {
       if (shown) this.consoleVisited = true;
+    },
+    inTimeline(shown) {
+      if (shown) this.timelineVisited = true;
     },
     '$view.mode': function dropHiddenFocus() {
       const focused = document.activeElement;
@@ -293,14 +327,15 @@ export default {
   max-height: calc(100% + var(--header-height) - 280px);
   height: calc(100% + var(--header-height) - 280px);
 }
-/* Console (and Timeline later): the row takes the whole height, whatever the border's drag */
+/* Console: the row takes the whole height, whatever the border's drag */
 .top_fragments.full {
   min-height: 100% !important;
   max-height: 100% !important;
   height: 100% !important;
 }
-/* The console takes 60 % beside the visualizer, and the whole row when the visualizer hides */
-.console_area {
+/* The console or the timeline takes 60 % beside the visualizer, and the whole row when the
+   visualizer hides */
+.mode_panel {
   flex: 1 0 60%;
   min-width: 0;
 }

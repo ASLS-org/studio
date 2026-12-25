@@ -67,6 +67,29 @@ export default {
     WidgetPoolTimeline,
   },
   mixins: [colorMixin, KeysMixin],
+  props: {
+    /**
+     * The chase to edit (default: the chase in view)
+     */
+    editChase: {
+      type: Object,
+      default: null,
+    },
+    /**
+     * Its group (default: the group in view)
+     */
+    editGroup: {
+      type: Object,
+      default: null,
+    },
+    /**
+     * Whether Delete deletes the chase (not in the Timeline's clip panel)
+     */
+    deletable: {
+      type: Boolean,
+      default: true,
+    },
+  },
   data() {
     return {
       triggerOptions: ['Loop', 'One Shot'],
@@ -80,7 +103,7 @@ export default {
      * @type {?Object}
      */
     group() {
-      return this.$view.group;
+      return this.editGroup || this.$view.group;
     },
     /**
      * Chase in view, or null
@@ -88,7 +111,7 @@ export default {
      * @type {?Object}
      */
     chase() {
-      return this.$view.chase;
+      return this.editChase || this.$view.chase;
     },
   },
   methods: {
@@ -101,7 +124,7 @@ export default {
      * @returns {Boolean} whether the key was handled
      */
     handleKeys(e) {
-      if ((e.key === 'Backspace' || e.key === 'Delete') && this.chase) {
+      if ((e.key === 'Backspace' || e.key === 'Delete') && this.chase && this.deletable) {
         this.group.chasePool.delete(this.chase);
         return true;
       }
