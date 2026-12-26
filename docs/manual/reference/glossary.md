@@ -64,7 +64,7 @@ The terms this manual uses, in alphabetical order.
 | **Section** | A row of the group pool: one chase per group started together, named and coloured in the Sections column; in order, your show's running order. [Sections](/programming/playback#sections) |
 | **Sequence** | The chase view's lanes of cue items along bars, where a chase is edited. [Chases](/programming/chases#the-sequence) |
 | **Shot** | A view of the stage on the timeline's camera lane, held by the 3D view's camera for as long as it lasts; the camera moves between shots, or cuts where they touch. [The Timeline](/programming/timelines#the-camera-lane) |
-| **Showfile** | A show saved as a file (`.json`): everything you programmed, for the web and desktop versions. [Showfiles](/rig/showfiles) |
+| **Showfile** | A show saved as a file (`.asls`): everything you programmed, with its songs and imported fixtures, for the web and desktop versions. [Showfiles](/rig/showfiles) |
 | **Snap** | A console key: while held, the **Fade master** acts as 0, so the looks you switch change at once. [Timing changes live](/interface/console#timing-changes-live) |
 | **Spread** | Values spaced evenly across several fixtures, in the order you picked them: beams fanning along a path, a colour gradient, rising dimmers. [Spreading values](/programming/playback#spreading-values) |
 | **Target** | What a console widget plays: a cue, a chase, a section, GO or Back, a group's knob, Isolate or Blackout, the grand master, DBO, Play/Pause, Tap, the BPM or the timeline. [The Console](/interface/console#playing-the-console) |

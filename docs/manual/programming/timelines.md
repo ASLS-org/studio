@@ -100,7 +100,7 @@ after the other. While a file is read, the lane shows where it goes and what Stu
 (**Decoding…**, **Finding the tempo…**); then its **audio clip** appears, as long as the song,
 drawing its waveform.
 
-Studio keeps the file on this computer, not in the showfile
+Studio keeps the file on this computer and puts it in the file when you export the show
 ([Showfiles](/rig/showfiles#songs-in-a-show)). A file that isn't audio is reported by name.
 
 ### Audio Clips
