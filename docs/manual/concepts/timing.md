@@ -27,6 +27,17 @@ over 2 bars, one hue cycle every 4 s. *Ballyhoo* has **Freq** 2 over 2 bars: two
 twice as fast. The chase *Story* lasts 8 bars, 16 s. At 60 BPM, every one of those takes twice as
 long, and the cues still change on the same beats.
 
+## Changing the Tempo
+
+The tempo is the show's **BPM**, set in the toolbar, with **Tap Tempo** or from the console. While
+the timeline plays with a [tempo lane](/programming/timelines#the-tempo-lane), the lane sets it
+instead, and the show gets its own BPM back when the timeline stops.
+
+Whenever the tempo changes while things play, by hand or along the tempo lane, everything goes on
+from where it is at the new speed. A chase carries on from the bar it is at, an effect from the
+point of its cycle, a fade from the level it reached. Nothing jumps. At 120 BPM, a chase 2 bars
+into a 4-bar pass that drops to 60 BPM plays its third bar in 4 s instead of 2.
+
 ## Starting on the Bar
 
 When you start a chase, its **Quantize** decides when it actually begins: on the next bar

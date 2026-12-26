@@ -7,11 +7,11 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 | Module | Role |
 |---|---|
 | `visualizer.js` | renderer, camera, orbit controls, render-on-demand loop, show settings (haze, light, stage, camera, Home), device settings, Stats (FPS, MS, DRAWS) |
-| `scene_manager.js` | singleton `THREE.Scene` |
+| `scene_manager.js` | singleton `THREE.Scene`; its matrices are updated once per drawn frame (`SceneManager.updateMatrixWorld`, `matrixWorldAutoUpdate` off), hidden objects skipped |
 | `animation_manager.js` | singleton rAF loop for render-side animations (separate from `Live`) |
 | `model_instancer.js` | GLTF/Draco preloading from `public/visualizer/models/model_list.json` (the moving head model whose base, yoke and head parts `fixture_meshes.js` uses); exports the shared `dracoLoader` |
 | `fixture_renderer.js` | one `GeometryFixture` per patched fixture from `Show.patchSnapshot` (OFL trees synthesized); decodes universe frames; gizmo handles |
-| `geometry_fixture.js` | fixture drawn from a geometry tree (GDTF, or synthesized): axes, per-node decoding with inheritance, lit cells (one instanced mesh), up to 8 clustered projector rows, 1 mm rows for glow-only cells, up to 4 spill rows per fixture for them (surfaces only: texel 12.z skips haze, glow and guides); bodies in shared instanced pools, one per shape (4096 slots) or per GDTF mesh (`type|file|folder`, 16 slots doubling, disposed when empty); `setModelLevel` swaps pieces between them |
+| `geometry_fixture.js` | fixture drawn from a geometry tree (GDTF, or synthesized): axes, per-node decoding with inheritance, lit cells and dark lenses (one instanced mesh: lenses first, then cells), up to 8 clustered projector rows, 1 mm rows for glow-only cells, up to 4 spill rows per fixture for them (surfaces only: texel 12.z skips haze, glow and guides); bodies in shared instanced pools, one per shape (4096 slots) or per GDTF mesh (`type|file|folder`, 16 slots doubling, disposed when empty); `setModelLevel` swaps pieces between them |
 | `fixture_shapes.js` | pure: body role and shape per node (GDTF primitive, else role), synthesized trees for OFL fixtures (moving heads keep the bundled model's proportions, pivot at the origin), mesh detail per quality level (`modelDetail`: detail order and triangle budget) |
 | `fixture_meshes.js` | unit meshes per body shape (box, cylinder, sphere, conventional, scanner, base, yoke, head), GDTF axes, built on first use |
 | `fixture_models.js` | GDTF fixture meshes from the imported file (patch entry `models`): glTF or 3DS (texture maps skipped) baked into one unit-box geometry in GDTF axes with its centre, cached per `type|file|folder` |
@@ -25,8 +25,10 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 | `controls.js` | TransformControls (translate/rotate) for fixture placement. `Visualizer.warmUp()` draws one frame with a fixture selected at boot, so the gizmo and selection box programs never compile mid-show |
 | `outline.js` | screen-space outlines, after the lighting, only while `FixtureRenderer.hasHighlight` and never at Guides (it stalls software rendering when an effect starts; labels show the selection there): each body pool's `highlight` attribute (`selected + 2 × hovered`) drives a mask companion in the outline's own scene; bodies' depth, silhouettes and visible parts into a 4× multisampled target, then an anti-aliased edge composite (selected 2 px orange on top, hovered 1.5 px in `setHoverColor`, 35 % where hidden) |
 | `camera_moves.js` | the camera's only moves besides orbit, pan and zoom: views of the view gizmo, Home (audience side, 3/4 from above), Frame (fixtures' bounds along the current direction); one swing around the target, stepped before `controls.update()`, stopped by OrbitControls' `start` |
+| `camera_path.js` | the timeline's camera lane in 3D: `CameraPoser` (a hold, drift or move → target, direction, distance, fov), `CameraLane` (places the camera only when the playhead moved since the last frame, so hand moves and edits stay), `turnBetween` shared with `camera_moves.js` |
+| `camera_path_view.js` | the path drawn over the frame, in a scene of its own (no beams, outline or picking): built on edits, never per frame |
 | `view_gizmo.js` | the world axes as an SVG over the canvas's top-right corner (not in showcase), redrawn when the camera turns; ends named on hover, clicked for a view. Not three's `ViewHelper`: it is Y-up |
-| `fixture_labels.js` | fixture labels on a 2D canvas over the view (not in showcase), drawn after the 3D frame on drawn frames only: Selected (selected and hovered fixtures) or All, Name / Address / Both; ordered selected → hovered → nearest, overlaps faded; texts from `setLabelTexts`, widths measured then; preallocated, nothing per frame while off or nothing highlighted |
+| `fixture_labels.js` | fixture labels on a 2D canvas over the view (not in showcase), drawn after the 3D frame, only when a label moved or changed (`changed()`): Selected (selected and hovered fixtures) or All, Name / Address / Both; ordered selected → hovered → nearest, overlaps faded; texts from `setLabelTexts`, widths measured then; preallocated, nothing per frame while off or nothing highlighted |
 | `grid.js` | infinite grid helper |
 | `orbitcontrol.zup.patch.js` | vendored OrbitControls patched for Z-up. Don't edit or lint it |
 
@@ -46,7 +48,9 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 - Gizmo keys (T, R, H, Escape; a move applies on release, Ctrl+Z is Undo) are
   `Controls.handlesKey` / `handleKey`, registered by the visualizer fragment with
   `$keyboard.addShortcut`: no `window` listener.
-- The camera moves only when asked: the operator's orbit, pan or zoom, or `Visualizer.moves`
+- The camera moves only when asked: the operator's orbit, pan or zoom, the camera lane
+  (`Visualizer.lane`, its source given by the fragment: Timeline mode with `$view.follow`; it sets
+  the camera's lens, never the saved `fov`; `onCameraTaken` turns Follow off), or `Visualizer.moves`
   (`view`, `home`, `frame`), called by the view gizmo, the header (Home, Frame, the `.` and Home
   keys) and `visualizer_frame` (a double-clicked fixture row). Selection, gizmo drags and panel
   switches never move it; Studio opens at Home once (`homeOnStart`). No `AxesHelper`.
@@ -57,6 +61,8 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
   rebuild; `GeometryFixture.highlighted` / `hovered` write each body piece's state.
 - Per-frame code (`update(t)`, setters called each tick) must not allocate: reuse vectors, colours
   and materials. Dispose geometries, materials and textures when removing instances.
+- A fixture's skeleton (`_frame` and its axes) isn't in the scene: three walks every object of the
+  scene on each of its passes. `updatePose` updates it; instanced pools upload only the slots in use.
 - Render on demand: `Visualizer.render()` draws only when `needsRender` is set (DMX change, camera
   move, gizmo `change`, pointer/key input, settings, patch/pose/highlight via `FixtureRenderer`'s
   `onChange`) or something animates (strobe, gobo rotation). Anything new that changes
@@ -87,8 +93,9 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
   and the Visualizer is `History.created` in its constructor. Device settings (quality, gizmo
   steps, `showStats`, `showViewGizmo`, `labels`, `labelText`) go through `saveDeviceSettings` → `applyDeviceSettings`,
   never into `showData`. Stats draw only while shown (`renderer.info` reset per drawn frame).
-- `visualizer.render` wraps every fixture class's `update(t, beamState)` in one
-  `beamState.begin()` / `end()`. A new fixture class writes its rows there and exposes `_dummy`,
+- `visualizer.render` calls every fixture class's `update(t)` each frame (decoding, whether it
+  animates), and only on a drawn frame `writeBeams(beamState)`, in one `begin()` / `end()`. A new
+  fixture class writes its rows in `writeBeams` and exposes `_dummy`,
   `position` / `rotation` (radians) and `highlighted` for `Controls` and `FixtureRenderer`.
 - Geometry trees use the GDTF convention (beams along -Z, hanging); `GeometryFixture` flips them
   so a fixture rotation of x = 180° hangs it (the renderer takes radians: `x: Math.PI`; the

@@ -7,7 +7,8 @@ import menus from './menus';
 import icons from './icons';
 import cues from './cues';
 import containers from './containers';
+import timeline from './timeline';
 
 export default {
-  buttons, inputs, lists, widgets, popups, menus, icons, cues, containers,
+  buttons, inputs, lists, widgets, popups, menus, icons, cues, containers, timeline,
 };

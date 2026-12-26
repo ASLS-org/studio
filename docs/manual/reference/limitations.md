@@ -35,6 +35,13 @@ it. The rest of the manual only describes what works. Found something else? Repo
 | No separate visualizer window for a second screen | Make Studio's window large, or **Hide** the visualizer while editing |
 | Blades, animation wheels and fixtures' built-in effects aren't drawn; of several gobo wheels, only the first is drawn | They're still sent to your lights |
 
+## Timeline
+
+| What doesn't work | Workaround |
+| --- | --- |
+| A song's estimated tempo can be half or double (drum & bass often reads half), and its downbeat a beat off when no chord or snare marks the bar | **÷2** / **×2** and drag the **1** in the clip's waveform ([Lining up a song](/programming/timelines#lining-up-a-song)) |
+| A song keeps one tempo: songs that drift or change tempo can't follow a tempo map | Line up the part that matters most, or split the song into clips |
+
 ## Showfiles
 
 | What doesn't work | Workaround |

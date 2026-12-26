@@ -39,6 +39,8 @@
 <script>
 import PopupMixin from '@/views/mixins/popup.mixin';
 import ShowStore from '@/models/DMX/show.store';
+import openShow from '@/views/utils/open.show';
+import formatSize from '@/views/utils/size';
 import formatWhen from '@/views/utils/when';
 
 /**
@@ -88,7 +90,7 @@ export default {
       return this.versions.map((version) => ({
         id: version.id,
         name: formatWhen(version.at),
-        more: `${KINDS[version.kind] || version.kind} · ${Math.max(1, Math.round(version.size / 1024))} KB`,
+        more: `${KINDS[version.kind] || version.kind} · ${formatSize(version.size)}`,
       }));
     },
   },
@@ -121,9 +123,7 @@ export default {
       const id = this.selected;
       if (id === null) return;
       this.close();
-      await this.$show.restoreVersion(id);
-      // As after opening a showfile: the views start afresh on the restored show
-      window.location.reload();
+      await openShow(this, () => this.$show.restoreVersion(id));
     },
   },
 };

@@ -16,14 +16,11 @@
              WebGL state survives a switch. Program's regions are hidden, not unmounted -->
         <uk-flex
           class="top_fragments"
-          :class="{ full: !program }"
+          :class="{ full: inConsole }"
           :style="{ '--patch-bay-width': `${patchBayWidth}px` }"
         >
           <app-live-region :shown="program">
-            <uk-flex
-              v-show="program"
-              class="top_fragment_left"
-            >
+            <uk-flex class="top_fragment_left">
               <patch-bay />
               <!-- The patch bay's right border: drag it to widen it (up to twice its width) -->
               <uk-resize-handle
@@ -37,24 +34,33 @@
           <!-- Mounted on its first visit, then hidden like Program's panels: switching back is
                instant and its widgets don't refresh while hidden -->
           <app-live-region
+            v-if="timelineVisited"
+            :shown="inTimeline"
+          >
+            <timeline-arrangement class="mode_panel" />
+          </app-live-region>
+          <app-live-region
             v-if="consoleVisited"
             :shown="inConsole"
           >
-            <console-fragment
-              v-show="inConsole"
-              class="console_area"
-            />
+            <console-fragment class="mode_panel" />
           </app-live-region>
           <visualizer />
         </uk-flex>
-        <!-- The border between the top panels and the modifier strip: drag it to share the
-             height -->
+        <!-- The border between the top panels and the modifier strip (Timeline: the clip
+             panel, always there so the visualizer keeps its size): drag it to share the height -->
         <uk-resize-handle
-          v-show="program"
+          v-show="program || inTimeline"
           axis="y"
         />
         <app-live-region :shown="program">
-          <modifier v-show="program" />
+          <modifier />
+        </app-live-region>
+        <app-live-region
+          v-if="timelineVisited"
+          :shown="inTimeline"
+        >
+          <timeline-clip />
         </app-live-region>
       </uk-flex>
     </uk-flex>
@@ -63,6 +69,7 @@
       :loader="loader"
     />
     <missing-fixtures-popup style="z-index: 999" />
+    <missing-audio-popup style="z-index: 999" />
     <!-- At startup, when Studio closed with unsaved changes -->
     <popup-recover
       v-model="recoverPopupState"
@@ -89,11 +96,14 @@ import Visualizer from './fragments/visualizer/visualizer.fragment.vue';
 import Modifier from './fragments/modifiers/modifier.fragment.vue';
 import ModeRail from './fragments/rail/rail.fragment.vue';
 import ConsoleFragment from './fragments/console/console.fragment.vue';
+import TimelineArrangement from './fragments/timeline/timeline.arrangement.vue';
+import TimelineClip from './fragments/timeline/timeline.clip.vue';
 import AppLiveRegion from './app.live.region.vue';
 
 import PopupSplash from './_popups/popup.splash.vue';
 import ErrorPopup from './_popups/popup.error.vue';
 import MissingFixturesPopup from './_popups/popup.missing.fixtures.vue';
+import MissingAudioPopup from './_popups/popup.missing.audio.vue';
 import PopupRecover from './_popups/popup.recover.vue';
 
 export default {
@@ -110,10 +120,13 @@ export default {
     Modifier,
     ModeRail,
     ConsoleFragment,
+    TimelineArrangement,
+    TimelineClip,
     AppLiveRegion,
     PopupSplash,
     ErrorPopup,
     MissingFixturesPopup,
+    MissingAudioPopup,
     PopupRecover,
   },
   data() {
@@ -148,6 +161,10 @@ export default {
        * Whether Console has been shown (it is mounted from then on)
        */
       consoleVisited: this.$view.mode === 'console',
+      /**
+       * Whether Timeline has been shown (it is mounted from then on)
+       */
+      timelineVisited: this.$view.mode === 'timeline',
     };
   },
   computed: {
@@ -168,6 +185,14 @@ export default {
       return this.$view.mode === 'console';
     },
     /**
+     * Whether Timeline is the mode
+     *
+     * @type {Boolean}
+     */
+    inTimeline() {
+      return this.$view.mode === 'timeline';
+    },
+    /**
      * Error popup display state (stays open across a show load)
      */
     errorPopupState: modal('app.error', 'app', true),
@@ -182,6 +207,9 @@ export default {
      */
     inConsole(shown) {
       if (shown) this.consoleVisited = true;
+    },
+    inTimeline(shown) {
+      if (shown) this.timelineVisited = true;
     },
     '$view.mode': function dropHiddenFocus() {
       const focused = document.activeElement;
@@ -221,33 +249,44 @@ export default {
       this.$show.writeRecovery();
     },
     /**
-     * Setup App. Loads show from local storage or creates new
-     * show project if no local data is available
+     * Setup App. Opens the saved show, else the demo show: saved in its turn, unless the saved
+     * show is there but can't be opened (it is left for the next start)
      *
      * @public
      */
     async setup() {
-      // Read before loading: the demo, loaded when nothing is saved, is written as saved
       const recovery = await ShowStore.readRecovery().catch(() => null);
+      let opened = false;
+      let failure = null;
+      try {
+        opened = await this.$show.loadSaved();
+      } catch (err) {
+        failure = `Your saved show could not be opened: ${err?.message || err}. It is still on this `
+          + 'device: this is the demo show, not saved over it.';
+      }
+      // Read before the demo is saved
       const { savedAt } = this.$show;
-      const localLoadingSucceeded = await this.$show.loadFromLocalStorage();
-
-      if (!localLoadingSucceeded) {
+      if (!opened) {
         const res = await fetch(`${import.meta.env.VITE_STATIC_URL}demo/showfiles/demo.showfile.json`);
-        const showData = await res.json();
-        await this.$show.loadFromData(showData);
+        await this.$show.loadFromData(await res.json());
+        if (!failure) {
+          await this.$show.persistLocally().catch((err) => {
+            failure = `Studio can't save shows on this device: ${err.message}. Export your shows to `
+              + 'keep them.';
+          });
+        }
       }
 
-      this.loader = {
+      Object.assign(this.$show.loading, {
         message: 'Waiting for views to settle',
         percentage: 90,
-        state: true,
-      };
+      });
 
       await new Promise((r) => { setTimeout(r, 500); });
-      this.loader.state = false;
+      this.$show.loading.state = false;
       this.ready = true;
       EventBus.emit('app_ready');
+      if (failure) EventBus.emit('app_error', new Error(failure));
       if (recovery && recovery.at > savedAt) {
         this.recovery = recovery;
         this.recoverPopupState = true;
@@ -293,14 +332,15 @@ export default {
   max-height: calc(100% + var(--header-height) - 280px);
   height: calc(100% + var(--header-height) - 280px);
 }
-/* Console (and Timeline later): the row takes the whole height, whatever the border's drag */
+/* Console: the row takes the whole height, whatever the border's drag */
 .top_fragments.full {
   min-height: 100% !important;
   max-height: 100% !important;
   height: 100% !important;
 }
-/* The console takes 60 % beside the visualizer, and the whole row when the visualizer hides */
-.console_area {
+/* The console or the timeline takes 60 % beside the visualizer, and the whole row when the
+   visualizer hides */
+.mode_panel {
   flex: 1 0 60%;
   min-width: 0;
 }

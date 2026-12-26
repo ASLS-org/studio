@@ -19,11 +19,12 @@ Preflight when startup fails:
 
 ## App boot behaviour
 
-1. `app.activity.vue` loads the show from `localStorage['ASLS_STUDIO_SHOWFILE']`. If it's absent,
-   it loads `public/demo/showfiles/demo.showfile.json`. Then it routes to `/universe/0`.
-2. Every load calls `persistLocally()`, so the last state survives reloads.
-3. **Fresh state:** in DevTools run `localStorage.removeItem('ASLS_STUDIO_SHOWFILE')` and reload, or
-   use Toolbar → New show → Blank or Demo.
+1. `app.activity.vue` opens the saved show (IndexedDB `asls-shows`, store `recovery`, key `saved`).
+   If there is none, it opens `public/demo/showfiles/demo.showfile.json` and saves it.
+2. Opening a file, a template or a version saves it, so it survives reloads; edits need Ctrl+S.
+3. **Fresh state:** use File → New Showfile → Blank or Demo, or in DevTools → Application delete the
+   `asls-shows` database and `localStorage['ASLS_STUDIO_SHOWFILE']` (an older Studio's save, read
+   when the database holds none), then reload. Checks write a show with `__saved.write(json)`.
 4. Errors thrown anywhere surface in the error popup (`app_error`) and the console.
 
 ## Demo and test shows
@@ -40,7 +41,7 @@ Preflight when startup fails:
   per fixture, Home / Down / Audience, aimed Tunnel / Twist / Cone / Iris / Crown / Crowd / Fan /
   Stage / Wide. Keep it restrained (white, tungsten, cold, red, deep blue) and symmetrical. Set
   wheel values from exact slot labels, never split ranges; give hits and flashes a zero fade-in.
-  Edit it in Studio (load it, change, File → Export) or as JSON, keep it saved through Studio's
+  Edit it in Studio (load it, change, File → Export, take `show.json` out of the `.asls`) or as JSON, keep it saved through Studio's
   `showData`, and add what a new feature should show. `npm run app:check -- --only demo` must
   pass: it opens clean, every preset resolves, every cue plays, every Master row lights its
   groups, a Live override hands back, it stays saved (`--only rows` uses it too). Keep chases
@@ -58,12 +59,12 @@ playing.
 
 | Area changed | Check |
 |---|---|
-| Model / showfile | Edit the value → Toolbar → Save as (downloads JSON) → reload the page (localStorage) → value restored. Then load the downloaded file → value restored. Load an older showfile (`scripts/app/check.showfile.json`) → no errors. |
-| Unsaved marker | Edit a value → `*` appears before the project name → <kbd>Ctrl+S</kbd> → `*` clears. Set the value back by hand → `*` clears. Play cues and chases on a saved show → `*` never appears. (Undo/redo is removed until change `add-undo-redo`; only <kbd>Space</kbd> play/pause is bound.) |
+| Model / showfile | Edit the value → Toolbar → Save as (downloads JSON) → <kbd>Ctrl+S</kbd> → reload the page → value restored. Then load the downloaded file → value restored. Load an older showfile (`scripts/app/check.showfile.json`) → no errors. |
+| Unsaved marker | Edit a value → `*` appears before the project name → <kbd>Ctrl+S</kbd> → `*` clears. Set the value back by hand → `*` clears. Play cues and chases on a saved show → `*` never appears. Playing the timeline (toolbar Play / Pause / Stop, <kbd>Space</kbd>) never sets it either. |
 | Cues / effects / chases | Trigger, stop and retrigger. Change BPM / tap tempo during playback and check it stays in sync. Pause/resume. Delete while running → no leftover animation (channels stop moving). |
 | Patching / fixtures | Patch N fixtures (auto-address) → channel faders move the visualizer → delete → references gone from groups. |
 | UI widget | Interact at speed (drag faders and knobs), resize and dock the widget, check the empty/disabled state. |
-| Panels, selection, popups, keys, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch | `npm run app:check` (`-- --only keys` for one scenario, `-- --url http://localhost:5173` against a running server). It loads the test show fresh per scenario (`--only demo`: the real demo) and drives real clicks and keys. Its Chrome renders with SwiftShader (software GL): WebGL costs there aren't users' (a canvas resize takes 100 to 600 ms, nothing on a GPU), so profile on the GPU (`--use-angle=metal --enable-gpu`) before blaming the app, and time such work apart (`__check.spans`). |
+| Panels, selection, popups, keys, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch | `npm run app:check` (`-- --only keys` for one scenario, `-- --url http://localhost:5173` against a running server). It loads the test show fresh per scenario (`--only demo`: the real demo) and drives real clicks and keys. Its Chrome renders with SwiftShader (software GL): WebGL costs there aren't users' (a canvas resize takes 100 to 600 ms, nothing on a GPU), so profile on the GPU (`--use-angle=metal --enable-gpu`) and on an unminified production build (`npx vite build --minify false --outDir <tmp>`, `npx vite preview --outDir <tmp>`: Vue's dev build is several times slower) before blaming the app, and time such work apart (`__check.spans`). |
 | Visualizer | Orbit, transform a fixture, fog and brightness settings, reload → position kept. |
 | WSC output | See the skill `wsc-output` § Verify. |
 | Electron-only | `npm run electron:start`: static assets load via `static://`, gateway log lines `[wsc stdout]`. |

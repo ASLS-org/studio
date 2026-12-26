@@ -1,0 +1,71 @@
+/* What every clip on the arrangement's lanes looks like (chase clips, camera shots), in the colour
+   `--clip` */
+/* A clip, as Ableton draws it, toned down: a header in its chase's colour with the name, its
+   sequence small in one light tint of that colour on a dark one */
+.arrangement_clip {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  display: flex;
+  flex-direction: column;
+  min-width: 2px;
+  overflow: clip; /* not a scroll box: its name can stick */
+  box-sizing: border-box;
+  background: color-mix(in srgb, var(--clip) 10%, var(--primary-light));
+  border: 1px solid color-mix(in srgb, var(--clip) 35%, var(--primary-light));
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.arrangement_clip:hover {
+  border-color: color-mix(in srgb, var(--clip) 70%, var(--primary-light));
+}
+.arrangement_clip:active {
+  cursor: grabbing;
+}
+.arrangement_clip_head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 16px; /* part of the lane's pitch (CLIP_CHROME) */
+  background: color-mix(in srgb, var(--clip) 50%, var(--primary-light));
+  overflow: clip;
+}
+.arrangement_clip_name {
+  min-width: 0;
+  padding: 0 var(--space-2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--font-xs);
+  font-family: roboto-medium;
+  color: var(--secondary-lighter) !important;
+}
+/* Its name stays in view when the clip starts under the lane heads. Only on clips that may
+   (`view.under`): each sticky name is a layer of its own, and so is what lies over it */
+.arrangement_clip.under .arrangement_clip_name {
+  position: sticky;
+  left: var(--uikit-timeline-heads);
+}
+/* Selected, as Ableton: its header lights, its frame too */
+.arrangement_clip.selected {
+  border-color: var(--secondary-lighter);
+}
+.arrangement_clip.selected .arrangement_clip_head {
+  background: var(--secondary-lighter);
+}
+.arrangement_clip.selected .arrangement_clip_name {
+  color: var(--primary-dark) !important;
+}
+.arrangement_clip_edge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 8px; /* the Sequence item's resize handle */
+  cursor: col-resize;
+}
+.arrangement_clip_edge.start {
+  right: auto;
+  left: 0;
+}

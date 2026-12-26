@@ -1,8 +1,15 @@
 <template>
   <uk-flex class="modifier">
-    <group-modifier v-show="$view.panel === 'group'" />
-    <universe-modifier v-show="$view.panel === 'universe'" />
-    <chase-modifier v-show="$view.panel === 'chase'" />
+    <!-- The panels not in view are hidden and stop refreshing, as a hidden mode's -->
+    <app-live-region :shown="$view.panel === 'group'">
+      <group-modifier />
+    </app-live-region>
+    <app-live-region :shown="$view.panel === 'universe'">
+      <universe-modifier />
+    </app-live-region>
+    <app-live-region :shown="$view.panel === 'chase'">
+      <chase-modifier />
+    </app-live-region>
   </uk-flex>
 </template>
 
@@ -10,6 +17,7 @@
 import GroupModifier from '@/views/activities/app/fragments/modifiers/group/group.modifier.fragment.vue';
 import UniverseModifier from '@/views/activities/app/fragments/modifiers/universe/universe.modifier.fragment.vue';
 import ChaseModifier from '@/views/activities/app/fragments/modifiers/chase/chase.modifier.fragment.vue';
+import AppLiveRegion from '@/views/activities/app/app.live.region.vue';
 
 export default {
   name: 'ModifierFragment',
@@ -20,6 +28,7 @@ export default {
     GroupModifier,
     UniverseModifier,
     ChaseModifier,
+    AppLiveRegion,
   },
 };
 </script>

@@ -24,8 +24,10 @@ is open, nothing behind it reacts to keys.
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | Outputs |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> | Record what is on stage into scenes ([Recording from the stage](/programming/scenes#recording-from-the-stage)) |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Clear every value set by hand ([Playing a show](/programming/playback#the-programmer)) |
-| <kbd>Space</kbd> | Pause or resume the show ([Playing a show](/programming/playback#the-clock)) |
+| <kbd>Space</kbd> | Play the timeline, or stop it while it plays ([Playing a show](/programming/playback#the-clock)) |
+| <kbd>Shift</kbd>+<kbd>Space</kbd> | Pause or resume the show |
 | <kbd>Alt</kbd>+<kbd>1</kbd> (<kbd>⌥</kbd>+<kbd>1</kbd> on a Mac) | Switch to **Program** ([Modes](/getting-started/interface#modes)) |
+| <kbd>Alt</kbd>+<kbd>2</kbd> (<kbd>⌥</kbd>+<kbd>2</kbd> on a Mac) | Switch to **Timeline** ([The Timeline](/programming/timelines)) |
 | <kbd>Alt</kbd>+<kbd>3</kbd> (<kbd>⌥</kbd>+<kbd>3</kbd> on a Mac) | Switch to **Console**. In Chrome on Linux, <kbd>Alt</kbd> with a number switches the browser's tabs instead: use the mode rail there |
 
 ## Popups
@@ -92,7 +94,7 @@ Fixture pools, the patch bay, a popup's lists, an effect's channels.
 | <kbd>Delete</kbd> or <kbd>Backspace</kbd> | Delete the selected cue after a confirmation (cue pool), the selected group after a confirmation (group pool), or the open chase, at once (chase view). Click in the pool or the chase view first; typing in a field never deletes |
 | Double click an empty chase slot | Create a chase |
 
-## Chase Timeline
+## Chase Sequence
 
 | Action | Result |
 | --- | --- |
@@ -101,6 +103,41 @@ Fixture pools, the patch bay, a popup's lists, an effect's channels.
 | Right click an item | Remove it |
 | Drag up or down on the ruler | Zoom; double click the ruler to reset |
 | Click a family's head | Fold or unfold its lanes |
+
+## Timeline
+
+Click in the lanes first. On a Mac, <kbd>⌘</kbd> where a key says <kbd>Ctrl</kbd>.
+
+| Action | Result |
+| --- | --- |
+| Double click a lane, or its **+** | Add a clip there, or at the playhead ([Adding clips](/programming/timelines#adding-clips)) |
+| Click a clip; <kbd>Ctrl</kbd> or <kbd>Shift</kbd> and click | Select it; add it to the selection |
+| Drag from an empty part of a lane | Select the clips the box touches |
+| <kbd>Ctrl</kbd>+<kbd>A</kbd> | Select every clip |
+| <kbd>Esc</kbd>, or click an empty part of a lane | Clear the selection |
+| Drag a clip / its right edge / its left edge | Move the selected clips / lengthen or shorten it / trim its start, onto the grid ([Zoom and the grid](/programming/timelines#zoom-and-the-grid)) |
+| <kbd>Alt</kbd> while dragging a clip or its edge | Place it freely, off the grid |
+| Drop audio files on a music lane, or click its **+** | Add songs there, or at the playhead ([Adding songs](/programming/timelines#adding-songs)) |
+| Drag an audio clip's top corner | Fade it in or out |
+| Double click the camera lane, or its **+** | Add a shot of the view on screen there, or at the playhead ([The camera lane](/programming/timelines#the-camera-lane)) |
+| <kbd>←</kbd> <kbd>→</kbd> (<kbd>Shift</kbd>: a bar) | Nudge the selected clips a beat |
+| <kbd>Ctrl</kbd>+<kbd>D</kbd> | Duplicate the selected clips |
+| <kbd>Delete</kbd> or <kbd>Backspace</kbd>, or right click a clip | Delete the selected clips, or that clip |
+| Click the ruler, or drag the playhead's diamond | Move the playhead |
+| Drag the bottom border of a lane's head | Resize the lane; double click the border to fit it again |
+| Double click the tempo lane, or its **+** | Add a tempo point there, or at the playhead ([The tempo lane](/programming/timelines#the-tempo-lane)) |
+| Drag a tempo point; double click it | Move it in time and tempo; type its bar, beat and BPM |
+| <kbd>Delete</kbd> or <kbd>Backspace</kbd> on a selected tempo point, or right click it | Delete the point |
+| Drag up or down on the ruler, or <kbd>Ctrl</kbd>+wheel | Zoom; double click the ruler to reset |
+
+In an audio clip's **Waveform** ([The audio clip panel](/programming/timelines#the-audio-clip-panel)):
+
+| Action | Result |
+| --- | --- |
+| <kbd>Ctrl</kbd>+wheel, or a pinch; the wheel | Zoom around the pointer; scroll |
+| Double click | Show the whole song |
+| Drag the **1**; drag a bar line | Set the song's downbeat; set its tempo, the downbeat staying (both snap to the nearest hit; <kbd>Alt</kbd>: free) |
+| Press the ruler | Move the playhead to that moment of the song |
 
 ## Visualizer
 

@@ -9,13 +9,14 @@ Everything runs on one clock, shown in the toolbar:
 
 | Control | Description |
 | --- | --- |
-| **BPM** | The tempo, in beats per minute. Cue and chase durations are in bars of 4 beats, so they follow it |
-| Play state (**playing**, **paused**) | Click it, or press <kbd>Space</kbd>, to pause or resume the show. Paused, cues and chases freeze where they are; your lights keep their current values |
-| **Tap Tempo** | Click it on the beat a few times to set the BPM from your taps |
+| **BPM** | The tempo, in beats per minute. Cue and chase durations are in bars of 4 beats, so they follow it. Locked while the timeline plays its [tempo lane](/programming/timelines#the-tempo-lane) |
+| **Play**, **Pause**, **Stop** and the state (**playing**, **paused**, **stopped**) | **Play** plays the [timeline](/programming/timelines#playing-the-timeline) from its playhead; **Stop** stops it, back where it started (cues and chases you play by hand go on); <kbd>Space</kbd> does one or the other. **Pause**, or <kbd>Shift</kbd>+<kbd>Space</kbd>, freezes the whole show where it is, and again goes on. The state says which: **stopped** while the timeline doesn't play, even with cues playing |
+| **Tap Tempo** | Click it on the beat a few times to set the BPM from your taps. Greyed out while the tempo lane sets the tempo |
 
 Pausing is how you freeze a moving look to check it, or hold the rig during a speech, without
-losing your place in a chase: output keeps running, your lights keep their current values, and a
-fader you move is sent right away. How bars, BPM and quantize fit together:
+losing your place in a chase: paused, cues, chases, the timeline and its music hold where they
+are, output keeps running, your lights keep their current values, and a fader you move is sent
+right away. How bars, BPM and quantize fit together:
 [Timing and playback](/concepts/timing).
 
 ## Cues

@@ -11,7 +11,7 @@
       filterable
       deletable
       draggable
-      :items="pool.listable"
+      :items="items"
       :selection="selection"
       @selection="emitSelection"
       @activate="frameFixture"
@@ -76,6 +76,17 @@ export default {
         icon: 'patch',
       },
     };
+  },
+  computed: {
+    /**
+     * The fixtures as list rows: kept until one changes, as the panel around refreshes with the
+     * live ticker and new rows would draw the whole list again each time
+     *
+     * @type {Array<Object>}
+     */
+    items() {
+      return this.pool.listable;
+    },
   },
   methods: {
     /**

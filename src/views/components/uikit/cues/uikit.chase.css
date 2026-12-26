@@ -1,0 +1,110 @@
+/* What a chase cell and a section cell of the group pool look like */
+.uikit_chase {
+  position: absolute;
+  display: flex;
+  height: calc(var(--chase-row-height) - 1px);
+  width: 100%;
+  /* part of the row pitch: stays 1px whatever --border-width is */
+  border: 1px solid var(--secondary-light);
+  background: var(--secondary-darker);
+  opacity: 0.8;
+  cursor: pointer;
+}
+.uikit_chase.master {
+  border: none !important;
+}
+/* Pressed, not begun (its Quantize, or the show paused): its stop icon fades softly in and out
+   until it begins */
+.uikit_chase.waiting .uikit_chase_icon {
+  animation: uikit_chase_wait 0.7s ease-in-out infinite alternate !important;
+}
+@keyframes uikit_chase_wait {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.25;
+  }
+}
+.uikit_chase.master .uikit_chase_title {
+  cursor: auto;
+}
+.uikit_chase.master .uikit_chase_btn {
+  background: var(--secondary-dark);
+}
+.uikit_chase.selected {
+  opacity: 1 !important;
+  border-color: rgba(255, 255, 255, 0.4);
+}
+
+.uikit_cue_container.selected .uikit_chase{
+  opacity: .9!important;
+}
+
+.uikit_chase:hover{
+  opacity: .9;
+}
+.uikit_cue_container.selected .uikit_chase:hover{
+  opacity: 1!important;
+}
+
+.uikit_chase:active {
+  cursor: grab !important;
+}
+.uikit_chase_btn {
+  display: flex;
+  height: 100%;
+  width: 30px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  background: var(--on-color-surface);
+}
+.selected > .uikit_chase_btn {
+  background: rgba(255, 255, 255, 0.4);
+}
+.uikit_chase_icon {
+  height: var(--icon-sm) !important;
+  width: var(--icon-sm) !important;
+  fill: var(--on-color-text);
+}
+.playing .uikit_chase_icon {
+  height: var(--icon-xs) !important;
+  width: var(--icon-xs) !important;
+  fill: var(--secondary-lighter);
+  animation: uikit_chase_play linear 0.8s infinite alternate !important;
+}
+.uikit_chase_title {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--space-4);
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--on-color-text) !important;
+  font-family: roboto-medium;
+}
+/* Its progress: scaled, not sized, so that playing never lays the page out again */
+.uikit_chase_loader {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  transform-origin: left;
+  pointer-events: none;
+}
+.playing .uikit_chase_loader {
+  background-color: var(--secondary-light);
+  will-change: transform;
+}
+/* From --secondary-light to --secondary-lighter (20% and 70% of the same colour), as an opacity:
+   the browser runs it without painting, a colour would be painted again 60 times a second */
+@keyframes uikit_chase_play {
+  from {
+    opacity: 0.286;
+  }
+  to {
+    opacity: 1;
+  }
+}

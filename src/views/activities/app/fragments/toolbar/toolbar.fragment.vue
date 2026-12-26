@@ -9,22 +9,25 @@
     <p>{{ saveState ? "" : "*" }} {{ project }}</p>
     <uk-spacer />
 
+    <!-- The tempo: the show's, or the timeline's while its tempo lane sets it (then locked) -->
     <uk-flex
       center-both
       class="bpm_container"
+      :title="tempoLocked ? TEMPO_LOCKED : undefined"
       @click="()=>{}"
     >
       <h3>BPM: </h3>
       <uk-num-input
-        v-model="$show.bpm"
+        :model-value="shownBpm"
+        :locked="tempoLocked"
         style="margin-left:var(--space-4);width:60px"
-        @input="bpm=$show.bpm"
+        @update:model-value="setBpm"
       />
       <div
         class="colored_dot"
         :style="{
-          animationDuration: 60000 / bpm + 'ms',
-          animationPlayState: state === 1 ? 'running' : 'paused'
+          animationDuration: 60000 / Math.round(shownBpm) + 'ms',
+          animationPlayState: transport === 'paused' ? 'paused' : 'running'
         }"
       />
     </uk-flex>
@@ -43,21 +46,55 @@
       />
       <h3>FADE {{ fadeStep }}</h3>
     </uk-flex>
+    <!-- The transport: Play runs the timeline from its start marker, Pause holds the whole show,
+         Stop ends the timeline (back at the marker); each lit in its colour while it is the
+         state, the state named after them -->
     <uk-flex
-      center-both
-      class="state_container"
-      @click="playPauseShow()"
+      center-v
+      class="transport_container"
     >
       <div
-        class="play_state_icon"
-        :class="liveState.text"
-      />
-      <h3>{{ liveState.text }}</h3>
+        class="transport_button"
+        title="Play the timeline from its start marker (Space)"
+        @click="transportPlay()"
+      >
+        <div
+          class="play_state_icon playing"
+          :class="{ lit: transport === 'playing' }"
+        />
+      </div>
+      <div
+        class="transport_button"
+        title="Pause the show, or go on (Shift+Space)"
+        @click="transportPause()"
+      >
+        <div
+          class="play_state_icon paused"
+          :class="{ lit: transport === 'paused' }"
+        />
+      </div>
+      <div
+        class="transport_button"
+        :title="transport === 'stopped'
+          ? 'Back to the start of the timeline'
+          : 'Stop the timeline, back at its start marker (Space)'"
+        @click="transportStop()"
+      >
+        <div
+          class="play_state_icon stopped"
+          :class="{ lit: transport === 'stopped' }"
+        />
+      </div>
+      <h3 class="transport_state">
+        {{ transport }}
+      </h3>
     </uk-flex>
     <uk-flex
       center-both
       class="tap_container"
-      @click="bpm = $show.tapTempo()"
+      :class="{ toolbar_block_disabled: tempoLocked }"
+      :title="tempoLocked ? TEMPO_LOCKED : undefined"
+      @click="tapTempo()"
     >
       <uk-icon
         class="toolbar_icon"
@@ -116,10 +153,14 @@
       />
     </uk-flex>
     <visualizer-popup v-model="visualizerPopupState" />
+    <audio-popup v-model="audioPopupState" />
     <license-popup v-model="licensePopupState" />
     <credits-popup v-model="creditsPopupState" />
     <newshow-popup v-model="newProjectPopupState" />
-    <saveas-popup v-model="saveasPopupState" />
+    <export-popup
+      v-model="exportPopupState"
+      :assets="exportAssets"
+    />
     <outputs-popup v-model="connectionsPopupState" />
     <record-popup v-model="recordPopupState" />
     <versions-popup v-model="versionsPopupState" />
@@ -136,12 +177,17 @@ import { OUTPUT_STATE } from '@/models/DMX/output.pool.model';
 import Programmer from '@/models/DMX/programmer';
 import History from '@/models/DMX/history';
 import { platform, matchShortcut } from '@/views/utils/platform';
+import openShow from '@/views/utils/open.show';
+import exportShow from '@/views/utils/export.show';
+import ShowPackage from '@/models/DMX/show.package';
+import keepStorage from '@/models/utils/storage';
 import { GATEWAY_STATUS } from '@/plugins/wsc.connection';
 import VisualizerPopup from './_popups/popup.visualizer.vue';
+import AudioPopup from './_popups/popup.audio.vue';
 import LicensePopup from './_popups/popup.license.vue';
 import CreditsPopup from './_popups/popup.credits.vue';
 import NewshowPopup from './_popups/popup.newshow.vue';
-import SaveasPopup from './_popups/popup.saveas.vue';
+import ExportPopup from './_popups/popup.export.vue';
 import VersionsPopup from './_popups/popup.versions.vue';
 import OutputsPopup from './_popups/outputs/popup.outputs.vue';
 import RecordPopup from './_popups/popup.record.vue';
@@ -173,10 +219,11 @@ export default {
   },
   components: {
     VisualizerPopup,
+    AudioPopup,
     LicensePopup,
     CreditsPopup,
     NewshowPopup,
-    SaveasPopup,
+    ExportPopup,
     VersionsPopup,
     OutputsPopup,
     RecordPopup,
@@ -194,13 +241,14 @@ export default {
        */
       saveState: true,
       /**
-       * CUrrent show bpm value
+       * The files the show being exported uses (ShowPackage.assets)
        */
-      bpm: this.$show.bpm,
+      exportAssets: undefined,
       /**
-       * Current show state
+       * What the BPM field and Tap say while the timeline sets the tempo
        */
-      state: this.$show.state,
+      TEMPO_LOCKED: 'The timeline sets the tempo while it plays (its tempo lane): stop it to set '
+        + 'the BPM',
       /**
        * Toolbarmenu configuration object
        */
@@ -238,7 +286,7 @@ export default {
               shortcut: 'Ctrl+Shift+S',
               icon: 'export',
               callback: () => {
-                this.saveasPopupState = true;
+                this.exportFile();
               },
             },
             {
@@ -284,6 +332,13 @@ export default {
               icon: 'visualizer',
               callback: () => {
                 this.displayVisualizerPopup();
+              },
+            },
+            {
+              name: 'Audio',
+              icon: 'waveform',
+              callback: () => {
+                this.audioPopupState = true;
               },
             },
             {
@@ -334,6 +389,30 @@ export default {
     };
   },
   computed: {
+    /**
+     * The tempo playing (the timeline's while its tempo lane sets it), read live
+     *
+     * @type {Number}
+     */
+    shownBpm() {
+      return this.live(this.$show.bpm);
+    },
+    /**
+     * The transport's state ('playing', 'paused' or 'stopped'), read live
+     *
+     * @type {String}
+     */
+    transport() {
+      return this.live(this.$show.transport);
+    },
+    /**
+     * Whether the timeline sets the tempo: the BPM field and Tap do nothing then
+     *
+     * @type {Boolean}
+     */
+    tempoLocked() {
+      return this.live(this.$show.tempoLocked);
+    },
     /**
      * The Fade master's step while it isn't at Cue ("½ BAR"), else null: runtime, read live
      *
@@ -423,37 +502,17 @@ export default {
      */
     newProjectPopupState: modal('toolbar.newshow', 'app'),
     /**
-     * Save as popup state
+     * Export Show popup state
      */
-    saveasPopupState: modal('toolbar.saveas', 'app'),
+    exportPopupState: modal('toolbar.export', 'app'),
     /**
      * Visualizer popup state
      */
     visualizerPopupState: modal('toolbar.visualizer', 'app'),
-    liveState() {
-      switch (this.state) {
-        case 0:
-          return {
-            text: 'stopped',
-            color: 'red',
-            icon: 'stop',
-          };
-        case 1:
-          return {
-            text: 'playing',
-            color: 'green',
-            icon: 'play',
-          };
-        case 2:
-          return {
-            text: 'paused',
-            color: 'yellow',
-            icon: 'pause',
-          };
-        default: break;
-      }
-      return {};
-    },
+    /**
+     * Audio settings popup state
+     */
+    audioPopupState: modal('toolbar.audio', 'app'),
   },
   watch: {
     history: {
@@ -488,10 +547,15 @@ export default {
     EventBus.on('app_ready', () => {
       this.project = this.$show.name;
     });
-    // Space plays or pauses the show: a global shortcut (never while typing or in a popup)
+    // The transport's keys, global shortcuts (never while typing or in a popup): Space plays or
+    // stops the timeline, Shift+Space pauses the show or lets it go on
     this.removePlayShortcut = this.$keyboard?.addShortcut(
       (e) => e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey,
-      () => this.playPauseShow(),
+      () => (this.$show.transport === 'playing' ? this.transportStop() : this.transportPlay()),
+    );
+    this.removePauseShortcut = this.$keyboard?.addShortcut(
+      (e) => e.code === 'Space' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey,
+      () => this.transportPause(),
     );
     // Record and Clear: toolbar blocks, with their shortcuts from any view
     this.removeRecordShortcut = this.$keyboard?.addShortcut(
@@ -514,6 +578,7 @@ export default {
   },
   beforeUnmount() {
     if (this.removePlayShortcut) this.removePlayShortcut();
+    if (this.removePauseShortcut) this.removePauseShortcut();
     if (this.removeRecordShortcut) this.removeRecordShortcut();
     if (this.removeClearShortcut) this.removeClearShortcut();
     clearTimeout(this.saveStateTimer);
@@ -528,6 +593,25 @@ export default {
     History.context = null;
   },
   methods: {
+    /**
+     * The BPM field set by hand (nothing while the timeline sets the tempo)
+     *
+     * @public
+     * @param {Number} bpm
+     */
+    setBpm(bpm) {
+      this.$show.bpm = bpm;
+      this.$liveTicker.bump();
+    },
+    /**
+     * Tap tempo (nothing while the timeline sets the tempo)
+     *
+     * @public
+     */
+    tapTempo() {
+      this.$show.tapTempo();
+      this.$liveTicker.bump();
+    },
     /**
      * Puts the Fade master back at Cue
      *
@@ -595,18 +679,31 @@ export default {
       if (this.canRecord) this.recordPopupState = true;
     },
     /**
-     * Toggle between show's play & pause states
+     * The transport's Play: the timeline plays from its start marker, the show goes on
+     *
+     * @public
      */
-    playPauseShow() {
-      this.$show.togglePlay();
-      this.state = this.$show.state;
+    transportPlay() {
+      this.$show.play();
+      this.$liveTicker.bump();
     },
     /**
-     * Set show in stop state
+     * The transport's Pause: holds the show, or lets it go on
+     *
+     * @public
      */
-    stopShow() {
-      this.$show.state = 0;
-      this.state = this.$show.state;
+    transportPause() {
+      this.$show.pause();
+      this.$liveTicker.bump();
+    },
+    /**
+     * The transport's Stop: the timeline stops, back at its start marker (or at the start)
+     *
+     * @public
+     */
+    transportStop() {
+      this.$show.stop();
+      this.$liveTicker.bump();
     },
     /**
      * Load showfile from native file loader
@@ -620,27 +717,39 @@ export default {
       el.accept = '.qxw,.asls,.json,';
       el.style.display = 'none';
       el.addEventListener('change', async () => {
-        if (el.files) {
-          try {
-            await this.$show.loadFromFile(el.files[0]);
-            // Yeah it sucks... But cleaning up everything from the view was a nightmare so for now:
-            window.location.reload();
-          } catch (err) {
-            EventBus.emit('app_error', err);
-          }
-        }
+        if (el.files) await openShow(this, () => this.$show.loadFromFile(el.files[0]));
         document.body.removeChild(el);
       });
       document.body.appendChild(el);
       el.click();
     },
     /**
-     * Persists showfile locally
+     * Exports the show with the files it uses, asking which when it uses any
      *
      * @public
+     * @async
      */
-    saveLocal() {
-      this.$show.persistLocally();
+    async exportFile() {
+      this.exportAssets = await ShowPackage.assets(this.$show);
+      const { fixtures, music, missing } = this.exportAssets;
+      if (fixtures.length || music.length || missing.length) this.exportPopupState = true;
+      else await exportShow(this.$show);
+    },
+    /**
+     * Saves the show on this device
+     *
+     * @public
+     * @async
+     */
+    async saveLocal() {
+      keepStorage();
+      try {
+        await this.$show.persistLocally();
+      } catch (err) {
+        EventBus.emit('app_error', new Error(`The show was not saved: ${err.message}. Its last save `
+          + 'is unchanged. Export the show to keep your changes.'));
+        return;
+      }
       // Each save is also kept as a version (the last 10 per show)
       this.$show.keepVersion('saved');
     },
@@ -702,30 +811,50 @@ export default {
 .tap_container,
 .record_container,
 .clear_container,
-.state_container,
+.transport_container,
 .output_container {
   height: 100%;
   padding: 0 var(--space-7);
   border-left: var(--border-width) solid var(--primary-dark);
 }
-.state_container{
-  width: 100px;
-  min-width: 100px;
-  max-width: 100px;
+/* The transport: a cell per button, the state named after them (fixed width: the bar never
+   shifts when it changes) */
+.transport_container {
+  padding: 0;
+}
+.transport_button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 var(--space-5);
+  cursor: pointer;
+}
+.transport_button:hover {
+  background: var(--secondary-darker);
+}
+.transport_button:active {
+  background: var(--secondary-dark);
+}
+.transport_state {
+  align-self: center;
+  width: 64px; /* the longest state, "stopped", "playing" */
+  padding-right: var(--space-5);
 }
 .fade_container:active,
 .tap_container:active, .record_container:active, .clear_container:active,
-.state_container:active, .output_container:active {
+.output_container:active {
   background: var(--secondary-dark) !important;
 }
 .fade_container:hover,
 .tap_container:hover, .record_container:hover, .clear_container:hover,
-.state_container:hover, .output_container:hover {
+.output_container:hover {
   background: var(--secondary-darker);
   cursor: pointer;
 }
 .toolbar_block_disabled.record_container,
-.toolbar_block_disabled.clear_container {
+.toolbar_block_disabled.clear_container,
+.toolbar_block_disabled.tap_container {
   background: none !important;
   cursor: not-allowed !important;
 }
@@ -748,14 +877,26 @@ export default {
 .toolbar_block_disabled .toolbar_icon {
   fill: var(--secondary-light) !important;
 }
+/* The tempo: a ring that fills on the beat. The fill is a disc fading in over it: it never stops,
+   and an opacity runs without painting, where a colour is painted 60 times a second */
 .colored_dot {
+  position: relative;
   height: 10px;
   width: 10px;
   border-radius: var(--radius-round);
+  border: 2px solid var(--accent-sea-green);
+  background: var(--primary-light);
   margin-left: var(--space-7);
-  animation-name: softblink;
-  animation-iteration-count: infinite;
-  animation-direction: alternate;
+}
+.colored_dot::after {
+  position: absolute;
+  inset: -2px; /* over the ring */
+  content: "";
+  border-radius: inherit;
+  background: var(--accent-sea-green);
+  animation: softblink infinite alternate;
+  animation-duration: inherit;
+  animation-play-state: inherit;
 }
 .output_state_icon {
   height: 10px;
@@ -775,51 +916,52 @@ export default {
 .output_state_icon.lost {
   background: var(--accent-red);
 }
+/* The transport's icons, grey until lit in the state's colour */
 .play_state_icon {
+  --state-color: var(--secondary-light-alt);
   height: var(--icon-xs);
   width: var(--icon-xs);
-  margin-right: var(--space-4);
+}
+.play_state_icon.playing.lit {
+  --state-color: var(--accent-sea-green);
+}
+.play_state_icon.paused.lit {
+  --state-color: var(--accent-gold);
+}
+.play_state_icon.stopped.lit {
+  --state-color: var(--accent-red);
 }
 .play_state_icon.playing {
-  background: transparent;
+  width: 0;
+  height: 0;
   border-top: 6px solid transparent;
   border-bottom: 6px solid transparent;
-  border-left: 10px solid var(--accent-sea-green);
+  border-left: 10px solid var(--state-color);
 }
 .play_state_icon.stopped {
-  background: var(--accent-red);
+  background: var(--state-color);
   border-radius: var(--radius-sm);
 }
 .play_state_icon.paused {
-  background-size: 10px;
   background:
     linear-gradient(
       90deg ,
-      var(--accent-gold) 0px,
-      var(--accent-gold) 3px,
+      var(--state-color) 0px,
+      var(--state-color) 3px,
       transparent 3px,
       transparent 7px,
-      var(--accent-gold) 7px,
-      var(--accent-gold) 10px
+      var(--state-color) 7px,
+      var(--state-color) 10px
     );
 }
 
 @keyframes softblink {
   0% {
-    background: var(--primary-light);
-    border: 2px solid var(--accent-sea-green);
+    opacity: 0;
   }
-  50% {
-    background: transparent;
-    border: 2px solid var(--accent-sea-green);
-  }
-  50% {
-    background: var(--accent-sea-green);
-    border: 2px solid transparent;
-  }
+  50%,
   100% {
-    background: var(--accent-sea-green);
-    border: 2px solid transparent;
+    opacity: 1;
   }
 }
 </style>

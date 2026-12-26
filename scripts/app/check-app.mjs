@@ -10,11 +10,12 @@
  * Usage: npm run app:check [-- --url http://localhost:5173] [--only <scenario> ...]
  *   --url    use a running dev server instead of starting one
  *   --only   run only these scenarios (repeatable): panels, playing, textscroll, select, resize,
- *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
- *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
- *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, camera, outline, timing, smooth, fuzz, demo (rows, colours, camera, outline,
- *            timing, smooth, fuzz and demo open the real demo show, the others the test show)
+ *            widgets, curves, position, scopes, repatch, presets, fxfades, families, memory,
+ *            shared, highlight, deletes, keys, popups, masters, programmer, record, palettes,
+ *            spread, outputs, recovery, saving, opening, undo, rows, brightness, snap, load, loops,
+ *            defaults, colours, camera, outline, settings, labels, modes, timeline, export, music,
+ *            shots, tempo, targets, timing, smooth, fuzz, rules, sections, console, demo. From
+ *            rows on, most open the real demo show, the others the test show
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -23,8 +24,12 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  strFromU8, strToU8, unzipSync, zipSync,
+} from 'fflate';
 import puppeteer from 'puppeteer-core';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -219,7 +224,7 @@ function installProbes() {
           const step = steps.filter((st) => st.at <= t.at).pop();
           const left = Math.round(spent(t));
           return `${t.ms - left} ms after "${step ? step.label : 'start'}"`
-            + `${left ? ` (+${left} ms canvas resize)` : ''}`;
+            + `${left ? ` (+${left} ms 3D view)` : ''}`;
         });
     },
     panels: panelOf,
@@ -295,6 +300,55 @@ async function serveTestShow(page) {
 }
 
 /**
+ * Installed in every page before the app: reads and writes the saved show where Studio keeps it
+ * (models/DMX/show.store.js), counts the requests for persistent storage, and on a scenario's
+ * demand has writes fail as on a full disk (`__saved.full`) or refuses the shows' database
+ * (`check.refuse`)
+ */
+function installSaved() {
+  const { open } = indexedDB;
+  const run = (mode, fn) => new Promise((resolve, reject) => {
+    const req = open.call(indexedDB, 'asls-shows');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const t = db.transaction('recovery', mode);
+      const asked = fn(t.objectStore('recovery'));
+      t.oncomplete = () => { db.close(); resolve(asked.result); };
+      t.onabort = () => { db.close(); reject(t.error); };
+    };
+  });
+  window.__saved = {
+    read: async () => (await run('readonly', (s) => s.get('saved')))?.data || '',
+    write: (data, key = 'saved', more = {}) => run('readwrite', (s) => s.put({ at: Date.now(), data, ...more }, key)),
+    clear: () => run('readwrite', (s) => s.clear()),
+  };
+  // On a full disk the browser takes the write, then aborts its transaction with this error (its
+  // DevTools quota override has no effect in headless Chrome)
+  const { put } = IDBObjectStore.prototype;
+  IDBObjectStore.prototype.put = function full(...args) {
+    const req = put.apply(this, args);
+    if (window.__saved.full) {
+      Object.defineProperty(this.transaction, 'error', {
+        value: new DOMException('Full, for the check', 'QuotaExceededError'),
+      });
+      this.transaction.abort();
+    }
+    return req;
+  };
+  window.__persistAsked = 0;
+  if (window.StorageManager) {
+    StorageManager.prototype.persist = async () => { window.__persistAsked += 1; return true; };
+  }
+  if (sessionStorage.getItem('check.refuse')) {
+    IDBFactory.prototype.open = function refuse(name, ...rest) {
+      if (name === 'asls-shows') throw new DOMException('Refused by the check', 'SecurityError');
+      return open.call(this, name, ...rest);
+    };
+  }
+}
+
+/**
  * A fresh page with the test show loaded and the probes installed
  * @param {import('puppeteer-core').Browser} browser browser
  * @param {String} url app url
@@ -304,6 +358,7 @@ async function freshPage(browser, url) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1600, height: 1000 });
   await serveTestShow(page);
+  await page.evaluateOnNewDocument(installSaved);
   await page.goto(url, { waitUntil: 'networkidle2' });
   // The show's copies on this device too: a scenario's unsaved edits would be offered for
   // recovery in the next one (cleared once Studio has opened its database)
@@ -4032,7 +4087,7 @@ const SCENARIOS = {
       const marker = `check-${label}-${Date.now()}`;
       await page.evaluate((m) => { window.__check.show.name = m; }, marker);
       await press(page, 's', [MOD_KEY]);
-      const saved = await page.evaluate(() => localStorage.getItem('ASLS_STUDIO_SHOWFILE') || '');
+      const saved = await page.evaluate(() => window.__saved.read());
       check(`Ctrl+S (⌘S on a Mac) saves from the ${label} panel`, saved.includes(marker));
     }
   },
@@ -4170,7 +4225,7 @@ const SCENARIOS = {
       return {
         sent: dots.filter((x) => x.classList.contains('sent')).length,
         asked: dots.filter((x) => x.classList.contains('asked')).length,
-        output: dots[0]?.getAttribute('title'),
+        output: c.querySelector('.uikit_vuemeter')?.getAttribute('title'),
         held: c.querySelector('.uikit_knob_wrapper')?.getAttribute('title') || '',
         grey: /secondary-light\)/
           .test(c.querySelector('.uikit_knob svg path:last-child')?.getAttribute('stroke') || ''),
@@ -5713,13 +5768,13 @@ const SCENARIOS = {
     check('the reloaded show is saved', await page.evaluate(() => window.__check.show.isSaved));
 
     // An older showfile: outputs with a universe key, no routes (opened as Studio starts)
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       const data = JSON.parse(window.__check.show.genShowFile());
       data.outputs = [{
         id: 3, name: 'Old', color: null, remote: '10.0.0.5', port: 4515, universe: 0,
       }];
       delete data.routes;
-      localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+      await window.__saved.write(JSON.stringify(data));
     });
     await page.reload({ waitUntil: 'networkidle2' });
     await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
@@ -5888,15 +5943,23 @@ const SCENARIOS = {
 };
 
 /**
+ * Waits for Studio to have opened its show after a reload, then installs the probes again
+ * @param {import('puppeteer-core').Page} page page
+ */
+async function waitForShow(page) {
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+}
+
+/**
  * Reloads Studio, as a restart, and waits for the show (no splash left)
  * @param {import('puppeteer-core').Page} page page
  */
 async function restart(page) {
   await page.reload({ waitUntil: 'networkidle2' });
-  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
-    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
-  await wait(1500);
-  await page.evaluate(installProbes);
+  await waitForShow(page);
 }
 
 /**
@@ -6056,6 +6119,220 @@ SCENARIOS.recovery = async (page) => {
 };
 
 /**
+ * Drives File → Load Showfile with files written for a scenario, and reads what the operator sees
+ * @param {import('puppeteer-core').Page} page page
+ * @returns {Object} `file(name, text)` writes one, `choose(path)` loads it, `refused()` reads and
+ *   closes the message of a failed save or open, `saved()` the saved show, `shown()`, `message()`,
+ *   `intact(seen)` whether the show kept its unsaved change with nothing reloaded, `done()`
+ */
+function showFiles(page) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'asls-check-'));
+  const file = (name, text) => {
+    const at = path.join(folder, name);
+    fs.writeFileSync(at, text);
+    return at;
+  };
+  const message = () => page.evaluate(() => [...document.querySelectorAll('.popup .error_message')]
+    .filter((e) => e.offsetParent).map((e) => e.textContent.trim()).join(' | '));
+  const saved = () => page.evaluate(() => window.__saved.read());
+  const shown = () => page.evaluate(() => ({
+    star: /^\*/.test(document.querySelector('.navigation_header > p')?.textContent.trim() || ''),
+    loader: [...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent),
+    rig: window.__check.show.visualizerHandle.fixtureRenderer.instances.size,
+    same: !!window.__samePage,
+  }));
+  const choose = async (at) => {
+    await page.evaluate(() => { window.__samePage = true; });
+    await click(page, '.menus .header_menu', 'File');
+    const [chooser] = await Promise.all([
+      page.waitForFileChooser({ timeout: 8000 }),
+      click(page, '.menu_list .uikit_list_item', /^Load Showfile/),
+    ]);
+    await chooser.accept([at]);
+  };
+  const refused = async () => {
+    await page.waitForFunction(() => [...document.querySelectorAll('.popup .error_message')]
+      .some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 100 });
+    await wait(1000);
+    // The loading screen fades out behind it, later on a busy computer (`loader` tells if it stays)
+    await page.waitForFunction(() => ![...document.querySelectorAll('.splash_popup')]
+      .some((e) => e.offsetParent), { timeout: 8000, polling: 100 }).catch(() => {});
+    const seen = { text: await message(), ...await shown(), ...await showState(page) };
+    await submitTopPopup(page);
+    await popupsAfterClosing(page, 0);
+    return seen;
+  };
+  const intact = (seen) => seen.group === 'Not saved yet' && !seen.saved && seen.star && !seen.loader
+    && seen.same && seen.rig > 0;
+  return {
+    file,
+    choose,
+    refused,
+    saved,
+    shown,
+    message,
+    intact,
+    done: () => fs.rmSync(folder, { recursive: true, force: true }),
+  };
+}
+
+/**
+ * Saving: a show over 5 MB is kept, a save that fails says why and loses nothing, the show saved
+ * by an older Studio is carried over once, a saved show that can't be read is not replaced
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.saving = async (page) => {
+  const popups = () => probe(page, 'popups');
+  const {
+    file, choose, refused, saved, shown, message, intact, done,
+  } = showFiles(page);
+
+  // A show over 5 MB: the demo with its cues six times over
+  const big = await page.evaluate(async () => {
+    const show = await (await fetch('/demo/showfiles/demo.showfile.json?demo')).json();
+    show.groups.forEach((g) => {
+      const own = g.cues;
+      const ids = Math.max(0, ...own.map((c) => c.id)) + 1;
+      // eslint-disable-next-line no-param-reassign
+      g.cues = Array.from({ length: 6 * own.length }, (_, i) => {
+        const { uid, ...copy } = own[i % own.length];
+        return i < own.length ? own[i] : { ...copy, id: ids + i };
+      });
+    });
+    return JSON.stringify(show);
+  });
+  const cues = JSON.parse(big).groups.reduce((n, g) => n + g.cues.length, 0);
+  check('persistent storage isn\'t asked for at a first start', await page.evaluate(() => window.__persistAsked === 0));
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle2', timeout: BOOT_MS }),
+    choose(file('big show.json', big)),
+  ]);
+  await waitForShow(page);
+  const count = () => page.evaluate(() => {
+    const { show } = window.__check;
+    return {
+      name: show.name, cues: show.groupPool.groups.reduce((n, g) => n + g.cuePool.cues.length, 0),
+    };
+  });
+  const open = { ...await count(), ...await showState(page), size: (await saved()).length };
+  check('a showfile over 5 MB opens and is saved', open.name === 'big show' && open.cues === cues && open.saved && open.size > 5.5e6, { ...open, cues });
+  await editUnsaved(page, 'Big and saved');
+  await neutralClick(page);
+  await press(page, 's', [MOD_KEY]);
+  await wait(500);
+  check('Ctrl+S saves it (no *), and asks the browser to keep the storage', !(await shown()).star && await page.evaluate(() => window.__persistAsked === 1), await shown());
+  await restart(page);
+  const reopened = { ...await count(), ...await showState(page) };
+  check('it is back after a restart, as saved', reopened.cues === cues && reopened.group === 'Big and saved' && reopened.saved && same(await popups(), []), reopened);
+
+  // A small show again, with an unsaved change, for what fails next
+  await page.evaluate(async () => {
+    const res = await fetch('/demo/showfiles/demo.showfile.json');
+    await window.__saved.write(await res.text());
+  });
+  await restart(page);
+  const { group: original } = await showState(page);
+  const { name } = await count();
+  const last = await saved();
+  await editUnsaved(page, 'Not saved yet');
+
+  // No room left: Ctrl+S, then opening a file
+  const before = await kept(page, name);
+  await page.evaluate(() => { window.__samePage = true; });
+  await page.evaluate(() => { window.__saved.full = true; });
+  await neutralClick(page);
+  await press(page, 's', [MOD_KEY]);
+  const full = await refused();
+  check('with no room left, Ctrl+S says so and to export, and the * stays', /not saved.*no room left.*Export/.test(full.text) && intact(full), full);
+  check('the last save is unchanged and no version is added', await saved() === last && same(await kept(page, name), before), { before, after: await kept(page, name) });
+  await wait(2500);
+  check('it is said once', same(await popups(), []), await message());
+  await page.evaluate(() => { window.__saved.full = false; });
+
+  // A show an older Studio saved, with unsaved changes of its own: carried over, once
+  await page.evaluate(async (text, group) => {
+    await window.__saved.clear();
+    const changed = JSON.parse(text);
+    const old = JSON.parse(text);
+    old.groups[0].name = 'Older Studio';
+    changed.groups[0].name = 'Older, unsaved';
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(old));
+    localStorage.setItem('ASLS_STUDIO_SAVED_AT', String(Date.now() - 60000));
+    await window.__saved.write(JSON.stringify(changed), 'current', { name: group, savedAt: Date.now() - 60000 });
+  }, last, name);
+  await restart(page);
+  const carried = { ...await showState(page), popups: await popups(), kept: (await saved()).includes('Older Studio') };
+  check('a show saved by an older Studio opens, its unsaved changes offered', carried.group === 'Older Studio' && carried.saved && carried.kept && same(carried.popups, ['Recover Show']), carried);
+  await popupButton(page, 'discard');
+  await popupsAfterClosing(page, 0);
+  await page.evaluate((text) => localStorage.setItem('ASLS_STUDIO_SHOWFILE', text), last);
+  await restart(page);
+  check('what an older Studio writes later doesn\'t replace it', (await showState(page)).group === 'Older Studio', await showState(page));
+
+  // A saved show that can't be read, or is damaged: the demo opens, the save stays
+  const keep = await saved();
+  await page.evaluate(() => sessionStorage.setItem('check.refuse', '1'));
+  await restart(page);
+  const unread = { text: await message(), ...await showState(page) };
+  check('when the storage can\'t be read, Studio says so and opens the demo', /saved show could not be opened/.test(unread.text) && unread.group === original, unread);
+  await page.evaluate(() => sessionStorage.removeItem('check.refuse'));
+  await restart(page);
+  check('the saved show is back at the next start', (await showState(page)).group === 'Older Studio' && await saved() === keep, await showState(page));
+  await page.evaluate(() => window.__saved.write('{"fixtures":['));
+  await restart(page);
+  check('a damaged save is reported and left as it is', /saved show could not be opened/.test(await message()) && await saved() === '{"fixtures":[', await message());
+  done();
+};
+
+/**
+ * Opening a file that can't be: it says why, and the show Studio had is still there with its
+ * unsaved change, its last save untouched
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.opening = async (page) => {
+  const {
+    file, choose, refused, saved, intact, done,
+  } = showFiles(page);
+  const last = await saved();
+  await editUnsaved(page, 'Not saved yet');
+
+  // Not a showfile: refused before anything is touched, a playing cue goes on
+  const playing = () => page.evaluate(() => window.__check.show.groupPool.groups
+    .some((g) => g.cuePool.cues.some((c) => c.state)));
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    show.groupPool.groups.find((g) => g.cuePool.cues.length).cuePool.cues[0].cue(true);
+  });
+  for (const [label, text] of [['notes.json', '{"hello":1}'], ['broken.json', '{"fixtures":['], ['old.asls', '{}']]) {
+    await choose(file(label, text));
+    const wrong = await refused();
+    check(`${label} is refused by name, the cue goes on playing`, wrong.text === `"${label}" isn't a showfile Studio can open.` && intact(wrong) && await playing(), wrong);
+  }
+
+  // A showfile that fails while it loads
+  const unknown = JSON.parse(last);
+  Object.assign(unknown.fixtures[0], {
+    source: 'ofl', manufacturer: 'nobody', model: 'nothing', name: 'Ghost',
+  });
+  await choose(file('ghost.json', JSON.stringify(unknown)));
+  const ghost = await refused();
+  check('a showfile that fails to load names the fixture, and the show is back with its unsaved change', /"ghost.json" could not be opened: its fixture "Ghost" \(nobody nothing\)/.test(ghost.text) && intact(ghost), ghost);
+  // No room left to keep the file's show
+  await page.evaluate(() => { window.__saved.full = true; });
+  await choose(file('no room.json', last));
+  const noRoom = await refused();
+  check('with no room left, a file isn\'t opened: it says so, and the show is back with its unsaved change', /"no room.json" could not be opened: there is no room left/.test(noRoom.text) && intact(noRoom), noRoom);
+  await page.evaluate(() => { window.__saved.full = false; });
+  check('the last save is still unchanged', await saved() === last);
+  await neutralClick(page);
+  await press(page, 's', [MOD_KEY]);
+  await wait(500);
+  await restart(page);
+  check('and it can still be saved', (await showState(page)).group === 'Not saved yet' && same(await probe(page, 'popups'), []), await showState(page));
+  done();
+};
+
+/**
  * Loads one of Studio's own modules in the page (the dev server serves each source file), for
  * checks that need its state: the undo history, the platform
  * @param {import('puppeteer-core').Page} page page
@@ -6206,7 +6483,7 @@ SCENARIOS.undo = async (page) => {
     const { show } = window.__check;
     const H = window.__history.default;
     H.commit();
-    show.persistLocally();
+    await show.persistLocally();
     show.groupPool.groups[0].name = 'Unsaved';
     H.commit();
     show.refreshSaveState();
@@ -6232,7 +6509,7 @@ SCENARIOS.undo = async (page) => {
 SCENARIOS.rows = async (page) => {
   await page.evaluate(async () => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {
@@ -6369,6 +6646,7 @@ SCENARIOS.brightness = async (page) => {
       selectedOutputs: [],
       palettes: [],
     });
+    await show.persistLocally();
     localStorage.setItem('asls.visualizer.quality', JSON.stringify({ quality: 'medium' }));
   }, PAGE_MODULES, FIXTURES);
   await page.reload({ waitUntil: 'networkidle2' });
@@ -6895,6 +7173,7 @@ SCENARIOS.defaults = async (page) => {
       selectedOutputs: [],
       palettes: [],
     });
+    await show.persistLocally();
   }, PAGE_MODULES);
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {
@@ -6979,7 +7258,7 @@ SCENARIOS.defaults = async (page) => {
 SCENARIOS.colours = async (page) => {
   await page.evaluate(async () => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {
@@ -7057,7 +7336,7 @@ SCENARIOS.camera = async (page) => {
       const data = await res.json();
       // eslint-disable-next-line no-new-func
       if (code) new Function('data', code)(data);
-      localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+      await window.__saved.write(JSON.stringify(data));
     }, edit || '');
     await page.reload({ waitUntil: 'networkidle2' });
     await page.waitForFunction(() => {
@@ -7249,7 +7528,7 @@ SCENARIOS.camera = async (page) => {
 SCENARIOS.outline = async (page) => {
   await page.evaluate(async () => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {
@@ -7496,7 +7775,7 @@ SCENARIOS.settings = async (page) => {
   const openDemo = async () => {
     await page.evaluate(async () => {
       const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-      localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+      await window.__saved.write(await res.text());
     });
     await restart(page);
   };
@@ -7748,7 +8027,7 @@ SCENARIOS.labels = async (page) => {
   await page.evaluate(async () => {
     localStorage.removeItem('asls.visualizer.quality');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   // Ring 2 and Ring 3 of the first universe (Beams)
@@ -7895,21 +8174,24 @@ SCENARIOS.labels = async (page) => {
   await page.evaluate(() => localStorage.removeItem('asls.visualizer.quality'));
 };
 
-/** The mode rail: Program and Console, switched by a click or Alt+digit, keeping the show going */
+/**
+ * The mode rail: Program, Timeline and Console, switched by a click or Alt+digit, keeping the show
+ * going
+ */
 SCENARIOS.modes = async (page) => {
   await page.evaluate(async () => {
     localStorage.removeItem('asls.app.mode');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const rail = () => page.evaluate(() => [...document.querySelectorAll('.mode_rail_cell')]
     .map((cell) => ({ title: cell.title, lit: cell.classList.contains('selected') })));
   const cells = await rail();
   check(
-    'the rail shows Program then Console (Timeline has no content yet), Program lit',
-    cells.length === 2 && /^Program \(/.test(cells[0].title) && /^Console \(/.test(cells[1].title)
-      && cells[0].lit && !cells[1].lit,
+    'the rail shows Program, Timeline then Console, Program lit',
+    cells.length === 3 && /^Program \(/.test(cells[0].title) && /^Timeline \(/.test(cells[1].title)
+      && /^Console \(/.test(cells[2].title) && cells[0].lit && !cells[1].lit && !cells[2].lit,
     cells,
   );
   // Group 0 open with two fixtures selected, one of its chases playing
@@ -7942,26 +8224,30 @@ SCENARIOS.modes = async (page) => {
       patchBay: visible('.patch_bay'),
       modifier: visible('.modifier'),
       console: visible('.console'),
+      arrangement: visible('.arrangement'),
       canvas: canvas ? [canvas.clientWidth, canvas.clientHeight] : null,
       saved: show.saveState,
     };
   }, start);
   const before = await state();
-  // The visualizer's renderer and canvas, to compare after the switches. Its canvas resize is
-  // timed apart: under the check's software GL (SwiftShader) it takes 100 to 600 ms, on a GPU
-  // nothing, so the switch is judged on the app's own work
+  // The visualizer's renderer and canvas, to compare after the switches. Its canvas resize and the
+  // frame drawn at the new size are timed apart: under the check's software GL (SwiftShader) they
+  // take 100 to 600 ms, on a GPU nothing, so the switch is judged on the app's own work
   await page.evaluate(() => {
     const v = window.__check.show.visualizerHandle;
     window.__modes = { renderer: v.renderer, canvas: v.renderer.domElement, resizes: [] };
-    const { renderer } = v;
-    const setSize = renderer.setSize.bind(renderer);
-    renderer.setSize = (...args) => {
-      const at = performance.now();
-      setSize(...args);
-      const ms = performance.now() - at;
-      window.__check.spans.push({ at, ms });
-      window.__modes.resizes.push(Math.round(ms));
+    const apart = (target, method, done = () => {}) => {
+      const run = target[method].bind(target);
+      target[method] = (...args) => {
+        const at = performance.now();
+        run(...args);
+        const ms = performance.now() - at;
+        window.__check.spans.push({ at, ms });
+        done(ms);
+      };
     };
+    apart(v.renderer, 'setSize', (ms) => window.__modes.resizes.push(Math.round(ms)));
+    apart(v.lighting, 'render');
   });
   const clickCell = async (index, label) => {
     const box = await page.evaluate((i) => {
@@ -7973,12 +8259,12 @@ SCENARIOS.modes = async (page) => {
     await wait(600);
   };
   await probe(page, 'resetLongTasks');
-  await clickCell(1, 'Console');
+  await clickCell(2, 'Console');
   const inConsole = await state();
   check(
     'a click on Console shows the console beside the visualizer, without the patch bay or the modifier strip',
     inConsole.mode === 'console' && inConsole.console && !inConsole.patchBay && !inConsole.modifier
-      && (await rail())[1].lit,
+      && (await rail())[2].lit,
     inConsole,
   );
   check(
@@ -7992,7 +8278,7 @@ SCENARIOS.modes = async (page) => {
       && same(inConsole.fixtures, before.fixtures) && !inConsole.highlight.length,
     inConsole,
   );
-  // Alt+1 and Alt+3 (⌥1 and ⌥3 on a Mac): the key's place decides, whatever it types
+  // Alt+1, Alt+2 and Alt+3 (⌥1, ⌥2 and ⌥3 on a Mac): the key's place decides, whatever it types
   await page.evaluate(() => window.__check.step('Alt+1'));
   await page.keyboard.down('Alt');
   await page.keyboard.press('Digit1');
@@ -8006,6 +8292,19 @@ SCENARIOS.modes = async (page) => {
       && same(back.highlight, before.fixtures),
     back,
   );
+  await page.evaluate(() => window.__check.step('Alt+2'));
+  await page.keyboard.down('Alt');
+  await page.keyboard.press('Digit2');
+  await page.keyboard.up('Alt');
+  await wait(600);
+  const inTimeline = await state();
+  check(
+    'Alt+2 switches to Timeline: the arrangement beside the visualizer, the chase still playing, no highlight',
+    inTimeline.mode === 'timeline' && inTimeline.arrangement && !inTimeline.patchBay
+      && !inTimeline.modifier && !inTimeline.console && inTimeline.running
+      && !inTimeline.highlight.length,
+    inTimeline,
+  );
   await page.evaluate(() => window.__check.step('Alt+3'));
   await page.keyboard.down('Alt');
   await page.keyboard.press('Digit3');
@@ -8015,13 +8314,14 @@ SCENARIOS.modes = async (page) => {
   // Two more round trips by click: a switch that blocks in two of them blocks for real
   for (let cycle = 0; cycle < 2; cycle += 1) {
     await clickCell(0, 'Program');
-    await clickCell(1, 'Console');
+    await clickCell(1, 'Timeline');
+    await clickCell(2, 'Console');
   }
   const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
   const resizes = await page.evaluate(() => window.__modes.resizes);
   const perStep = {};
   blocks.forEach((b) => {
-    const step = b.replace(/^\d+ ms after /, '').replace(/ \(\+\d+ ms canvas resize\)$/, '');
+    const step = b.replace(/^\d+ ms after /, '').replace(/ \(\+\d+ ms 3D view\)$/, '');
     perStep[step] = (perStep[step] || 0) + 1;
   });
   const repeated = Object.entries(perStep).filter(([, n]) => n >= 2).map(([step]) => step);
@@ -8029,7 +8329,7 @@ SCENARIOS.modes = async (page) => {
     console.log(`  note: canvas resizes left out of the blocks (software GL): ${resizes.join(', ')} ms`);
   }
   check(
-    `no switch blocks the main thread over ${MAX_BLOCK_MS} ms (the visualizer's canvas resize timed apart)`,
+    `no switch blocks the main thread over ${MAX_BLOCK_MS} ms (the 3D view's canvas resize and drawing timed apart)`,
     !repeated.length,
     blocks.join('; ') || 'none',
   );
@@ -8072,6 +8372,1399 @@ SCENARIOS.modes = async (page) => {
 };
 
 /**
+ * The Timeline (fragments/timeline, models/DMX/timeline.model.js) on the real demo show: a lane
+ * per group with every clip, a click opens the clip's chase below, Play / a click on the ruler /
+ * Stop play the chases under the playhead, each clip gesture is one undo step, and nothing blocks
+ * the main thread
+ */
+SCENARIOS.timeline = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'timeline');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    await window.__saved.write(await res.text());
+  });
+  await restart(page);
+  await probe(page, 'resetLongTasks');
+  const HISTORY = '/src/models/DMX/history.js';
+  const opened = await page.evaluate(() => {
+    const { show } = window.__check;
+    const visible = (sel) => !!document.querySelector(sel)?.offsetParent;
+    show.refreshSaveState();
+    return {
+      saved: show.saveState,
+      arrangement: visible('.arrangement'),
+      patchBay: visible('.patch_bay'),
+      idle: visible('.timeline_clip_empty'),
+      lanes: document.querySelectorAll('.arrangement_lane:not(.music):not(.camera)').length,
+      groups: show.timeline.groups.length,
+      music: document.querySelectorAll('.arrangement_lane.music').length,
+      drawn: document.querySelectorAll('.arrangement_clip:not(.timeline_camera_shot)').length,
+      clips: show.timeline.clips.length,
+    };
+  });
+  check(
+    'the demo opens in Timeline: a lane per group with every clip and an empty Music 1, the clip panel idle, the show saved',
+    opened.saved && opened.arrangement && !opened.patchBay && opened.idle
+      && opened.lanes === opened.groups && opened.music === 1
+      && opened.drawn === opened.clips && opened.clips > 0,
+    opened,
+  );
+
+  // The clip worked on: the first one of the second group's lane (a free stretch before it)
+  const GROUP = await page.evaluate(() => window.__check.show.timeline.groups[1].id);
+  const clipOf = () => page.evaluate((id) => {
+    const { show } = window.__check;
+    const { timeline } = show;
+    const lane = timeline.groups.findIndex((g) => g.id === id);
+    const el = document.querySelectorAll('.arrangement_lane:not(.music):not(.camera)')[lane]
+      .querySelector('.arrangement_clip');
+    const clip = timeline.clipsOf(id).slice().sort((a, b) => a.start - b.start)[0];
+    const r = el.getBoundingClientRect();
+    const box = (e) => {
+      const b = e.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    return {
+      id: clip.id,
+      start: clip.start,
+      length: clip.length,
+      offset: clip.offset,
+      chase: timeline.chaseOf(clip).name,
+      x: r.x + r.width / 2,
+      y: r.y + r.height / 2,
+      // Pixels per bar, from the clip as drawn
+      bar: r.width / clip.length,
+      head: box(el.querySelector('.arrangement_clip_edge.start')),
+      tail: box(el.querySelector('.arrangement_clip_edge:not(.start)')),
+      selected: el.classList.contains('selected'),
+    };
+  }, GROUP);
+  const history = () => page.evaluate(async (file) => {
+    const H = (await window.__check.module(file)).default;
+    return { steps: H.undoStack.length, label: H.undoStack[H.undoStack.length - 1]?.label || null };
+  }, HISTORY);
+  const drag = async (from, dx, label) => {
+    await page.evaluate((l) => window.__check.step(l), label);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i += 1) {
+      await page.mouse.move(from.x + (dx * i) / 8, from.y);
+      await wait(20);
+    }
+    await page.mouse.up();
+    await wait(300);
+  };
+
+  // A click selects the clip and opens its chase below
+  const clip = await clipOf();
+  const base = await history();
+  await page.evaluate((l) => window.__check.step(l), 'click a clip');
+  await page.mouse.click(clip.x, clip.y);
+  await wait(500);
+  const picked = await page.evaluate(() => {
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const name = document.querySelector('.timeline_clip .chase_settings input');
+    return {
+      ids: [...$view.clipIds],
+      panel: name ? name.value : null,
+      idle: !!document.querySelector('.timeline_clip_empty')?.offsetParent,
+    };
+  });
+  check(
+    'a click on a clip selects it and opens its chase in the clip panel, no undo step',
+    same(picked.ids, [clip.id]) && picked.panel === clip.chase && !picked.idle
+      && (await clipOf()).selected && (await history()).steps === base.steps,
+    { picked, chase: clip.chase, steps: base.steps },
+  );
+
+  // Each gesture: one named undo step
+  const gestures = [];
+  const gesture = async (name, run) => {
+    const before = await history();
+    const was = await clipOf();
+    await run(was);
+    const after = await history();
+    const now = await page.evaluate(() => window.__check.show.timeline.clips.length);
+    gestures.push({
+      name, steps: after.steps - before.steps, label: after.label, clips: now, clip: await clipOf(),
+    });
+  };
+  await gesture('Move Clip', (c) => drag(c, -2 * c.bar, 'move a clip'));
+  await gesture('Resize Clip', (c) => drag(c.tail, -4 * c.bar, 'resize a clip'));
+  await gesture('Trim Clip', (c) => drag(c.head, 2 * c.bar, 'trim a clip'));
+  await gesture('Nudge Clip', async () => {
+    await page.evaluate((l) => window.__check.step(l), 'nudge a clip');
+    await page.keyboard.press('ArrowRight');
+    await wait(300);
+  });
+  const ctrl = process.platform === 'darwin' ? 'Meta' : 'Control';
+  await gesture('Duplicate Clip', async () => {
+    await page.evaluate((l) => window.__check.step(l), 'duplicate a clip');
+    await page.keyboard.down(ctrl);
+    await page.keyboard.press('KeyD');
+    await page.keyboard.up(ctrl);
+    await wait(300);
+  });
+  await gesture('Delete Clip', async () => {
+    await page.evaluate((l) => window.__check.step(l), 'delete a clip');
+    await page.keyboard.press('Delete');
+    await wait(300);
+  });
+  const [moved, resized, trimmed, nudged, duplicated, deleted] = gestures.map((g) => g.clip);
+  check(
+    'a drag moves the clip 2 bars back, its right edge shortens it, its left edge trims it (its end '
+      + 'stays, its chase starts 2 bars in), Right nudges it a beat',
+    moved.start === clip.start - 2 && moved.length === clip.length
+      && resized.start === moved.start && resized.length === clip.length - 4
+      && trimmed.start === resized.start + 2 && trimmed.length === resized.length - 2
+      && trimmed.offset === 2 && nudged.start === trimmed.start + 0.25,
+    {
+      clip, moved, resized, trimmed, nudged,
+    },
+  );
+  check(
+    'Ctrl+D adds a copy, Delete removes it',
+    gestures[4].clips === opened.clips + 1 && gestures[5].clips === opened.clips
+      && duplicated.id === nudged.id && deleted.id === nudged.id,
+    gestures.map((g) => `${g.name}: ${g.clips} clips`),
+  );
+  check(
+    'every clip gesture is one undo step, named after it',
+    gestures.every((g) => g.steps === 1 && g.label === g.name),
+    gestures.map((g) => `${g.name}: ${g.steps} step(s), "${g.label}"`),
+  );
+  const undone = await page.evaluate(async (file, n) => {
+    const { show } = window.__check;
+    const H = (await window.__check.module(file)).default;
+    for (let i = 0; i < n; i += 1) H.undo();
+    show.refreshSaveState();
+    return { saved: show.saveState, clips: show.timeline.clips.length };
+  }, HISTORY, gestures.length);
+  const restored = await clipOf();
+  check(
+    'undoing them all puts the clip back and the show back to saved',
+    undone.saved && undone.clips === opened.clips && restored.start === clip.start
+      && restored.length === clip.length && restored.offset === clip.offset,
+    { undone, restored },
+  );
+
+  // Playing: the chase under the playhead on each lane, and only those
+  const lanes = () => page.evaluate(() => {
+    const { timeline } = window.__check.show;
+    const wrong = [];
+    timeline.groups.forEach((g) => {
+      const at = timeline.clipAt(g.id, timeline.position);
+      const under = at ? timeline.chaseOf(at) : null;
+      g.chasePool.chases.forEach((c) => {
+        if (!!c.state !== (c === under)) wrong.push(`${g.name}: ${c.name} ${c.state ? 'plays' : 'stopped'}`);
+      });
+    });
+    return { playing: timeline.playing, position: timeline.position, wrong };
+  });
+  // The toolbar's transport: Play, Pause, Stop, each lit in its state
+  const transport = (label) => page.evaluate((l) => {
+    const icon = document.querySelector(`.transport_container .play_state_icon.${{ Play: 'playing', Pause: 'paused', Stop: 'stopped' }[l]}`);
+    const r = icon.closest('.transport_button').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, lit: icon.classList.contains('lit') };
+  }, label);
+  let play = await transport('Play');
+  const startAt = await page.evaluate(() => window.__check.show.timeline.position);
+  await page.evaluate((l) => window.__check.step(l), 'Play');
+  await page.mouse.click(play.x, play.y);
+  await wait(2000);
+  const played = await lanes();
+  play = await transport('Play');
+  check(
+    'Play runs the playhead and lights up; each lane plays the chase of its clip under the playhead, nothing else',
+    played.playing && played.position > 0.2 && play.lit && !played.wrong.length,
+    played,
+  );
+  const ruler = await page.evaluate(() => {
+    const r = document.querySelector('.arrangement .uikit_timeline_ruler').getBoundingClientRect();
+    const grid = document.querySelector('.arrangement .uikit_timeline').getBoundingClientRect();
+    return { x: Math.min(r.right, grid.right) - 40, y: r.y + r.height / 2 };
+  });
+  await page.evaluate((l) => window.__check.step(l), 'seek on the ruler');
+  await page.mouse.click(ruler.x, ruler.y);
+  await wait(800);
+  const sought = await lanes();
+  check(
+    'a click on the ruler jumps there while it plays; the lanes follow',
+    sought.playing && sought.position > played.position + 2 && !sought.wrong.length,
+    { from: played.position, to: sought.position, wrong: sought.wrong },
+  );
+  const stop = await transport('Stop');
+  await page.evaluate((l) => window.__check.step(l), 'Stop');
+  await page.mouse.click(stop.x, stop.y);
+  await wait(500);
+  const stopped = await lanes();
+  const after = await page.evaluate(async (file) => {
+    const { show } = window.__check;
+    const H = (await window.__check.module(file)).default;
+    show.refreshSaveState();
+    return {
+      steps: H.undoStack.length,
+      saved: show.saveState,
+      playing: show.groupPool.groups.flatMap((g) => g.chasePool.chases)
+        .filter((c) => c.state).map((c) => c.name),
+    };
+  }, HISTORY);
+  check(
+    'Stop stops every chase and takes the playhead back to where Play started; playing is no undo step and keeps the show saved',
+    !stopped.playing && stopped.position === startAt && !after.playing.length && after.saved
+      && after.steps === base.steps,
+    { startAt, stopped, after },
+  );
+
+  const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
+  check(`no gesture blocks the main thread over ${MAX_BLOCK_MS} ms`, !blocks.length, blocks.join('; ') || 'none');
+  await page.evaluate(() => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
+  });
+};
+
+/**
+ * Writes a test song: a 16-bit mono WAV at 44.1 kHz, 120 BPM, its first downbeat 0.5 s in, kicks
+ * on beats 1 and 3, snares on 2 and 4, hats on eighths, a chord a bar
+ * @param {Number} seconds its length
+ * @returns {String} its path (in the system's temporary folder)
+ */
+function writeSong(seconds) {
+  const rate = 44100;
+  const n = Math.floor(seconds * rate);
+  const out = new Float32Array(n);
+  let seed = 7;
+  const noise = () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647) * 2 - 1; };
+  const hit = (t0, kind, amp) => {
+    const s0 = Math.floor(t0 * rate);
+    const len = Math.floor({ kick: 0.35, snare: 0.25, hat: 0.06 }[kind] * rate);
+    for (let i = 0; i < len && s0 + i < n; i += 1) {
+      const t = i / rate;
+      let x;
+      if (kind === 'kick') x = Math.sin(2 * Math.PI * (50 + 110 * Math.exp(-t * 35)) * t) * Math.exp(-t * 8);
+      else if (kind === 'snare') x = (noise() * 0.7 + Math.sin(2 * Math.PI * 190 * t) * 0.3) * Math.exp(-t * 16);
+      else x = noise() * Math.exp(-t * 70) * 0.5;
+      out[s0 + i] += x * amp;
+    }
+  };
+  for (let bar = 0; 0.5 + bar * 2 < seconds; bar += 1) {
+    const t0 = 0.5 + bar * 2;
+    [0, 2].forEach((b) => hit(t0 + b * 0.5, 'kick', 0.9));
+    [1, 3].forEach((b) => hit(t0 + b * 0.5, 'snare', 0.6));
+    for (let h = 0; h < 8; h += 1) hit(t0 + h * 0.25, 'hat', 0.35);
+    // A chord a bar, changing each bar, as songs do (the downbeat is where it changes)
+    const f = [110, 98, 130.8, 87.3][bar % 4];
+    const s0 = Math.floor(t0 * rate);
+    for (let i = 0; i < 2 * rate && s0 + i < n; i += 1) {
+      const u = i / rate;
+      out[s0 + i] += Math.min(1, u / 0.4) * 0.12 * (Math.sin(2 * Math.PI * f * u)
+        + 0.6 * Math.sin(3 * Math.PI * f * u) + 0.4 * Math.sin(4.02 * Math.PI * f * u));
+    }
+  }
+  const bytes = Buffer.alloc(44 + n * 2);
+  bytes.write('RIFF', 0); bytes.writeUInt32LE(36 + n * 2, 4); bytes.write('WAVE', 8);
+  bytes.write('fmt ', 12); bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22); bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(rate * 2, 28);
+  bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34); bytes.write('data', 36);
+  bytes.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i += 1) {
+    bytes.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(out[i] * 14000))), 44 + i * 2);
+  }
+  const file = path.join(os.tmpdir(), `asls-check-song-${seconds}.wav`);
+  fs.writeFileSync(file, bytes);
+  return file;
+}
+
+/**
+ * An imported fixture for the checks: the generic spot under an id and a name of its own, so
+ * Studio doesn't ship it
+ * @returns {{id: String, bytes: Buffer}} its fixture type id and its `.gdtf` file
+ */
+function writeFixture() {
+  const id = 'C4EC4000-0000-4000-8000-00000000A515';
+  const files = unzipSync(fs.readFileSync(path.join(ROOT, 'public/gdtf/generic-spot.gdtf')));
+  const description = strFromU8(files['description.xml'])
+    .replace(/FixtureTypeID="[^"]*"/, `FixtureTypeID="${id}"`)
+    .replace(/Manufacturer="[^"]*"/, 'Manufacturer="Check"')
+    .replace(/Generic Spot/g, 'Export Spot');
+  return { id, bytes: Buffer.from(zipSync({ ...files, 'description.xml': strToU8(description) })) };
+}
+
+/**
+ * Exporting a show with its files (File → Export Showfile): one `.asls` with the show as it is, the
+ * imported GDTF it patches and its songs; the popup leaves some out and names what is missing; it
+ * opens complete where its files aren't, adds nothing twice, and asks for a damaged one
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.export = async (page) => {
+  const popups = () => probe(page, 'popups');
+  const files = showFiles(page);
+  const { choose, refused, intact } = files;
+  // What the browser downloads, read as soon as it is whole
+  const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'asls-check-exports-'));
+  const session = await page.createCDPSession();
+  await session.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+  const downloaded = async () => {
+    for (let i = 0; i < 100; i += 1) {
+      const [name] = fs.readdirSync(downloads).filter((n) => !/^\.|crdownload$/.test(n));
+      if (name) {
+        const bytes = fs.readFileSync(path.join(downloads, name));
+        fs.rmSync(path.join(downloads, name));
+        const content = unzipSync(bytes);
+        return {
+          name, bytes, content, paths: Object.keys(content).sort(), show: JSON.parse(strFromU8(content['show.json'])),
+        };
+      }
+      await wait(100);
+    }
+    return null;
+  };
+  // File → Export Showfile, then the popup (unless the show uses nothing to choose)
+  const ask = async (popup = true) => {
+    await click(page, '.menus .header_menu', 'File');
+    await wait(SETTLE_MS);
+    await click(page, '.menu_list .uikit_list_item', /^Export Showfile/);
+    if (popup) await page.waitForSelector('.popup .export', { visible: true, timeout: 8000 });
+    await wait(SETTLE_MS);
+  };
+  const rows = () => page.evaluate(() => [...document.querySelectorAll('.popup .export_head, .popup .export_band, .popup .export_row')]
+    .map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+  // The songs and fixtures kept on this computer: their number, or forgotten (another computer)
+  const KEPT = [['asls-audio', 'files'], ['asls-fixtures', 'gdtf']];
+  const stores = (forget = false) => page.evaluate((clear, all) => Promise.all(all.map(
+    ([database, store]) => new Promise((resolve, reject) => {
+      const req = indexedDB.open(database);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const t = db.transaction(store, 'readwrite');
+        const count = t.objectStore(store).count();
+        if (clear) t.objectStore(store).clear();
+        t.oncomplete = () => { db.close(); resolve(count.result); };
+      };
+    }),
+  )), forget, KEPT);
+  const opened = () => page.evaluate(() => {
+    const { show } = window.__check;
+    return {
+      name: show.name,
+      star: /^\*/.test(document.querySelector('.navigation_header > p')?.textContent.trim() || ''),
+      spot: show.fixturePool.fixtures.filter((f) => f.name === 'Our spot' && !f.isPlaceholder).length,
+      clips: show.timeline.audioClips.map((c) => `${c.name} ${c.missing ? 'missing' : 'here'}`).sort(),
+    };
+  });
+  const load = async (at) => {
+    await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle2', timeout: BOOT_MS }), choose(at)]);
+    await waitForShow(page);
+  };
+
+  // Nothing but what ships with Studio: the file at once, no popup
+  await editUnsaved(page, 'First edit');
+  await ask(false);
+  const plain = await downloaded();
+  check('a show using only what ships with Studio downloads at once, unsaved changes in it', plain?.name === 'Demo.asls' && same(plain.paths, ['show.json']) && plain.show.groups[0].name === 'First edit' && same(await popups(), []), { name: plain?.name, paths: plain?.paths, popups: await popups() });
+  plain.show.groups[0].name = 'Another show';
+  const small = JSON.stringify(plain.show);
+
+  // A show patching an imported fixture, its timeline playing two songs of the same name
+  const fixture = writeFixture();
+  const songs = [fs.readFileSync(writeSong(6)), fs.readFileSync(writeSong(4))];
+  await page.evaluate(async (modules, gdtf, id, wavs) => {
+    const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+    const Library = (await window.__check.module(modules.library)).default;
+    const AudioStore = (await window.__check.module('/src/models/audio/audio.store.js')).default;
+    const profile = await Library.importGDTF(bytes(gdtf).buffer);
+    const infos = [];
+    for (let i = 0; i < wavs.length; i += 1) {
+      infos.push(await AudioStore.import(new File([bytes(wavs[i])], 'Night: drive.wav')));
+    }
+    // Saved first: a restart would offer to recover the edit
+    await window.__check.show.persistLocally();
+    const data = JSON.parse(await window.__saved.read());
+    data.fixtures.push({
+      id: 900,
+      name: 'Our spot',
+      source: 'gdtf',
+      manufacturer: 'Check',
+      model: id,
+      category: profile.category,
+      universe: 3,
+      chStart: 0,
+      mode: profile.modes[0].name,
+      position: { x: 0, y: 0, z: 5 },
+      rotation: { x: 180, y: 0, z: 0 },
+    });
+    data.universes[3].fixtures.push({ id: 900 });
+    const clip = (info, start) => ({
+      lane: 0, file: info.hash, name: info.name, duration: info.duration, start, length: 1,
+    });
+    const clips = [clip(infos[0], 0), clip(infos[0], 2), clip(infos[1], 4)];
+    data.timeline = {
+      ...data.timeline, music: { lanes: [{ id: 0, name: 'Music 1' }], clips },
+    };
+    await window.__saved.write(JSON.stringify(data));
+  }, PAGE_MODULES, fixture.bytes.toString('base64'), fixture.id, songs.map((s) => s.toString('base64')));
+  await restart(page);
+  const ready = await opened();
+  await editUnsaved(page, 'Not saved yet');
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    show.groupPool.groups.find((g) => g.cuePool.cues.length).cuePool.cues[0].cue(true);
+  });
+  await ask();
+  const listed = await rows();
+  check('Export Show lists the fixture and the two songs, with their size', same(await popups(), ['Export Show']) && listed.length === 3 && /^Demo\.asls \d+ KB$/.test(listed[0]) && /^Fixtures ?1 file · \d+ KB$/.test(listed[1]) && /^Music ?2 files · \d+ KB$/.test(listed[2]), { listed, ready });
+  await popupButton(page, 'export');
+  const full = await downloaded();
+  await popupsAfterClosing(page, 0);
+  const SPOT = 'fixtures/Check Export Spot.gdtf';
+  const paths = [SPOT, 'music/Night_ drive (2).wav', 'music/Night_ drive.wav', 'show.json'];
+  const whole = (bytes, at) => at
+    .some((p) => full.content[p] && Buffer.compare(Buffer.from(full.content[p]), bytes) === 0);
+  check('the file holds the show, the fixture and both songs, as imported', same(full.paths, paths) && whole(fixture.bytes, [SPOT]) && songs.every((s) => whole(s, paths)) && full.show.groups[0].name === 'Not saved yet', full.paths);
+  const after = await page.evaluate(() => window.__check.show.groupPool.groups
+    .some((g) => g.cuePool.cues.some((c) => c.state)));
+  check('exporting leaves the show unsaved and what plays playing', after && (await files.shown()).star, { after });
+
+  // Music left out
+  await ask();
+  await click(page, '.popup .export_row .uikit_checkbox_tickbox', null);
+  await wait(100);
+  const [unticked] = await rows();
+  await popupButton(page, 'export');
+  const silent = await downloaded();
+  await popupsAfterClosing(page, 0);
+  check('Music unticked leaves the songs out', same(silent.paths, [SPOT, 'show.json']) && unticked !== listed[0], { unticked, paths: silent.paths });
+
+  // Another computer: none of the files there, the export renamed by its browser
+  const elsewhere = async () => {
+    await stores(true);
+    await page.evaluate(async (text) => {
+      await window.__check.show.persistLocally();
+      await window.__saved.write(text);
+    }, small);
+    await restart(page);
+  };
+  await elsewhere();
+  await load(files.file('Friday night.asls (1).zip', full.bytes));
+  const there = { ...await opened(), popups: await popups(), kept: await stores() };
+  check('on a computer without them, it opens with its fixture and songs, asking for nothing', there.spot === 1 && same(there.clips, Array(3).fill('Night: drive.wav here')) && same(there.popups, []) && !there.star && same(there.kept, [2, 1]), there);
+  await page.evaluate((id) => new Promise((resolve) => {
+    const req = indexedDB.open('asls-fixtures');
+    req.onsuccess = () => {
+      const store = req.result.transaction('gdtf', 'readwrite').objectStore('gdtf');
+      store.get(id).onsuccess = (e) => { store.put({ ...e.target.result, revision: '9999' }); };
+      store.transaction.oncomplete = () => { req.result.close(); resolve(); };
+    };
+  }), fixture.id);
+  await load(files.file('Friday.asls', full.bytes));
+  const again = {
+    ...await opened(),
+    kept: await stores(),
+    revision: await page.evaluate(async (file, id) => (await (await window.__check.module(file)).default.get(id)).revision, '/src/models/fixtures/gdtf.store.js', fixture.id),
+  };
+  check('opened again, nothing is there twice and a newer fixture revision is kept; the show is named after the file', again.name === 'Friday' && same(again.kept, [2, 1]) && again.revision === '9999' && !again.star, again);
+
+  // No room for its files: refused before the show is touched
+  await elsewhere();
+  await editUnsaved(page, 'Not saved yet');
+  await page.evaluate(() => { window.__saved.full = true; });
+  await choose(files.file('Friday.asls', full.bytes));
+  const noRoom = await refused();
+  check('with no room left it says so, and the show stays with its unsaved change', /"Friday.asls" could not be opened: there is no room left/.test(noRoom.text) && intact(noRoom), noRoom);
+  await ask(false);
+  check('and the show can still be exported', !!(await downloaded()));
+  await page.evaluate(() => { window.__saved.full = false; });
+  await choose(files.file('spot.gdtf', fixture.bytes));
+  const other = await refused();
+  check('an archive with no show in it isn\'t a showfile', other.text === '"spot.gdtf" isn\'t a showfile Studio can open.' && intact(other), other);
+
+  // One song damaged in the file: only that one is asked for, then named by the next export
+  const cut = Uint8Array.from(full.content[paths[1]]);
+  cut.fill(0, 0, 2000);
+  const damaged = Buffer.from(zipSync({ ...full.content, [paths[1]]: cut }));
+  await choose(files.file('Damaged.asls', damaged));
+  await page.waitForFunction(() => window.__check.popups().includes('Missing audio'), { timeout: BOOT_MS, polling: 100 });
+  const missing = await page.evaluate(() => [...document.querySelectorAll('.missing_list li')].length);
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle2', timeout: BOOT_MS }),
+    popupButton(page, 'open'),
+  ]);
+  await page.waitForFunction(() => [...document.querySelectorAll('.popup .header h3')].some((h) => h.textContent === 'Missing audio'), { timeout: BOOT_MS, polling: 100 });
+  await page.evaluate(installProbes);
+  await popupButton(page, 'open');
+  await waitForShow(page);
+  await ask();
+  const partial = await rows();
+  await popupButton(page, 'export');
+  const left = await downloaded();
+  check('a song damaged in the file is asked for; the next export names it and goes on without it', missing === 1 && partial.length === 5 && /^Music ?1 file /.test(partial[2]) && partial[4] === 'Night: drive.wav' && left.paths.filter((p) => p.startsWith('music/')).length === 1, { missing, partial, paths: left?.paths });
+  await session.detach();
+  fs.rmSync(downloads, { recursive: true, force: true });
+  files.done();
+};
+
+/**
+ * Music (models/audio, the timeline's music lanes) on the real demo show: lanes added, renamed,
+ * deleted and undone; a song imported from the lane's + with its waveform and estimated tempo;
+ * each clip gesture and key one undo step; Apply lining its bars up with the timeline's; playing
+ * with a seek, a pause and Stop on the audio clock; saved and reopened; its file missing,
+ * skipped, then located from the clip panel
+ */
+SCENARIOS.music = async (page) => {
+  const SONG = writeSong(24);
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'timeline');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    await window.__saved.write(await res.text());
+    await new Promise((done) => {
+      const req = indexedDB.deleteDatabase('asls-audio');
+      req.onsuccess = done; req.onerror = done; req.onblocked = done;
+    });
+  });
+  await restart(page);
+  const HISTORY = '/src/models/DMX/history.js';
+  const STORE = '/src/models/audio/audio.store.js';
+  const ENGINE = '/src/models/audio/audio.engine.js';
+  const history = () => page.evaluate(async (file) => {
+    const H = (await window.__check.module(file)).default;
+    return { steps: H.undoStack.length, label: H.undoStack[H.undoStack.length - 1]?.label || null };
+  }, HISTORY);
+  const undo = (n) => page.evaluate(async (file, k) => {
+    const H = (await window.__check.module(file)).default;
+    for (let i = 0; i < k; i += 1) H.undo();
+  }, HISTORY, n);
+  const centre = (sel, match) => page.evaluate((s, m) => {
+    const re = m && new RegExp(m, 'i');
+    const el = [...document.querySelectorAll(s)].find((e) => e.offsetParent
+      && (!re || re.test(e.textContent) || re.test(e.title || '')));
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, sel, match);
+  const clickOn = async (sel, match) => {
+    const at = await centre(sel, match);
+    if (!at) throw new Error(`nothing to click: ${sel} ${match || ''}`);
+    await page.mouse.click(at.x, at.y);
+    await wait(SETTLE_MS);
+  };
+  const drag = async (from, dx) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i += 1) {
+      await page.mouse.move(from.x + (dx * i) / 8, from.y);
+      await wait(20);
+    }
+    await page.mouse.up();
+    await wait(300);
+  };
+  const lanes = () => page.evaluate(() => window.__check.show.timeline.musicLanes
+    .map((l) => l.name));
+
+  // Lanes: added from the header, renamed with a double-click, deleted while empty; the last one
+  // stays; each one undo step
+  const base = await history();
+  await clickOn('.arrangement .uikit_button', 'music lane');
+  const added = await lanes();
+  const names = await page.evaluate(() => [...document.querySelectorAll('.arrangement_head.music .arrangement_head_name')]
+    .map((h) => {
+      const r = h.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }));
+  await page.mouse.click(names[1].x, names[1].y, { clickCount: 2 });
+  await wait(SETTLE_MS);
+  await page.click('.arrangement_head_rename input', { clickCount: 3 });
+  await page.keyboard.type('Drums');
+  await page.keyboard.press('Enter');
+  await wait(SETTLE_MS);
+  const renamed = await lanes();
+  // The second lane's trash (the first one is empty too: it has one while there are two)
+  const trash = await page.evaluate(() => {
+    const head = document.querySelectorAll('.arrangement_head.music')[1];
+    const b = [...head.querySelectorAll('.uikit_button')].find((e) => /Delete/.test(e.title));
+    const r = b.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  await page.mouse.click(trash.x, trash.y);
+  await wait(SETTLE_MS);
+  const deleted = await lanes();
+  const laneSteps = (await history()).steps - base.steps;
+  await undo(3);
+  const restored = await lanes();
+  const lastTrash = await page.evaluate(() => [...document.querySelectorAll('.arrangement_head.music .uikit_button')]
+    .some((b) => /Delete this empty lane/.test(b.title)));
+  check(
+    'Music lane adds Music 2, a double-click renames it, its trash deletes it (one step each, undone); the last lane has no trash',
+    same(added, ['Music 1', 'Music 2']) && same(renamed, ['Music 1', 'Drums'])
+      && same(deleted, ['Music 1']) && laneSteps === 3 && same(restored, ['Music 1']) && !lastTrash,
+    {
+      added, renamed, deleted, laneSteps, restored, lastTrash,
+    },
+  );
+
+  // Import: the lane's + picks the file; the clip draws its waveform and the estimated tempo
+  const before = await history();
+  const plus = await centre('.arrangement_head.music .uikit_button', 'Add audio files to Music 1');
+  const [chooser] = await Promise.all([
+    page.waitForFileChooser(), page.mouse.click(plus.x, plus.y),
+  ]);
+  const importedAt = Date.now();
+  await chooser.accept([SONG]);
+  await page.waitForFunction(() => window.__check.show.timeline.audioClips.length === 1
+    && !document.querySelector('.timeline_music_clip.pending'), { timeout: 30000, polling: 100 });
+  const importMs = Date.now() - importedAt;
+  await wait(500);
+  const imported = await page.evaluate(() => {
+    const [clip] = window.__check.show.timeline.audioClips;
+    return {
+      bpm: clip.bpm,
+      downbeat: clip.downbeat,
+      confirmed: clip.tempoConfirmed,
+      length: +clip.length.toFixed(2),
+      wave: (document.querySelector('.timeline_music_wave')?.getAttribute('d') || '').length,
+      chip: document.querySelector('.timeline_music_tempo')?.textContent.trim(),
+    };
+  });
+  const importStep = await history();
+  check(
+    'the lane\'s + imports a song: one clip as long as the file, its waveform, its tempo estimated (120 BPM?, downbeat 0.5 s), one undo step',
+    imported.length === 24 && imported.wave > 100 && imported.bpm === 120
+      && Math.abs(imported.downbeat - 0.5) < 0.005 && !imported.confirmed && imported.chip === '120 BPM?'
+      && importStep.steps === before.steps + 1 && importStep.label === 'Add Audio Clip',
+    { imported, importStep, importMs },
+  );
+
+  // Gestures and keys: each one undo step, named after it
+  const clipBox = () => page.evaluate(() => {
+    const { timeline } = window.__check.show;
+    const clip = timeline.audioClips[0];
+    const el = document.querySelector('.timeline_music_clip:not(.pending)');
+    const r = el.getBoundingClientRect();
+    const box = (e) => {
+      const b = e.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    const bars = timeline.positionAt(clip.end) - timeline.positionAt(clip.start);
+    return {
+      x: r.x + r.width / 2,
+      y: r.y + r.height * 0.7,
+      bar: r.width / bars,
+      tail: box(el.querySelector('.timeline_music_edge:not(.start)')),
+      fade: box(el.querySelector('.timeline_music_handle')),
+      start: clip.start,
+      at: timeline.positionAt(clip.start),
+      length: clip.length,
+      fadeIn: clip.fadeIn,
+      count: timeline.audioClips.length,
+      downbeatAt: timeline.positionAt(clip.start + clip.downbeat - clip.offset),
+    };
+  });
+  let box = await clipBox();
+  await page.mouse.click(box.x, box.y);
+  await wait(SETTLE_MS);
+  const opened = await page.evaluate(() => !!document.querySelector('.timeline_audio')?.offsetParent);
+  const gestures = [];
+  const gesture = async (name, run) => {
+    const was = await history();
+    await run(await clipBox());
+    const now = await history();
+    gestures.push({
+      name, steps: now.steps - was.steps, label: now.label, clip: await clipBox(),
+    });
+  };
+  await gesture('Move Audio Clip', (c) => drag(c, 2 * c.bar));
+  await gesture('Trim Audio Clip', (c) => drag(c.tail, -2 * c.bar));
+  await gesture('Fade Audio Clip', (c) => drag(c.fade, 40));
+  await gesture('Nudge Clip', async () => { await page.keyboard.press('ArrowRight'); await wait(300); });
+  await gesture('Duplicate Clip', async () => {
+    await page.keyboard.down(MOD_KEY); await page.keyboard.press('KeyD'); await page.keyboard.up(MOD_KEY);
+    await wait(300);
+  });
+  await gesture('Delete Clip', async () => { await page.keyboard.press('Delete'); await wait(300); });
+  const [moved, trimmed, faded, nudged, duplicated, removed] = gestures.map((g) => g.clip);
+  const onBeat = (p) => Math.abs(p * 4 - Math.round(p * 4)) < 1e-6;
+  check(
+    'a click opens the audio panel; a drag moves the clip with its downbeat on a beat, its right edge trims it, its corner fades it in, Right nudges it a beat, Ctrl+D copies it, Delete deletes the copy',
+    opened && moved.at > box.at + 1 && onBeat(moved.downbeatAt) && trimmed.length < moved.length - 1
+      && faded.fadeIn > 0 && Math.abs(nudged.at - faded.at - 0.25) < 1e-6
+      && duplicated.count === 2 && removed.count === 1,
+    {
+      opened,
+      box,
+      moved,
+      trimmed,
+      faded,
+      nudged,
+      duplicated: duplicated.count,
+      removed: removed.count,
+    },
+  );
+  check(
+    'every audio clip gesture and key is one undo step, named after it',
+    gestures.every((g) => g.steps === 1 && g.label === g.name),
+    gestures.map((g) => `${g.name}: ${g.steps} step(s), "${g.label}"`),
+  );
+
+  // Apply: the tempo lane follows the song, its bars on the timeline's
+  box = await clipBox();
+  await page.mouse.click(box.x, box.y);
+  await wait(SETTLE_MS);
+  await clickOn('.timeline_audio .uikit_button', '^\\s*apply\\s*$');
+  const applied = await page.evaluate(() => {
+    const { timeline } = window.__check.show;
+    const c = timeline.audioClips[0];
+    let worst = 0;
+    for (let k = 0; ; k += 1) {
+      const t = c.downbeat + (k * 240) / c.bpm;
+      if (t > c.offset + c.length) break;
+      if (t >= c.offset) {
+        const p = timeline.positionAt(c.start + t - c.offset);
+        worst = Math.max(worst, Math.abs(p - Math.round(p)));
+      }
+    }
+    return {
+      worstMs: (worst * 240 * 1000) / c.bpm,
+      bpmThere: timeline.bpmAt(timeline.positionAt(c.start) + 1),
+    };
+  });
+  const applyStep = await history();
+  check(
+    'Apply puts the song\'s tempo on the tempo lane and every bar of it on a bar, one undo step',
+    applied.worstMs < 0.5 && applied.bpmThere === 120 && applyStep.label === 'Apply Song Tempo',
+    { applied, applyStep },
+  );
+
+  // Playing: the toolbar's Play, a seek, a pause and Stop; the playhead follows the music heard
+  const playSteps = (await history()).steps;
+  const drift = () => page.evaluate(async (file) => {
+    const engine = (await window.__check.module(file)).default;
+    const { timeline } = window.__check.show;
+    return {
+      playing: timeline.playing,
+      sources: engine.playing.size,
+      ms: Math.abs(timeline.secondsAt(timeline.position) - engine.heard()) * 1000,
+      position: timeline.position,
+      context: engine.context?.state,
+      clip: [timeline.positionAt(timeline.audioClips[0].start),
+        timeline.positionAt(timeline.audioClips[0].end)],
+      buffered: engine.buffers.size,
+    };
+  }, ENGINE);
+  await page.evaluate(() => {
+    const { timeline } = window.__check.show;
+    timeline.seek(timeline.positionAt(timeline.audioClips[0].start) + 0.5);
+  });
+  await clickOn('.transport_button', 'Play the timeline');
+  await wait(1500);
+  const played = await drift();
+  const ruler = await page.evaluate(() => {
+    const { timeline } = window.__check.show;
+    const clip = timeline.audioClips[0];
+    const el = document.querySelector('.timeline_music_clip:not(.pending)').getBoundingClientRect();
+    const r = document.querySelector('.arrangement .uikit_timeline_ruler').getBoundingClientRect();
+    return { x: el.x + el.width * 0.6, y: r.y + r.height / 2, bars: timeline.positionAt(clip.end) };
+  });
+  await page.mouse.click(ruler.x, ruler.y);
+  await wait(1000);
+  const sought = await drift();
+  await clickOn('.transport_button', 'Pause the show');
+  await wait(400);
+  const paused = await drift();
+  await wait(500);
+  const held = await drift();
+  await page.keyboard.down('Shift'); await page.keyboard.press('Space'); await page.keyboard.up('Shift');
+  await wait(1000);
+  const resumed = await drift();
+  await clickOn('.transport_button', 'Stop the timeline');
+  await wait(400);
+  const stopped = await drift();
+  check(
+    'Play plays the song and the playhead follows the music heard (within 33 ms), also after a seek on the ruler and a pause',
+    played.playing && played.sources > 0 && played.ms <= 33 && sought.position > played.position + 1
+      && sought.ms <= 33 && resumed.playing && resumed.ms <= 33,
+    { played, sought, resumed },
+  );
+  check(
+    'Pause holds the music and the playhead (the audio clock suspended), Stop ends it; playing is no undo step',
+    paused.context === 'suspended' && Math.abs(held.position - paused.position) < 1e-3
+      && !stopped.playing && stopped.sources === 0 && (await history()).steps === playSteps,
+    { paused, held, stopped },
+  );
+
+  // Saved and reopened: the clip comes back with its file, its waveform drawn
+  const hash = await page.evaluate(async () => {
+    const { show } = window.__check;
+    await show.persistLocally();
+    return show.timeline.audioClips[0].hash;
+  });
+  await restart(page);
+  const reopened = await page.evaluate(() => {
+    const { show } = window.__check;
+    const [clip] = show.timeline.audioClips;
+    show.refreshSaveState();
+    return {
+      clips: show.timeline.audioClips.length,
+      hash: clip?.hash,
+      loading: clip?.loading,
+      missing: clip?.missing,
+      wave: (document.querySelector('.timeline_music_wave')?.getAttribute('d') || '').length,
+      saved: show.saveState,
+    };
+  });
+  check(
+    'saved and reopened, the clip comes back with its file and its waveform, the show saved',
+    reopened.clips === 1 && reopened.hash === hash && !reopened.loading && !reopened.missing
+      && reopened.wave > 100 && reopened.saved,
+    reopened,
+  );
+
+  // Its file gone from this device: the show asks for it; skipped, the clip stays, silent; then
+  // located from the clip panel
+  await page.evaluate(async (file, h) => {
+    const store = (await window.__check.module(file)).default;
+    await store.remove(h);
+  }, STORE, hash);
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => [...document.querySelectorAll('.popup')]
+    .some((p) => p.offsetParent && /Missing audio/.test(p.textContent)), { timeout: BOOT_MS, polling: 250 });
+  const asked = await page.evaluate((name) => [...document.querySelectorAll('.popup')]
+    .find((p) => p.offsetParent && /Missing audio/.test(p.textContent)).textContent.includes(name), path.basename(SONG));
+  await clickOn('.popup .uikit_button', '^\\s*skip\\s*$');
+  await clickOn('.popup .popup_validation .uikit_button', '^\\s*open\\s*$');
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+  const skipped = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return {
+      missing: show.timeline.audioClips[0]?.missing,
+      drawn: !!document.querySelector('.timeline_music_clip.missing'),
+      saved: show.saveState,
+    };
+  });
+  check(
+    'a show whose song isn\'t on this device asks for it; skipped, the clip stays, drawn missing, the show saved',
+    asked && skipped.missing && skipped.drawn && skipped.saved,
+    { asked, skipped },
+  );
+  const missingBox = await centre('.timeline_music_clip.missing');
+  await page.mouse.click(missingBox.x, missingBox.y);
+  await wait(SETTLE_MS);
+  const locate = await centre('.timeline_audio .uikit_button', 'locate');
+  const [picker] = await Promise.all([
+    page.waitForFileChooser(), page.mouse.click(locate.x, locate.y),
+  ]);
+  await picker.accept([SONG]);
+  await page.waitForFunction(() => !window.__check.show.timeline.audioClips[0].missing, {
+    timeout: 30000, polling: 100,
+  });
+  await wait(500);
+  const located = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return {
+      missing: show.timeline.audioClips[0].missing,
+      wave: (document.querySelector('.timeline_music_wave')?.getAttribute('d') || '').length,
+      saved: show.saveState,
+    };
+  });
+  const locateStep = await history();
+  check(
+    'Locate… in its panel finds the song: the clip draws its waveform again; the same file changes nothing saved (no undo step)',
+    !located.missing && located.wave > 100 && located.saved && locateStep.steps === 0,
+    { located, locateStep },
+  );
+
+  const errors = await page.evaluate(() => window.__check.errors);
+  const errorPopup = (await probe(page, 'popups')).some((t) => /error/i.test(t));
+  check('no error raised or reported', !errors.length && !errorPopup, { errors, popups: await probe(page, 'popups') });
+  console.log(`  note: importing the 24 s song took ${importMs} ms (decoding and the tempo estimate)`);
+  await page.evaluate(() => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
+  });
+};
+
+/**
+ * The camera lane on the real demo show: its shots drive the 3D view as the playhead moves (holds,
+ * drifts, moves, cuts) and never mark the show unsaved; taking the camera turns Follow off; a shot
+ * is added from the view on screen, cutting the one under the playhead; each gesture, key and panel
+ * edit is one undo step; the path shows while a shot is selected; saved and reopened, an older show
+ * opens with an empty lane
+ */
+SCENARIOS.shots = async (page) => {
+  const open = async (strip) => {
+    await page.evaluate(async (bare) => {
+      localStorage.setItem('asls.app.mode', 'timeline');
+      const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+      const show = await res.json();
+      if (bare) delete show.timeline.camera;
+      await window.__saved.write(JSON.stringify(show));
+    }, strip);
+    await restart(page);
+  };
+  const HISTORY = '/src/models/DMX/history.js';
+  const history = () => page.evaluate(async (file) => {
+    const H = (await window.__check.module(file)).default;
+    return { steps: H.undoStack.length, label: H.undoStack[H.undoStack.length - 1]?.label || null };
+  }, HISTORY);
+  const undoAll = () => page.evaluate(async (file) => {
+    const H = (await window.__check.module(file)).default;
+    while (H.undoStack.length) H.undo();
+  }, HISTORY);
+  const state = () => page.evaluate(() => {
+    const { show } = window.__check;
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const visualizer = show.visualizerHandle;
+    show.refreshSaveState();
+    return {
+      ...visualizer.currentView(),
+      follow: $view.follow,
+      saved: show.saveState,
+      playing: show.timeline.playing,
+      path: visualizer.cameraPath.visible ? visualizer.cameraPath.badges.length : 0,
+      shots: show.timeline.shots.map((s) => ({
+        name: s.name,
+        start: s.start,
+        length: s.length,
+        drift: s.drift,
+        // Copied: a reactive object doesn't leave the page
+        view: JSON.parse(JSON.stringify(s.view)),
+      })).sort((a, b) => a.start - b.start),
+    };
+  });
+  const seek = async (bars) => {
+    // Seen once a few frames have passed (a frame is slow here: rendered in software)
+    await page.evaluate((at) => new Promise((done) => {
+      window.__check.show.timeline.seek(at);
+      let frames = 3;
+      const next = () => {
+        frames -= 1;
+        if (frames) requestAnimationFrame(next); else done();
+      };
+      requestAnimationFrame(next);
+    }), bars);
+  };
+  const near = (a, b, by = 0.05) => a.every((v, i) => Math.abs(v - b[i]) <= by);
+  const boxOf = (sel, nth = 0) => page.evaluate((s, n) => {
+    const r = document.querySelectorAll(s)[n].getBoundingClientRect();
+    return {
+      x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width,
+    };
+  }, sel, nth);
+  const hit = async (sel, nth) => {
+    const at = await boxOf(sel, nth);
+    await page.mouse.click(at.x, at.y);
+    await wait(SETTLE_MS);
+  };
+  const drag = async (from, dx) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i += 1) {
+      await page.mouse.move(from.x + (dx * i) / 6, from.y);
+      await wait(20);
+    }
+    await page.mouse.up();
+    await wait(300);
+  };
+  const FOLLOW = '.arrangement_head.camera .uikit_button';
+  const SHOT = '.timeline_camera_shot';
+
+  await open(false);
+  const home = await state();
+  const numbers = await page.evaluate((s) => [...document.querySelectorAll(s)]
+    .map((e) => parseInt(e.textContent, 10)), SHOT);
+  check(
+    'the demo opens with its shots numbered along the camera lane, the camera at Home, Follow on, the show saved',
+    home.shots.length === 12 && numbers.every((n, i) => n === i + 1) && home.follow && home.saved
+      && !near(home.position, home.shots[0].view.position, 1),
+    { numbers, position: home.position, saved: home.saved },
+  );
+
+  // The view at the playhead: held, half way through a move, either side of a cut
+  await seek(8);
+  const held = await state();
+  await seek(7);
+  const moving = await state();
+  await seek(23.99);
+  const beforeCut = await state();
+  await seek(24);
+  const cut = await state();
+  const [first, second,, fourth] = home.shots.map((s) => s.view.position);
+  check(
+    'moving the playhead shows a shot\'s view, a move between two shots, and a cut where they touch; the show stays saved',
+    near(held.position, second) && !near(moving.position, first, 1)
+      && !near(moving.position, second, 1)
+      && moving.position[0] > 0.5 && moving.position[0] < 9
+      && near(cut.position, fourth) && !near(beforeCut.position, fourth, 5) && cut.saved,
+    {
+      held: held.position,
+      moving: moving.position,
+      beforeCut: beforeCut.position,
+      cut: cut.position,
+    },
+  );
+
+  // Playing follows; the camera taken by hand stops following, the timeline plays on
+  await seek(4);
+  await hit('.transport_button', 0);
+  await wait(4500);
+  const played = await state();
+  const stage = await boxOf('#visualizer');
+  await drag(stage, 80);
+  const taken = await state();
+  await wait(500);
+  const still = await state();
+  await hit('.transport_button', 2);
+  check(
+    'the camera follows while it plays; an orbit turns Follow off, keeps the view and lets the timeline play on',
+    played.playing && played.follow && !near(played.position, first, 0.5) && !taken.follow
+      && taken.playing && near(taken.position, still.position, 0.02),
+    {
+      played: played.position, taken: taken.position, still: still.position, follow: taken.follow,
+    },
+  );
+
+  // Aim, move the playhead, +: the shot under the playhead is cut there, one step
+  await seek(11);
+  const aimed = await state();
+  const before = await history();
+  await hit(FOLLOW, 1);
+  const added = await state();
+  const addStep = await history();
+  const fresh = added.shots[2];
+  check(
+    '+ adds the view on screen at the playhead, cutting the shot there; the camera doesn\'t move, Follow comes back, one undo step',
+    near(aimed.position, still.position, 0.02)
+      && near(added.position, aimed.position, 0.02)
+      && added.shots.length === 13 && added.shots[1].length === 3 && fresh.start === 11
+      && fresh.length === 3 && near(fresh.view.position, aimed.position, 0.02) && added.follow
+      && addStep.steps === before.steps + 1 && addStep.label === 'Add Shot',
+    { aimed: aimed.position, fresh, addStep },
+  );
+  await undoAll();
+  const back = await state();
+  check('undoing it puts the cut shot back and the show back to saved', back.shots.length === 12
+    && back.shots[1].length === 6 && back.saved, back.shots.slice(1, 3));
+
+  // Gestures and keys of clips, one step each
+  await hit(SHOT, 1);
+  const { path: numbered } = await state();
+  const gestures = [];
+  const gesture = async (name, run) => {
+    const was = await history();
+    await run();
+    const now = await history();
+    const { shots } = await state();
+    gestures.push({
+      name, steps: now.steps - was.steps, label: now.label, shots,
+    });
+  };
+  const bar = (await boxOf(SHOT, 1)).w / 6;
+  await gesture('Move Shot', async () => drag(await boxOf(SHOT, 1), bar));
+  await gesture('Resize Shot', async () => drag(await boxOf(`${SHOT} .arrangement_clip_edge:not(.start)`, 1), -bar));
+  await gesture('Trim Shot', async () => drag(await boxOf(`${SHOT} .arrangement_clip_edge.start`, 1), bar));
+  await gesture('Nudge Shot', async () => { await page.keyboard.press('ArrowRight'); await wait(250); });
+  await gesture('Duplicate Shot', async () => {
+    await page.keyboard.down(MOD_KEY);
+    await page.keyboard.press('KeyD');
+    await page.keyboard.up(MOD_KEY);
+    await wait(250);
+  });
+  await gesture('Delete Shot', async () => { await page.keyboard.press('Delete'); await wait(250); });
+  const [moved, resized, trimmed, nudged] = gestures.map((g) => g.shots[1]);
+  check(
+    'a shot moves, trims at both edges (its view kept), nudges, duplicates and deletes as a clip, one named undo step each',
+    moved.start === 9 && moved.length === 6 && resized.length === 5 && trimmed.start === 10
+      && trimmed.length === 4 && near(trimmed.view.position, second) && nudged.start === 10.25
+      && gestures.every((g) => g.steps === 1 && g.label === g.name),
+    {
+      moved,
+      resized,
+      trimmed,
+      nudged,
+      steps: gestures.map((g) => `${g.name}: ${g.steps} "${g.label}"`),
+    },
+  );
+  await undoAll();
+
+  // The panel: the eye shows the shot, a typed X moves both, the view on screen taken back
+  await hit(SHOT, 1);
+  await hit('.timeline_shot .widget_header_actions .uikit_button', 1);
+  await wait(700);
+  const seen = await state();
+  const [x] = await page.$$('.timeline_shot_view input');
+  await x.click({ clickCount: 3 });
+  await page.keyboard.type('4');
+  await page.keyboard.press('Enter');
+  await wait(300);
+  const typed = await state();
+  const typedStep = await history();
+  await drag(stage, 60);
+  const orbited = await state();
+  await hit('.timeline_shot .widget_header_actions .uikit_button', 0);
+  const set = await state();
+  const setStep = await history();
+  check(
+    'the eye shows the shot (Follow off), a typed X moves the shot and the 3D view, Set from view takes the view on screen; one undo step each',
+    near(seen.position, second) && !seen.follow && typed.shots[1].view.position[0] === 4
+      && near(typed.position, [4, second[1], second[2]]) && typedStep.label === 'Shot View'
+      && near(set.shots[1].view.position, orbited.position, 0.02) && set.follow
+      && setStep.steps === typedStep.steps + 1 && setStep.label === 'Set Shot View',
+    {
+      seen: seen.position, typed: typed.position, orbited: orbited.position, typedStep, setStep,
+    },
+  );
+  await hit('.transport_button', 0);
+  await wait(400);
+  const { path: hidden } = await state();
+  await hit('.transport_button', 2);
+  check('the camera\'s path shows every shot\'s number while one is selected, and goes away while it plays', numbered === 12 && hidden === 0, { numbered, hidden });
+
+  // Saved and reopened; a show from before the camera lane
+  const saved = await state();
+  await page.evaluate(() => window.__check.show.persistLocally());
+  await restart(page);
+  const reopened = await state();
+  await open(true);
+  const older = await state();
+  check(
+    'saved and reopened, the shots are the same; a show without any opens with an empty lane; both saved',
+    same(reopened.shots, saved.shots) && reopened.saved && older.shots.length === 0 && older.saved,
+    { reopened: reopened.shots.length, saved: reopened.saved, older: older.shots.length },
+  );
+
+  const errors = await page.evaluate(() => window.__check.errors);
+  const errorPopup = (await probe(page, 'popups')).some((t) => /error/i.test(t));
+  check('no error raised or reported', !errors.length && !errorPopup, { errors });
+  await page.evaluate(() => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
+  });
+};
+
+/**
+ * Tempo (models/DMX/live.model.js, the timeline's tempo lane) on the real demo show: a tempo change
+ * never makes a playing chase, effect or fade jump; the tempo lane jumps on its beat, glides along
+ * a ramp, follows a seek and gives the show its BPM back on Stop, locking the BPM field, Tap and
+ * the BPM target meanwhile; its timecode counts through ramps; each point gesture is one undo step
+ */
+SCENARIOS.tempo = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'timeline');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    await window.__saved.write(await res.text());
+  });
+  await restart(page);
+  await probe(page, 'resetLongTasks');
+  const HISTORY = '/src/models/DMX/history.js';
+  const TARGETS = '/src/models/DMX/targets.js';
+
+  // A chase, a wave and a fade playing at 120 BPM, then the tempo halved by hand
+  const playing = () => page.evaluate(() => {
+    const { show } = window.__check;
+    const g = (n) => show.groupPool.groups.find((x) => x.name === n);
+    const chase = g('Floor').chasePool.chases[0];
+    return {
+      at: performance.now(),
+      chase: chase.elapsed / chase.barLength,
+      wave: g('Ring').cuePool.cues.find((c) => c.name === 'Orbit').progress,
+      fade: g('Washes').cuePool.cues.find((c) => c.name === 'Low').progress,
+    };
+  });
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    show.bpm = 120;
+    const g = (n) => show.groupPool.groups.find((x) => x.name === n);
+    g('Washes').cuePool.cues.find((c) => c.name === 'Low').cue(true);
+    g('Ring').cuePool.cues.find((c) => c.name === 'Orbit').cue(true);
+    g('Floor').chasePool.chases[0].cue(true);
+  });
+  await wait(2500);
+  const before = await playing();
+  await page.evaluate(() => { window.__check.show.bpm = 60; });
+  await wait(150);
+  const right = await playing();
+  await wait(1000);
+  const later = await playing();
+  const rate = (later.chase - right.chase) / ((later.at - right.at) / 1000);
+  // From where it was, forward by no more than the time waited allows at 120 BPM (half a bar
+  // a second): a jump (the old clock) sent each back to half where it was
+  const most = (0.5 * (right.at - before.at)) / 1000 + 0.02;
+  const goesOn = (k) => right[k] >= before[k] - 1e-6 && right[k] - before[k] <= most;
+  check(
+    'a BPM change while a chase, a wave and a fade play carries each on from where it was (no jump), the chase then at the new tempo',
+    goesOn('chase') && goesOn('wave') && goesOn('fade') && Math.abs(rate - 0.25) < 0.04,
+    { before, right, rate: rate.toFixed(3) },
+  );
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    show.groupPool.groups.forEach((g) => {
+      g.chasePool.chases.forEach((c) => { if (c.state) c.cue(false); });
+      g.cuePool.cues.forEach((c) => { if (c.state) c.cue(false); });
+    });
+    show.bpm = 120;
+  });
+
+  // The tempo lane while the timeline plays
+  const tempo = () => page.evaluate(() => {
+    const { show } = window.__check;
+    const input = document.querySelector('.bpm_container input');
+    return {
+      position: show.timeline.position,
+      bpm: show.bpm,
+      locked: show.tempoLocked,
+      field: Number(input.value),
+      fieldLocked: input.readOnly || input.disabled,
+      tap: document.querySelector('.tap_container').classList.contains('toolbar_block_disabled'),
+    };
+  });
+  // Points set as one step of their own, so a gesture after it counts only its own
+  const setPoints = (points) => page.evaluate(async (list, file) => {
+    const H = (await window.__check.module(file)).default;
+    const tl = window.__check.show.timeline;
+    tl.stop();
+    H.step('Set Tempo Points', () => {
+      [...tl.tempos].forEach((t) => tl.deleteTempo(t));
+      list.forEach((p) => tl.addTempo(p));
+    });
+  }, points, HISTORY);
+  const playFrom = (position) => page.evaluate((at) => {
+    const { timeline } = window.__check.show;
+    timeline.seek(at);
+    timeline.play();
+  }, position);
+  // A jump at bar 17: 128 held, then 140
+  await setPoints([{ at: 0, bpm: 128 }, { at: 16, bpm: 128 }, { at: 16, bpm: 140 }]);
+  await playFrom(15.5);
+  await wait(300);
+  const held = await tempo();
+  await page.waitForFunction(() => window.__check.show.timeline.position > 16.2, { timeout: 8000 });
+  await wait(200);
+  const jumped = await tempo();
+  // Locked: the field, Tap and the BPM target do nothing
+  const tried = await page.evaluate(async (targetsPath) => {
+    const { show } = window.__check;
+    const Targets = (await window.__check.module(targetsPath)).default;
+    show.bpm = 77;
+    show.tapTempo();
+    Targets.set(show, 'lighting.bpm', 60);
+    return show.bpm;
+  }, TARGETS);
+  const savedBpm = await page.evaluate(() => JSON.parse(window.__check.show.genShowFile()).bpm);
+  await page.evaluate(() => window.__check.show.timeline.seek(3));
+  await wait(200);
+  const sought = await tempo();
+  check(
+    'the tempo lane holds 128 BPM, then jumps to 140 on bar 17; a seek back reads 128 at once',
+    Math.abs(held.bpm - 128) < 1e-6 && Math.abs(jumped.bpm - 140) < 1e-6
+      && Math.abs(sought.bpm - 128) < 1e-6,
+    { held: held.bpm, jumped: jumped.bpm, sought: sought.bpm },
+  );
+  check(
+    'while it plays the BPM field shows the lane\'s tempo, locked, Tap greyed; typing, Tap and the BPM target change nothing; a save keeps the show\'s own 120',
+    jumped.field === 140 && jumped.fieldLocked && jumped.tap && jumped.locked
+      && Math.abs(tried - 140) < 1e-6 && savedBpm === 120,
+    { jumped, tried, savedBpm },
+  );
+  // A ramp: 120 at bar 1 to 140 at bar 5 reads 130 at bar 3
+  await setPoints([{ at: 0, bpm: 120 }, { at: 4, bpm: 140 }]);
+  await playFrom(1.5);
+  await page.waitForFunction(() => window.__check.show.timeline.position >= 2, { timeout: 8000 });
+  const ramp = await tempo();
+  const expected = 120 + (20 * ramp.position) / 4;
+  await page.evaluate(() => window.__check.show.timeline.stop());
+  await wait(300);
+  const stopped = await tempo();
+  check(
+    'along a ramp the tempo glides (about 130 BPM at bar 3 of a 120 to 140 ramp over bars 1 to 5); Stop gives back the show\'s 120 and unlocks the field',
+    Math.abs(ramp.bpm - expected) < 1.5 && Math.abs(ramp.bpm - 130) < 3
+      && stopped.bpm === 120 && !stopped.locked && !stopped.fieldLocked && !stopped.tap,
+    { ramp, expected: expected.toFixed(1), stopped },
+  );
+  // The timecode counts through a ramp: 120 to 240 over bars 1 to 5 is 4 × 2 s × ln 2
+  await setPoints([{ at: 0, bpm: 120 }, { at: 4, bpm: 240 }]);
+  await page.evaluate(() => {
+    window.__check.show.timeline.seek(4);
+    document.querySelector('#app').__vue_app__.config.globalProperties.$liveTicker.bump();
+  });
+  await wait(300);
+  const corner = await page.evaluate(() => document.querySelector('.timeline_position').textContent.replace(/\s+/g, ' ').trim());
+  check('the ruler\'s corner counts the time through a ramp (5.1.1, 00:00:05:16)', /5\.1\.1\s*00:00:05:16/.test(corner), corner);
+
+  // Point gestures: one undo step each
+  await setPoints([{ at: 0, bpm: 120 }, { at: 8, bpm: 140 }]);
+  await page.evaluate(() => { document.querySelector('.arrangement .uikit_timeline').scrollLeft = 0; });
+  await wait(300);
+  const history = () => page.evaluate(async (file) => {
+    const H = (await window.__check.module(file)).default;
+    const { timeline } = window.__check.show;
+    return {
+      steps: H.undoStack.length,
+      label: H.undoStack[H.undoStack.length - 1]?.label || null,
+      points: timeline.tempos.map((t) => `${t.at}:${t.bpm}`).join(' '),
+      error: [...document.querySelectorAll('.uikit_popup, .popup')]
+        .filter((e) => e.offsetParent && /Error Has/.test(e.textContent)).length,
+    };
+  }, HISTORY);
+  const dot = (i) => page.evaluate((k) => {
+    const r = document.querySelectorAll('.arrangement .timeline_tempo_dot')[k].getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, i);
+  const gestures = [];
+  const gesture = async (name, run) => {
+    const was = await history();
+    await page.evaluate((l) => window.__check.step(l), name);
+    await run();
+    await wait(400);
+    const now = await history();
+    await page.evaluate(async (file) => {
+      (await window.__check.module(file)).default.undo();
+    }, HISTORY);
+    await wait(200);
+    const undone = await history();
+    gestures.push({
+      name,
+      ok: now.steps === was.steps + 1 && now.label === name && undone.points === was.points
+        && !now.error,
+      detail: `${was.points} => ${now.points} [${now.label}] undo => ${undone.points}`,
+    });
+  };
+  const lane = await page.evaluate(() => {
+    const r = document.querySelector('.arrangement svg.timeline_tempo_svg').getBoundingClientRect();
+    return { x: r.x + 60, y: r.y + r.height / 2 };
+  });
+  await gesture('Add Tempo Point', async () => {
+    await page.mouse.click(lane.x, lane.y, { clickCount: 2 });
+  });
+  await gesture('Move Tempo Point', async () => {
+    const d = await dot(1);
+    await page.mouse.move(d.x, d.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i += 1) {
+      await page.mouse.move(d.x + i * 8, d.y + i * 2);
+      await wait(30);
+    }
+    await page.mouse.up();
+  });
+  await gesture('Delete Tempo Point', async () => {
+    const d = await dot(1);
+    await page.mouse.click(d.x, d.y, { button: 'right' });
+  });
+  check(
+    'a double-click on the tempo lane adds a point, a drag moves one, a right-click deletes one: one named undo step each, undone exactly, no error',
+    gestures.every((g) => g.ok),
+    gestures.map((g) => `${g.ok ? 'ok' : 'FAIL'} ${g.detail}`),
+  );
+
+  const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
+  check(`no tempo gesture blocks the main thread over ${MAX_BLOCK_MS} ms`, !blocks.length, blocks.join('; ') || 'none');
+  await page.evaluate(() => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
+  });
+};
+
+/**
  * Control targets (models/DMX/targets.js): every playback control listed once, addresses that last
  * (renames, reloads, a chase dragged to another row), and driving a target does what its button
  * does
@@ -8087,13 +9780,13 @@ SCENARIOS.targets = async (page) => {
       // eslint-disable-next-line no-param-reassign
       delete i.uid;
     }));
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+    await window.__saved.write(JSON.stringify(data));
   });
   await restart(page);
   const TARGETS = '/src/models/DMX/targets.js';
   const HISTORY = '/src/models/DMX/history.js';
   // An older show (no permanent ids saved): ids given on load, the show still saved
-  const opened = await page.evaluate(() => {
+  const opened = await page.evaluate(async () => {
     const { show } = window.__check;
     show.refreshSaveState();
     const items = show.groupPool.groups.flatMap((g) => [...g.cuePool.cues, ...g.chasePool.chases]);
@@ -8102,7 +9795,7 @@ SCENARIOS.targets = async (page) => {
       saved: show.saveState,
       all: uids.every((u) => typeof u === 'string' && u.length === 8),
       unique: new Set(uids).size === uids.length,
-      savedIds: JSON.parse(localStorage.getItem('ASLS_STUDIO_SHOWFILE')).groups
+      savedIds: JSON.parse(await window.__saved.read()).groups
         .some((g) => (g.cues || []).some((c) => c.uid)),
     };
   });
@@ -8122,7 +9815,9 @@ SCENARIOS.targets = async (page) => {
     const rows = new Set(groups.flatMap((g) => g.chasePool.chases.map((c) => c.id))).size;
     return {
       count: targets.length,
-      expected: cues + chases + groups.length * 4 + rows + 10,
+      // The show's own: grand master, DBO, Release all, Play/Pause, Tap, BPM, the Fade master,
+      // Snap, GO, Back and the Timeline
+      expected: cues + chases + groups.length * 4 + rows + 11,
       unique: new Set(targets.map((t) => t.address)).size === targets.length,
       kinds: [...new Set(targets.map((t) => t.kind))].sort(),
       sample: targets.filter((t, i) => i < 2 || /master|play|tap|bpm/.test(t.address))
@@ -8131,7 +9826,7 @@ SCENARIOS.targets = async (page) => {
     };
   }, TARGETS);
   check(
-    'every cue, chase, section, GO and Back, group knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap, BPM, the Fade master and Snap are targets once each',
+    'every cue, chase, section, GO and Back, group knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap, BPM, the Fade master, Snap and the Timeline are targets once each',
     listed.count === listed.expected && listed.unique && listed.everyResolves
       && same(listed.kinds, ['level', 'toggle', 'trigger']),
     listed,
@@ -8219,7 +9914,7 @@ SCENARIOS.targets = async (page) => {
   // Driving: fresh demo, the show playing
   await page.evaluate(async () => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const driven = await page.evaluate(async (targetsPath, historyPath) => {
@@ -8383,7 +10078,7 @@ SCENARIOS.timing = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'program');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const TARGETS = '/src/models/DMX/targets.js';
@@ -8495,7 +10190,7 @@ SCENARIOS.timing = async (page) => {
     Targets.set(show, 'lighting.fade', 5);
     show.refreshSaveState();
     r.notSaved = show.saveState;
-    show.persistLocally();
+    await show.persistLocally();
     return r;
   }, TARGETS, TIMING, LIVE);
   check('the Fade master moves by steps and reads its step\'s name', out.step, out);
@@ -8541,7 +10236,7 @@ SCENARIOS.smooth = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'program');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const out = await page.evaluate(async () => {
@@ -8721,7 +10416,7 @@ SCENARIOS.fuzz = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'program');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const runs = [];
@@ -8811,7 +10506,7 @@ SCENARIOS.rules = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'program');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const out = await page.evaluate(async () => {
@@ -9043,7 +10738,7 @@ SCENARIOS.sections = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'program');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const names = () => page.evaluate(() => [...document.querySelectorAll('.uikit_chase.master .section_name')]
@@ -9219,7 +10914,7 @@ SCENARIOS.sections = async (page) => {
   const before = await page.evaluate(async () => {
     const { show } = window.__check;
     Object.assign(show.sections.section(8), { name: 'Encore' });
-    show.persistLocally();
+    await show.persistLocally();
     return JSON.stringify(show.sections.showData);
   });
   await restart(page);
@@ -9244,7 +10939,7 @@ SCENARIOS.sections = async (page) => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
     const data = await res.json();
     delete data.sections;
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+    await window.__saved.write(JSON.stringify(data));
   });
   await restart(page);
   const plain = await page.evaluate(() => {
@@ -9265,7 +10960,7 @@ SCENARIOS.console = async (page) => {
     localStorage.setItem('asls.app.mode', 'console');
     localStorage.removeItem('asls.console.locked');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const UNIT = 14;
@@ -9870,11 +11565,11 @@ SCENARIOS.console = async (page) => {
     { locked, lockedPlays },
   );
   // Saved with the show (edits mark it unsaved), the lock kept on the device
-  const before = await page.evaluate(() => {
+  const before = await page.evaluate(async () => {
     const { show } = window.__check;
     show.refreshSaveState();
     const unsaved = !show.saveState;
-    show.persistLocally();
+    await show.persistLocally();
     return { unsaved, data: JSON.stringify(show.console.showData) };
   });
   await restart(page);
@@ -10068,7 +11763,7 @@ SCENARIOS.demo = async (page) => {
   // Opened as Studio opens it the first time (the query string skips the test show)
   await page.evaluate(async () => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {

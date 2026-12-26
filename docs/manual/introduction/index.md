@@ -28,11 +28,12 @@ for the web and desktop options, then come back here for a tour.
 | Organise fixtures | Groups, each with its own pool of cues | [Groups](/programming/groups) |
 | Build looks | **Scenes**: static channel values with fade-in and fade-out curves | [Scenes](/programming/scenes) |
 | Make things move | **Effects**: waveforms on any channel, with frequency, phase and spread across fixtures or cells | [Effects](/programming/effects) |
-| Sequence a song | **Chases**: cues on a timeline measured in bars, quantized and synced to the BPM | [Chases](/programming/chases) |
+| Sequence a song | **Chases**: cues in a sequence measured in bars, quantized and synced to the BPM | [Chases](/programming/chases) |
+| Arrange a whole show | **The Timeline**: each group's chases placed along time, played the same way every time | [The Timeline](/programming/timelines) |
 | Play it live | Trigger cues and chase rows, set or tap the tempo, pause and resume | [Playing a show](/programming/playback) |
 | See it without the rig | A real-time 3D visualizer with beams, colours, gobos and movement | [Visualizer](/interface/visualizer/) |
 | Drive real lights | Output over Art-Net through the gateway (built into the desktop app); more protocols to come | [Outputs](/rig/outputs) |
-| Keep your work | Showfiles in plain JSON, saved in the browser and exportable | [Showfiles](/rig/showfiles) |
+| Keep your work | Shows saved in Studio, exported as one file with their songs and fixtures | [Showfiles](/rig/showfiles) |
 
 ## Where to start
 

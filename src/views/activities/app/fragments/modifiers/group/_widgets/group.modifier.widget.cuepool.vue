@@ -30,25 +30,10 @@
               @click="displayAddPopup(column)"
             />
           </div>
-          <div
-            class="cue_column_now"
-            :class="`now_${nowColumns[column.key].state}`"
-            :title="nowTitle(column)"
-          >
-            <span
-              v-if="nowColumns[column.key].value"
-              class="cue_now_value"
-              :class="`value_${nowColumns[column.key].value.kind}`"
-            >
-              <span
-                class="value_fill"
-                :style="nowColumns[column.key].value.style"
-              />
-            </span>
-            <p class="cue_column_now_text">
-              {{ nowColumns[column.key].text }}
-            </p>
-          </div>
+          <cue-now
+            :group="group"
+            :column="column"
+          />
         </div>
         <!-- Its cues as list rows: hover, selection, keys, the grip to reorder, the trash -->
         <uk-list
@@ -65,54 +50,13 @@
           @delete="deleteCues"
         >
           <template #row="{ item }">
-            <!-- Playing: a fill grows across the row with its progress, as a playing chase's;
-                 kept (the stage keeps its values): the fill stays where it stopped -->
-            <span
-              v-if="isPlaying(item.cue) || isKept(item.cue)"
-              class="cue_chip_fill"
-              :style="{ width: fillOf(item.cue) }"
-            />
-            <span
-              class="cue_chip"
-              :class="chipClass(item.cue)"
-              :data-cue="item.cue.id"
-              :title="item.cue.name"
-            >
-              <!-- Its picture, its play button over it while the pointer is on the row (its stop
-                   button whenever it plays): plays or stops it with its fades, held down for a
-                   Temporary cue -->
-              <span class="cue_chip_picture">
-                <uk-cue-picture :picture="pictureOf(item.cue)" />
-                <span
-                  class="cue_chip_play"
-                  :title="isPlaying(item.cue) ? 'Stop' : 'Play'"
-                  @click.stop="playCue(item.cue)"
-                  @pointerdown.stop="pressCue(item.cue, $event)"
-                >
-                  <span
-                    class="cue_chip_play_icon"
-                    :class="maskIcons[isPlaying(item.cue) ? 'stop' : 'play']"
-                  />
-                </span>
-              </span>
-              <span class="cue_chip_text">
-                <span class="cue_chip_title">
-                  <span
-                    class="cue_chip_type"
-                    :class="maskIcons[item.cue.type ? 'waveform' : 'mixer']"
-                  />
-                  <h4 class="cue_chip_name">{{ item.cue.name }}</h4>
-                </span>
-                <!-- Its values in words -->
-                <p class="cue_chip_value">
-                  {{ summaryOf(item.cue) }}
-                </p>
-              </span>
-            </span>
-            <!-- On, but every family it sets is held by other cues -->
-            <span
-              v-if="chipClass(item.cue).covered"
-              class="cue_chip_covered"
+            <cue-chip
+              :cue="item.cue"
+              :group="group"
+              :content="contentById[item.cue.id]"
+              :selected="selectedCue === item.cue.id"
+              @play="playCue(item.cue)"
+              @press="pressCue(item.cue, $event)"
             />
           </template>
         </uk-list>
@@ -128,16 +72,15 @@
 </template>
 
 <script>
-import { toRaw } from 'vue';
 import modal from '@/views/mixins/modal.mixin';
-import LiveMixin from '@/views/mixins/live.mixin';
 import { CUE_TRIGGER_STYLES } from '@/models/DMX/cue.model';
 import { FAMILY_KEYS, familyIndex } from '@/models/DMX/families';
 import { sharedContent } from '@/views/utils/cue.previews';
-import { familyNow } from '@/views/utils/cue.now';
 import { FAMILY_LOOKS } from '@/views/utils/cue.families';
 import { maskClass } from '@/views/components/uikit/icons/icon.mask';
 import popupCuePool from '../_popups/group.modifier.popup.cuepool.vue';
+import CueChip from './group.modifier.cue.chip.vue';
+import CueNow from './group.modifier.cue.now.vue';
 
 /**
  * The columns: the families in their order
@@ -151,13 +94,12 @@ const COLUMNS = FAMILY_KEYS.map((key) => ({
 }));
 
 /**
- * Icons drawn as masks on the rows and heads, as classes (a component per row slows the panel
- * down, a style object is set again on every render)
+ * Icons of the heads, drawn as masks
  *
  * @constant {Object} MASK_ICONS
  */
-const MASK_ICONS = Object.fromEntries(['mixer', 'waveform', 'play', 'stop',
-  ...Object.values(FAMILY_LOOKS).map((look) => look.icon)].map((name) => [name, maskClass(name)]));
+const MASK_ICONS = Object.fromEntries(Object.values(FAMILY_LOOKS)
+  .map((look) => [look.icon, maskClass(look.icon)]));
 
 /**
  * @component GroupModifierWidgetCuepool The group's cues, one column per family, as list rows:
@@ -175,8 +117,9 @@ export default {
   },
   components: {
     popupCuePool,
+    CueChip,
+    CueNow,
   },
-  mixins: [LiveMixin],
   props: {
     /**
      * Handle to group instance
@@ -205,7 +148,7 @@ export default {
         icon: 'grid',
       },
       /**
-       * Icons of the rows and heads, as mask classes
+       * Icons of the heads, as mask classes
        */
       maskIcons: MASK_ICONS,
       /**
@@ -275,124 +218,11 @@ export default {
       if (!this.$view || !this.group || this.$view.group?.id !== this.group.id) return null;
       return this.$view.cue?.id ?? null;
     },
-    /**
-     * What each column's NOW shows, refreshed with the live ticker
-     *
-     * @type {Object}
-     */
-    nowColumns() {
-      // Holders and values change outside Vue (playback): read them with the live ticker
-      this.live(null);
-      const now = {};
-      COLUMNS.forEach((column) => {
-        now[column.key] = familyNow(this.group, familyIndex(column.key));
-      });
-      return now;
-    },
   },
   beforeUnmount() {
     this.releaseHeldCue();
   },
   methods: {
-    /**
-     * Whether a cue is playing: started, played by a chase, or held by an ended chase item
-     *
-     * @public
-     * @param {Object} cue handle to cue instance
-     * @returns {Boolean} playing state
-     */
-    isPlaying(cue) {
-      return !!this.live(cue.state || cue.chaseActive || cue.holdsItem);
-    },
-    /**
-     * A cue's picture
-     *
-     * @public
-     * @param {Object} cue
-     * @returns {?Object}
-     */
-    pictureOf(cue) {
-      return this.contentById[cue.id]?.picture || null;
-    },
-    /**
-     * Classes of a cue's picture: its kind, or empty
-     *
-     * @public
-     * @param {Object} cue
-     * @returns {Object}
-     */
-    pictureClass(cue) {
-      const picture = this.pictureOf(cue);
-      return picture ? `picture_${picture.kind}` : 'empty';
-    },
-    /**
-     * A cue's value line
-     *
-     * @public
-     * @param {Object} cue
-     * @returns {String}
-     */
-    summaryOf(cue) {
-      return this.contentById[cue.id]?.summary || '';
-    },
-    /**
-     * A chip's state classes: selected, playing, covered (playing, every family held by other
-     * cues)
-     *
-     * @public
-     * @param {Object} cue
-     * @returns {Object}
-     */
-    chipClass(cue) {
-      const playing = this.isPlaying(cue);
-      const holds = this.live(cue.heldFamilies).some(Boolean);
-      return {
-        selected: this.selectedCue === cue.id,
-        playing,
-        kept: !playing && this.isKept(cue),
-        covered: playing && !!this.pictureOf(cue) && !holds,
-      };
-    },
-    /**
-     * Whether the stage keeps a stopped cue's values: nobody holds its family since it stopped
-     * (NOW reads "kept:" it)
-     *
-     * @public
-     * @param {Object} cue
-     * @returns {Boolean}
-     */
-    isKept(cue) {
-      const now = this.nowColumns[cue.family];
-      return !!now && now.state === 'kept' && now.kept === toRaw(cue);
-    },
-    /**
-     * Width of a row's fill: a playing cue's progress (a scene's fade, an effect's pass), a kept
-     * cue's where it stopped
-     *
-     * @public
-     * @param {Object} cue
-     * @returns {String} CSS width
-     */
-    fillOf(cue) {
-      const progress = this.isPlaying(cue) ? cue.progress : cue.stopProgress;
-      return `${Math.round(this.live(progress) * 100)}%`;
-    },
-    /**
-     * Tooltip of a column's NOW: where the family comes from
-     *
-     * @public
-     * @param {Object} column
-     * @returns {String}
-     */
-    nowTitle(column) {
-      const now = this.nowColumns[column.key];
-      if (now.state === 'kept') {
-        return `${column.label} keeps ${now.text.slice('kept: '.length)}'s last value: no cue `
-          + 'holds it';
-      }
-      if (now.state === 'held') return `${column.label} comes from ${now.text}`;
-      return `${column.label} rests: no cue holds it`;
-    },
     /**
      * A row selected in a column's list (a click, the keys, or the row a drag moved): opens its
      * cue, never plays it
@@ -534,16 +364,12 @@ export default {
   border-bottom: var(--border-width) solid var(--primary-dark);
 }
 /* The title and NOW: two lines a list row high, as the rows under them */
-.cue_column_title,
-.cue_column_now {
+.cue_column_title {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
   min-width: 0;
   height: var(--row-height);
   padding: 0 var(--space-4);
-}
-.cue_column_title {
   gap: var(--space-2);
 }
 .cue_column_icon {
@@ -562,159 +388,8 @@ export default {
 .cue_column_add {
   flex-shrink: 0;
 }
-.cue_column_now_text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-sm);
-  color: var(--secondary-lighter);
-}
-.now_rest .cue_column_now_text {
-  color: var(--secondary-light);
-}
-.cue_now_value {
-  position: relative;
-  flex-shrink: 0;
-  width: var(--icon-md);
-  height: var(--icon-md);
-  border-radius: var(--radius-sm);
-  background: var(--primary-dark);
-  overflow: hidden;
-}
-.value_swatch .value_fill {
-  position: absolute;
-  inset: 0;
-}
-.value_level .value_fill {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: var(--secondary-lighter);
-}
-.value_dot .value_fill {
-  position: absolute;
-  width: var(--space-2);
-  height: var(--space-2);
-  margin: 0 0 calc(var(--space-2) / -2) calc(var(--space-2) / -2);
-  border-radius: var(--radius-round);
-  background: var(--secondary-lighter);
-}
 .cue_column_list {
   flex: 1;
   min-height: 0;
-}
-/* A row's content (the list's row slot): picture, name and value line, play button */
-.cue_chip {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-}
-.cue_chip_text {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: var(--space-1);
-  flex: 1;
-  min-width: 0;
-}
-.cue_chip_title {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-width: 0;
-}
-.cue_chip_type {
-  flex-shrink: 0;
-  width: var(--icon-xs);
-  height: var(--icon-xs);
-  background-color: var(--secondary-lighter);
-}
-.cue_chip_name,
-.cue_chip_value {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.cue_chip_name {
-  font-family: Roboto-medium;
-}
-.cue_chip_value {
-  font-size: var(--font-xs);
-  color: var(--secondary-lighter);
-}
-/* The picture and the play button over it: shown while the pointer is on the row, the picture
-   dimmed under it; the stop button whenever the cue plays */
-.cue_chip_picture {
-  position: relative;
-  display: flex;
-  flex-shrink: 0;
-}
-.cue_chip_picture .uikit_cue_picture {
-  transition: opacity 0.15s, filter 0.15s;
-}
-.uikit_list_item:hover .cue_chip_picture .uikit_cue_picture,
-.cue_chip.playing .cue_chip_picture .uikit_cue_picture {
-  opacity: var(--opacity-dimmed);
-  filter: blur(1px);
-}
-.cue_chip_play {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.uikit_list_item:hover .cue_chip_play,
-.cue_chip.playing .cue_chip_play {
-  opacity: 1;
-}
-.cue_chip_play_icon {
-  width: var(--icon-sm);
-  height: var(--icon-sm);
-  background-color: var(--secondary-lighter);
-}
-/* Playing: its stop button blinks, as a playing chase's in the group pool */
-.cue_chip.playing .cue_chip_play_icon {
-  animation: cue_blink linear 0.8s infinite alternate;
-}
-/* Playing: the row fills with its progress (a scene's fade in, an effect's pass); kept: the fill
-   stays where it stopped */
-.cue_chip_fill {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  background: var(--secondary-light);
-  pointer-events: none;
-}
-.cue_chip_covered {
-  position: absolute;
-  inset: 0;
-  background: var(--idle-stripes);
-  pointer-events: none;
-}
-@keyframes cue_blink {
-  from {
-    background-color: var(--secondary-lighter);
-  }
-  to {
-    background-color: var(--secondary-light);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cue_chip.playing .cue_chip_play_icon {
-    animation: none;
-  }
 }
 </style>

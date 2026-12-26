@@ -17,7 +17,7 @@ GPL-3.0. Plain JavaScript (no TypeScript), no test suite.
 | Desktop dist | `npm run dist:mac` / `dist:linux` / `dist:win` |
 | User manual | `npm run docs:manual:serve` (VitePress, `docs/manual`) |
 | Manual preview check | `npm run docs:manual:check` (headless Chrome: previews, demos, anchors) |
-| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, recovery and versions, undo, main-thread blocks; `--only demo` plays the demo show) |
+| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, saving, opening and exporting, recovery and versions, undo, modes, timeline clips and playback, music, camera shots, tempo, main-thread blocks; `--only demo` plays the demo show) |
 | Spec workflow | `openspec list`, `openspec validate --all` |
 
 Node 18 (`.nvmrc`). Path aliases: `@` → `src/`, `@root` → repo root.
@@ -30,6 +30,9 @@ src/
   singletons/show.singleton.js   the one Show instance (exposed as this.$show)
   models/DMX/             show engine (pure-ish JS classes)  → see models/DMX/CLAUDE.md
   models/fixtures/        fixture profiles: library loader, OFL + GDTF adapters, GDTF store (IndexedDB)
+  models/audio/           the timeline's music: audio store (IndexedDB `asls-audio`: files, peaks,
+                          tempo estimate), engine (Web Audio playback, the clock music leads),
+                          tempo detector
   views/view.state.js     $view: the mode, what's in view, selected and open (ids, memory)
   views/keyboard.js       $keyboard: the one key path (top popup → focused block → shortcuts)
   plugins/router.js       memory router: activities only (`/`, `/visualizer`), no panel routes
@@ -48,7 +51,8 @@ openspec/                 specs + change proposals (spec-driven workflow)
 ```
 
 Data flow: `Show` → pools (`universePool`, `fixturePool`, `groupPool`, `outputPool`) → `Group` →
-`cuePool` (Scene/Effect cues) + `chasePool`. `Live` (singleton clock) calls every registered
+`cuePool` (Scene/Effect cues) + `chasePool`; `timeline` places chases as clips on group lanes.
+`Live` (singleton clock) calls every registered
 animation each tick; cues write fixture channels; `Universe` packs channels into a 512-byte DMX
 buffer; the output pool sends it on the universe's DMX routes to their gateways every tick.
 
@@ -64,7 +68,8 @@ buffer; the output pool sends it on the universe's DMX routes to their gateways 
    the last save, so playback state must never be part of `showData`. Render objects reachable
    from `$show` (3D instances, the visualizer) are created with `markRaw`.
 3. **Live animations.** Anything that runs over time registers with `Live.add(fn, quantize, fps)`
-   and must `Live.remove(id)` on stop/delete. Durations are in bars (`Live.barDuration`), not ms.
+   and must `Live.remove(id)` on stop/delete. Durations are in bars (`Live.barDuration`), not ms;
+   Live time runs with the tempo, so never mix it with real time.
 4. **Pools.** `getFromId` throws when the id is missing, so wrap it when absence is legal.
    Use `addRaw(data)` to construct, `addExisting(instance)` to share, `clearAll()` to reset.
 5. **Real-time budget.** Engine updates and the visualizer share the main thread at 60 fps. No

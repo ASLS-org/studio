@@ -44,6 +44,7 @@
 </template>
 <script>
 import PopupMixin from '@/views/mixins/popup.mixin';
+import openShow from '@/views/utils/open.show';
 
 export default {
   name: 'UkPopupNewshow',
@@ -116,10 +117,8 @@ export default {
      */
     async submit() {
       this.close();
-      await this.$show.loadFromUrl(`${import.meta.env.VITE_STATIC_URL}demo/showfiles/${this.selectedTemplate.showfile}`);
-      this.$show.loading.state = false;
-      // Yeah it sucks... But cleaning up everything from the view was a nightmare so for now:
-      window.location.reload();
+      const url = `${import.meta.env.VITE_STATIC_URL}demo/showfiles/${this.selectedTemplate.showfile}`;
+      await openShow(this, () => this.$show.loadFromUrl(url));
     },
     /**
      * Handle cancellation. for both first and second phase

@@ -414,3 +414,20 @@ export function patchPoses(count, category, others = []) {
     rotation: { ...euler },
   }));
 }
+
+/**
+ * A position's fields, in metres (the Position Tool, a camera shot's view)
+ *
+ * @constant {Array<Object>}
+ */
+export const POSITION_FIELDS = [
+  {
+    axis: 'x', label: 'X m', title: 'Left (−) to right (+), as the audience sees it', color: 'var(--accent-maroon)',
+  },
+  {
+    axis: 'y', label: 'Y m', title: 'Audience (−) to back of the stage (+)', color: 'var(--accent-teal)',
+  },
+  {
+    axis: 'z', label: 'Height m', title: 'Up from the floor', color: 'var(--accent-blue)',
+  },
+];

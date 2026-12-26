@@ -1,13 +1,14 @@
 # Chases
 
-A chase plays a group's cues on a timeline, in time with the show's tempo: a scene on the first
+A chase plays a group's cues in a sequence, in time with the show's tempo: a scene on the first
 bar, an effect over the next two, another scene at the end. Each group has its own chases, in its
 column of the **Group Pool**. A group's chases can play together, a colour chase over a movement
 chase for example; one started over another with the same families replaces it
 ([What plays together](/concepts/timing#what-plays-together)).
 
 Chases are how a show runs by itself: instead of clicking cues on the beat, you lay them out once,
-and the chase plays them in time, at whatever tempo the music is.
+and the chase plays them in time, at whatever tempo the music is. To arrange whole chases along a
+show, place them on the [Timeline](/programming/timelines).
 
 **In the demo show:** *Rig*'s chase *Story* lasts 8 bars and loops. Each of the four cues has an
 item 2 bars long, one after the other: *Warm wash*, *Rainbow*, *Ballyhoo*, *Sunset*. Played, it
@@ -36,7 +37,7 @@ Click a chase's name in the group pool to open it later. Below is *Story* in the
 Durations are in bars, so a chase stays in time when the tempo changes: at 120 BPM, a 4-bar chase
 lasts 8 seconds; at 60 BPM, 16 seconds.
 
-## The Timeline
+## The Sequence
 
 Each lane is one of the group's cues, under its family's head (**Intensity**, **Colour**,
 **Position**, **Beam**, in the cue pool's order), each family in its colour: Intensity gold,
@@ -69,7 +70,7 @@ back to back on a family replace each other, as a colour chase does.
 
 ### Who Holds What
 
-The timeline draws what its items do to the stage, by the same rules as playing by hand:
+The Sequence draws what its items do to the stage, by the same rules as playing by hand:
 
 - **Each family's head** shows, along the time, which cue holds that family, with its picture and
   name. Read it as the chase's NOW over time. Click a family's head to fold its lanes (the head

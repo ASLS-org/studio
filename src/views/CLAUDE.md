@@ -7,10 +7,10 @@ views/
   view.state.js          ViewState ($view): mode, panel in view, selection by id, memory, popups
   keyboard.js            Keyboard ($keyboard): top popup → focused block → global shortcuts
   activities/            top-level screens
-    app/app.activity.vue   main shell: loads localStorage or demo showfile, lays out fragments
+    app/app.activity.vue   main shell: opens the saved show or the demo, lays out fragments
     app/_popups/           app-level popups (splash, error, Recover Show at startup)
     app/fragments/<area>/  toolbar, rail (modes), patch-bay, group-pool, visualizer, console,
-                           modifiers/{universe,group,chase}
+                           timeline, modifiers/{universe,group,chase}
       _widgets/            widgets scoped to that fragment (modifiers/_widgets: shared by the
                            modifiers, e.g. the cells selector used by universe and scene views)
       _popups/             popups scoped to that fragment
@@ -46,7 +46,9 @@ views/
                          the Outputs views); target.tree.js and target.preview.js (control
                          targets by place, their paths, kinds and previews: the console);
                          chase.colour.js (the colour a chase shows: its own, else its named
-                         section's, else its group's)
+                         section's, else its group's); open.show.js (every way to open another
+                         show goes through it: reload, or put the view back and report);
+                         export.show.js (writes the `.asls` and downloads it); size.js ("8.9 MB")
 ```
 
 ## Ground rules
@@ -58,12 +60,13 @@ views/
 - Live values (channel values, cue state/progress, chase playheads, DMX activity) are written by
   playback outside Vue: read them through `views/mixins/live.mixin.js` (`live(value)`), which
   refreshes with `$liveTicker` (25 Hz while playing; `$liveTicker.bump()` after edits).
-- **Modes** (`$view.mode`, `MODES` in `view.state.js`): Program, Console (Timeline later), chosen
+- **Modes** (`$view.mode`, `MODES` in `view.state.js`): Program, Timeline, Console, chosen
   on the rail (`fragments/rail/`, Alt+digit), each lit in its own `color` (never a family's). The mode is the one `$view` value kept on the device
   (`localStorage` `asls.app.mode`), never in the show. `app.activity.vue` keeps one layout tree:
   the visualizer is never unmounted or moved (its WebGL state survives), Program's regions are
-  hidden with `v-show` inside `app.live.region.vue`, whose live widgets stop refreshing while
-  hidden. `$view.highlight` is empty outside Program.
+  hidden by `app.live.region.vue` (never `v-show` on them: it redraws a component's whole tree at
+  each switch), whose live widgets stop refreshing while hidden; the modifier panels too
+  (`modifier.fragment.vue`, regions nest). `$view.highlight` is empty outside Program.
 - **What's in view is `$view`'s** (`views/view.state.js`), the single source of truth for the
   panel (universe, group, chase), the selected cue, fixtures and cells, and the open popups.
   Navigate with its actions (`openUniverse`, `openGroup`, `openChase`, `openFixture`), select
@@ -124,7 +127,9 @@ views/
   items, holders and edges) and draws who holds each family
   (`utils/chase.outcome.js`, a pass over the items by the playback rules).
   Icons in rows are mask classes (`maskClass`): components or style objects per row pushed
-  panel switches over 50 ms.
+  panel switches over 50 ms. A row and a head's NOW are components of their own
+  (`group.modifier.cue.chip.vue`, `group.modifier.cue.now.vue`), as the group pool's chase cells and
+  meters (`uk-cue-chase`, `uk-cue-meter`): only they read live values, so the pool isn't redrawn.
 - **Outputs** (`toolbar/_popups/outputs/`): one workspace (Preferences → Outputs, Ctrl+Shift+O,
   the toolbar OUTPUT indicator, a universe's Output widget), laid out as the Arrange popup: the
   signal flow left (universes, gateways, destinations as three `uk-list`s under widget-like
@@ -152,6 +157,28 @@ views/
   at Cue (a click resets it). Covered is shown on console keys only (playback decisions
   D1–D10, `openspec/epics/console.md`); the group pool shows waiting chases (a soft icon fade)
   and Release.
+- **The Timeline** (`fragments/timeline/`): the arrangement (`timeline.arrangement.vue`, a lane
+  per group on `uk-timeline`, clips drawn in pixels with an SVG pattern transform, never a
+  stretched viewBox) beside the visualizer, and the clip panel (`timeline.clip.vue`, the chase
+  editor of `$view.clip`) always shown below. Selection is `$view.clipIds` / `selectClips`; lane
+  heights are session-only. `uk-timeline` (`components/uikit/timeline/`) is shared with the chase
+  editor's Sequence: ruler, zoom, sticky heads, playhead (follows, never pulls back a view the
+  operator scrolled away), the stretch after `end` shaded (`--timeline-past-end`), and an optional
+  sticky `band` under the ruler: the tempo lane (`timeline.tempo.vue`, an SVG envelope of tempo
+  points, its scale fitted and frozen while dragging). The toolbar locks BPM and Tap while
+  `$show.tempoLocked` (read live). Music lanes are rows above the group lanes
+  (`timeline.music.vue`: each audio clip's waveform drawn in row pixels over the stretch in
+  `uk-timeline`'s `view` slot prop only; the file being imported shown with its step), an audio
+  clip opens `timeline.audio.vue` in the clip panel (its Waveform's lines on whole measured
+  pixels, never a stretched viewBox). `grid-over` draws the grid over clips; gestures snap to the
+  finest lines drawn (`utils/snap.js`, `GRID_SPACING` shared with `uk-timeline`); playheads move
+  themselves (a transform on whole screen pixels, no render) from `timeline.positionNow()`; a clip's
+  name is sticky only when the clip may run under the heads (`view.under`). Play / Pause /
+  Stop are the toolbar's (`$show.transport`); Preferences → Audio (`popup.audio.vue`) sets the
+  output delay; `app/_popups/popup.missing.audio.vue` asks for missing songs on load. The camera
+  lane (`timeline.camera.vue`, `timeline.shot.vue`) shares the clips' gestures and look
+  (`timeline.clip.css`); `utils/shots.js` numbers and colours shots for it and the 3D path, and
+  `utils/curve.js` draws fade curves and option pictures for it and the curve widget.
 - **Sections** are the group pool's master column (`uikit.cue.container.vue`, `master`): a row's
   colour mark and name (a click or right-click emits `section-menu`; the group pool opens
   `_popups/popup.section.vue`), the number's grip moving a section as a list's row

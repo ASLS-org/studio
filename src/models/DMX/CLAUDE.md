@@ -28,6 +28,22 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 ├─ console      Console (console.model.js) → ConsolePage → ConsoleWidget (kind, target address,
 │                mode, followFade, label, colour, cell rect); saved, undoable; placement checks (fits,
 │                nearestFree)
+├─ timeline     Timeline (timeline.model.js) → Clip (group id, chase uid, start/length/offset in
+│                bars); saved, undoable; while it plays one Live animation starts each lane's
+│                clip chase at a position (`Chase.cue(…, { at, loop })`, `Chase.seek`): no
+│                Quantize, no fade-in from the chase's start; → TempoPoint (at, bpm; ramps
+│                between points, two on a beat jump; to 0.001 BPM) sets `Live.bpm` per tick
+│                while it plays (`bpmAt`, `secondsAt` / `positionAt`, inverses); `Show._bpm` is
+│                the saved BPM, `tempoLocked` meanwhile; clips sit to `CLIP_GRID` (1/1024 bar);
+│                → MusicLane → AudioClip (file hash, start/length/offset in seconds, gain,
+│                fades, the song's bpm/downbeat/tempoConfirmed; runtime `missing`, `loading`);
+│                `setSongTempo` (Apply) makes the lane follow a song. With music, the audio clock
+│                leads (models/audio/audio.engine.js: `Live.useClock`, the playhead =
+│                `positionAt(heard())`, heard = audio clock − reported latency − `outputDelay`);
+│                → CameraShot (camera.shot.model.js: a view held in bars, its `ease` a `Fade`,
+│                its drift; not in `end`); `cameraAt(position, out)` says what the camera does
+│                there, without allocating; `loads` counts shows opened;
+│                `positionNow()` for drawing per frame; `Show.play/pause/stop`, `transport`
 ├─ outputPool   OutputPool → WscGateway (plugins/wsc.connection.js) + DmxRoute (route.model.js)
 └─ Live         live.model.js: singleton clock, BPM, tap tempo, animation pool
 ```
@@ -73,12 +89,24 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
 
 ## Invariants
 
-- **Show copies (show.store.js, IndexedDB `asls-shows`):** the recovery copy of unsaved changes
-  (written 2 s after edits settle and on `beforeunload`, cleared by a save or Discard) and
-  versions (each Ctrl+S, discarded changes, the show before a restore; 10 per show name). The
-  saved show stays in localStorage. `loadFromData(data, { persist: false })` opens without
-  rewriting the save: startup's `loadFromLocalStorage` and `recover` (rewriting would drop
-  the recovery copy). Records go to IndexedDB as plain objects, never Vue proxies.
+- **Shows on the device (show.store.js, IndexedDB `asls-shows`):** the saved show, the recovery
+  copy of unsaved changes (written 2 s after edits settle and on `beforeunload`, cleared by a save
+  or Discard) and versions (each Ctrl+S, discarded changes, the show before a restore; 10 per show
+  name). Don't raise its database version: an older Studio in another tab blocks the upgrade.
+  - `persistLocally()` is async and rejects with a short reason; the caller tells the operator.
+    `_savedSnapshot` and `savedAt` change only once written.
+  - `loadFromData` never saves. Opening (file, template, version) is `openShow`: load, save, and on
+    a failure the previous show loaded back with its unsaved changes. Startup's `loadSaved` leaves
+    the save as it is (saving again would drop the recovery copy).
+  - `carryOver` reads the save of a Studio that used localStorage, only while the store holds none.
+  - Records go to IndexedDB as plain objects, never Vue proxies.
+- **Exported shows (show.package.js, `.asls`):** a zip of `show.json` (the showfile), the imported GDTF
+  files the show patches and its songs. The showfile itself never holds them.
+  - Opening adds the files first (`Show.installFiles`), then `openShow`: with no room, the show open
+    isn't touched. A file missing or damaged in the zip is asked for, as with a `.json`.
+  - Exporting must work when the storage doesn't: it is what a failed save tells the operator to do.
+  - A blob the browser has no room for only fails when read: `write` reads each step back. Read
+    archives through their index (`unzipSync`), never fflate's stream: a `.gdtf` is itself a zip.
 - **Serialization:** every persisted model exposes `get showData()`. `Show.showData` aggregates
   them; `Show.loadFromData()` rebuilds in this order: fixtures → universes (patch) → groups
   (fixtures, cues, chases) → outputs (gateways, then routes; a route missing its universe or
@@ -134,6 +162,10 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   shutters never) by its slot's group (blended while fading) × grand, the programmer by grand
   only, 16-bit pairs as one value; parked channels skip it. Masters are runtime only (never in
   `showData`).
+- **Raw references:** what playback walks holds raw fixtures (`toRaw`): the fixture pool, a
+  universe's patch, scene values, effect waves. A proxy stored there sends every channel write of
+  the tick through Vue (ten times slower). `Show.genShowFile` reads the raw show for the same reason:
+  it runs after every click and key.
 - **Frames:** `Live.onFrame(fn)` callbacks run after the animations on every tick, also while
   paused or stopped. `UniversePool` uses one to pack each universe's persistent `frame`
   (`Uint8Array(512)`) and hand it to `UniversePool.sink` (the output pool, raw), which sends it on
@@ -144,7 +176,10 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   (in beats, fractions allowed) the callback starts on the next multiple of that many beats of
   Live time. Chases store their Quantize as an option index and convert it with
   `CHASE_QUANTIZE_BEATS`. Always pair it with `Live.remove(id)`.
-  Time units: `Live.beatDuration` / `Live.barDuration` in ms, derived from BPM.
+  **Live time is tempo time:** `Live.time` advances `dt × bpm / REFERENCE_BPM` (120) a tick, and
+  `beatDuration` / `barDuration` are fixed (500 / 2000 ms of Live time), so a BPM change only
+  changes the clock's speed and nothing playing jumps. Never compare `Live.time` or `barDuration`
+  with real time (`performance.now`): seconds on screen come from the BPM (`Timeline.secondsAt`).
 - **Fades:** `Fade.getValue(time, duration)` solves the Bézier for time (x(t) = time fraction,
   Newton then bisection, no allocation) and plays y(t), so playback matches the drawn curve.
   Presets are indexed in `FADE_PRESETS` order (stored in showfiles): append, never reorder.

@@ -239,7 +239,7 @@ the curve's control points, and **Bars**: how long the fade lasts, 0 to 64 bars.
 A new effect's fades are 0 bars: it starts and stops at once, the heads snapping onto its path.
 Give it a **Fade in** to glide onto it.
 
-In a [chase](/programming/chases#the-timeline), an effect fades the same way inside each item: in
+In a [chase](/programming/chases#the-sequence), an effect fades the same way inside each item: in
 from the item's start, out up to its end.
 
 ## Recipes

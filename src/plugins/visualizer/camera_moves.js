@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { turnBetween } from './camera_path';
 
 /**
  * How long a camera move takes, in ms
@@ -51,7 +52,6 @@ export const VIEW_DIRECTIONS = {
   negZ: new THREE.Vector3(0, -Math.sin(POLE_OFFSET), -Math.cos(POLE_OFFSET)),
 };
 
-const UP = new THREE.Vector3(0, 0, 1);
 const IDENTITY = new THREE.Quaternion();
 
 /**
@@ -77,6 +77,12 @@ export default class CameraMoves {
      * @type {?Object}
      */
     this.homeView = null;
+    /**
+     * The show's own field of view (°), which Home gives back to the camera
+     *
+     * @type {?Number}
+     */
+    this.homeFov = null;
     this.moving = false;
     this.startedAt = 0;
     this.duration = MOVE_MS;
@@ -85,13 +91,14 @@ export default class CameraMoves {
     this.fromDirection = new THREE.Vector3();
     this.fromDistance = 0;
     this.toDistance = 0;
+    this.fromFov = 0;
+    this.toFov = 0;
     this.turn = new THREE.Quaternion();
     this.step = new THREE.Quaternion();
     this.direction = new THREE.Vector3();
     this.box = new THREE.Box3();
     this.point = new THREE.Vector3();
     this.center = new THREE.Vector3();
-    this.axis = new THREE.Vector3();
     this.stop = this.stop.bind(this);
     controls.addEventListener('start', this.stop);
   }
@@ -104,8 +111,9 @@ export default class CameraMoves {
    * @param {THREE.Vector3} direction Unit vector from the target to the camera
    * @param {Number} distance Distance from the target, in metres
    * @param {Number} [ms] Length of the move (0: at once)
+   * @param {Number} [fov] Field of view it ends with (°; the camera's by default)
    */
-  flyTo(target, direction, distance, ms = MOVE_MS) {
+  flyTo(target, direction, distance, ms = MOVE_MS, fov = this.camera.fov) {
     const { controls, camera } = this;
     const limited = THREE.MathUtils.clamp(distance, controls.minDistance, controls.maxDistance);
     this.fromTarget.copy(controls.target);
@@ -114,14 +122,9 @@ export default class CameraMoves {
     this.fromDirection.divideScalar(this.fromDistance);
     this.toTarget.copy(target);
     this.toDistance = limited;
-    if (this.fromDirection.dot(direction) < -0.999) {
-      // Opposite views swing over the top (as in Blender) rather than through an arbitrary side
-      this.axis.crossVectors(this.fromDirection, UP);
-      if (this.axis.lengthSq() < 1e-6) this.axis.set(1, 0, 0);
-      this.turn.setFromAxisAngle(this.axis.normalize(), Math.PI);
-    } else {
-      this.turn.setFromUnitVectors(this.fromDirection, direction);
-    }
+    this.fromFov = camera.fov;
+    this.toFov = fov;
+    turnBetween(this.fromDirection, direction, this.turn);
     this.duration = ms;
     this.startedAt = performance.now();
     this.moving = true;
@@ -145,6 +148,10 @@ export default class CameraMoves {
     this.controls.target.lerpVectors(this.fromTarget, this.toTarget, t);
     this.camera.position.copy(this.controls.target).addScaledVector(this.direction, distance);
     this.camera.lookAt(this.controls.target);
+    if (this.fromFov !== this.toFov) {
+      this.camera.fov = this.fromFov + (this.toFov - this.fromFov) * t;
+      this.camera.updateProjectionMatrix();
+    }
     if (linear >= 1) this.moving = false;
   }
 
@@ -190,27 +197,28 @@ export default class CameraMoves {
 
   /**
    * Goes to the show's own Home, else looks at the whole rig from the audience side, three
-   * quarters from above
+   * quarters from above; with the show's own field of view
    *
    * @public
    * @param {Number} [ms] Length of the move (0: at once)
    */
   home(ms = MOVE_MS) {
+    const fov = this.homeFov || this.camera.fov;
     if (this.homeView) {
       this.center.fromArray(this.homeView.target);
       this.point.fromArray(this.homeView.position).sub(this.center);
       const distance = this.point.length();
       if (distance > 0) {
-        this.flyTo(this.center, this.point.divideScalar(distance), distance, ms);
+        this.flyTo(this.center, this.point.divideScalar(distance), distance, ms, fov);
         return;
       }
     }
     const radius = this.bounds();
     if (!radius) {
-      this.flyTo(this.center.set(0, 0, 0), HOME_DIRECTION, EMPTY_DISTANCE, ms);
+      this.flyTo(this.center.set(0, 0, 0), HOME_DIRECTION, EMPTY_DISTANCE, ms, fov);
       return;
     }
-    this.flyTo(this.center, HOME_DIRECTION, this.distanceFor(radius), ms);
+    this.flyTo(this.center, HOME_DIRECTION, this.distanceFor(radius, fov), ms, fov);
   }
 
   /**
@@ -241,10 +249,11 @@ export default class CameraMoves {
    *
    * @private
    * @param {Number} radius Sphere radius, in metres
+   * @param {Number} [fov] Field of view (°; the camera's by default)
    * @returns {Number} Distance in metres
    */
-  distanceFor(radius) {
-    const vertical = THREE.MathUtils.degToRad(this.camera.fov);
+  distanceFor(radius, fov = this.camera.fov) {
+    const vertical = THREE.MathUtils.degToRad(fov);
     const horizontal = 2 * Math.atan(Math.tan(vertical / 2) * this.camera.aspect);
     return radius / Math.sin(Math.min(vertical, horizontal) / 2);
   }

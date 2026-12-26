@@ -9,8 +9,9 @@ Show
 ├─ Universes ─ Fixtures (each at an address, in a mode; some made of cells)
 ├─ Groups ──── fixtures of any universe
 │   ├─ Cues ── Scenes and Effects
-│   └─ Chases ─ cue items on a timeline
-└─ Master ─── rows of chases across all groups
+│   └─ Chases ─ cue items in a sequence
+├─ Master ─── rows of chases across all groups
+└─ Timeline ── clips of chases, one lane per group
 ```
 
 Read it from the bottom up and it is how a show plays: the **master** starts **chases**, chases
@@ -118,7 +119,7 @@ Watch them play: → [Scenes](/programming/scenes), [Effects](/programming/effec
 
 ## Chase
 
-A timeline of a group's cues. Each **cue item** says "play this cue from here, for this long". Items
+A sequence of a group's cues. Each **cue item** says "play this cue from here, for this long". Items
 on different lanes can overlap and play together: a colour effect over a position scene, for
 example. A chase has a duration in bars, plays once or in a loop, and can wait for the next bar to
 start. A group's chases can play together: each holds the families its items play, and a chase
@@ -140,6 +141,13 @@ starts the next one.
 group's own play button would; with more groups, the same click would start each group's chase 0
 together. → [Playing a show](/programming/playback#sections)
 
+## Timeline
+
+The show arranged along time: one lane per group, and on each lane **clips**, each playing one of
+the group's chases from a bar, for a number of bars. A show has one timeline. Where sections are
+started by hand, the timeline plays them in an order fixed ahead of time, the same way every time.
+→ [The Timeline](/programming/timelines)
+
 ## What owns what
 
 | Deleting… | Also removes |
@@ -147,7 +155,8 @@ together. → [Playing a show](/programming/playback#sections)
 | A fixture | It from every group, scene and effect |
 | A fixture from a group | It from the group's cues only (it stays patched) |
 | A cue | Its items in every chase |
-| A group | Its cues and chases (its fixtures stay patched) |
+| A chase | Its clips on the timeline |
+| A group | Its cues and chases, and its lane of the timeline (its fixtures stay patched) |
 
 A deletion can be taken back with **Edit → Undo** (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) until Studio
 reloads or opens another show ([Undo and Redo](/getting-started/interface#undo-and-redo)).

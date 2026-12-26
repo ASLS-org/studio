@@ -82,25 +82,10 @@
 </template>
 
 <script>
-import { MOUNTS, mountOf, mountRotation } from '@/views/utils/placement';
+import {
+  POSITION_FIELDS, MOUNTS, mountOf, mountRotation,
+} from '@/views/utils/placement';
 import StageMap from './universe.modifier.stage.map.vue';
-
-/**
- * Position fields
- *
- * @constant {Array<Object>}
- */
-const POSITION_FIELDS = [
-  {
-    axis: 'x', label: 'X m', title: 'Left (−) to right (+), as the audience sees it', color: 'var(--accent-maroon)',
-  },
-  {
-    axis: 'y', label: 'Y m', title: 'Audience (−) to back of the stage (+)', color: 'var(--accent-teal)',
-  },
-  {
-    axis: 'z', label: 'Height m', title: 'Up from the floor', color: 'var(--accent-blue)',
-  },
-];
 
 /**
  * Orientation fields, next to the position fields' rows Y and Height

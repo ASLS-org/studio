@@ -185,6 +185,9 @@ export default {
           text: 'Playing a Show',
           link: '/programming/playback',
         }, {
+          text: 'The Timeline',
+          link: '/programming/timelines',
+        }, {
           text: 'The Console',
           link: '/interface/console',
         }],

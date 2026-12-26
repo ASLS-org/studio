@@ -94,6 +94,16 @@ export default {
   `requestAnimationFrame`, and don't create reactive data for values written every frame.
   Don't measure the DOM in render: `$forceUpdate` never reaches slot content of child components,
   so draw in a `viewBox` instead (the chase timeline's fade curves).
+- **What sits in a live component is redrawn 25 times a second** (also while nothing plays: the
+  clock runs). Give child components values that keep their identity (a computed, never a getter
+  building a new array in the template: the fixture pool's rows), look nothing up per cell in the
+  template (a computed set), and `v-memo` long rows that rarely change (the group pool's empty
+  cells: 100 per group). Better, put each live read-out in a small component of its own, reading
+  through computeds that return a primitive: it's redrawn only when that changes (`uk-cue-chase`).
+- **The browser paints too.** While the 3D view draws, Chrome walks everything painted, each frame.
+  So: an endless animation only on `opacity` or `transform` (a colour is painted again 60 times a
+  second), no `<svg>` or mask on elements repeated by the hundred (each is a painted piece of its
+  own: draw a plain element), `position: sticky` only where it can stick (each is a layer).
 - **Live values.** Playback writes bypass Vue (raw channels, raw cue/chase callbacks), so a widget
   showing channel values, cue state or progress, chase playheads or activity uses
   `views/mixins/live.mixin.js`: read them through `live(value)` (template) or a computed that calls
@@ -123,16 +133,21 @@ export default {
   shared variable because another component happens to use the same number.
 - **Resizable areas** use `<uk-resize-handle axis="x|y" />` placed right after the element it
   resizes (its right border, or the border below it); the element's own min/max apply. Never use
-  CSS `resize` (corner grip only).
+  CSS `resize` (corner grip only). With `size` (opt-in) the caller keeps the size: the handle
+  writes no style, emits `resize(px)`, and `reset` on a double-click (the Timeline's lanes).
 - **Cut text** scrolls on hover by itself (`views/utils/overflow.scroll.js`, installed in
   `main.js`): just let the text overflow with `overflow: hidden` (plus `text-overflow: ellipsis`).
 - **Idle surfaces** (empty or resting areas: empty lists, the modifier strip, the group pool)
   use `background: var(--primary-light) var(--idle-stripes);` (or their own base colour). Don't
-  copy the gradient.
+  copy the gradient. A timeline past its end isn't idle: its rows go on under
+  `--timeline-past-end` (`uk-timeline`'s `end`).
 - **Popups** (`uk-popup`) attach to the injected `popupHost` when a parent provides one (the
   manual's previews), else to the body; don't append popups to `document.body` yourself.
   Extra footer buttons go in its `#actions` slot (left of the footer, e.g. Arrange's *Apply*);
   *OK* is the one light button, every other `uk-button` is `--secondary-dark`.
+- **Icon buttons**: `uk-button square` with an `icon` and no `label` is a `--button-height`
+  square; `icon-size="xs|sm"` (opt-in) shrinks a glyph that fills its box (the stop square).
+  Header actions stay labelled (Visualizer, Console, Timeline headers).
 - **Coloured actions** (`uk-button filled`, opt-in) always show their `color`, text in
   `--on-color-text`: for an action whose colour carries meaning (Outputs: Connect green,
   Disconnect red). Other buttons stay grey until toggled.
@@ -214,7 +229,7 @@ export default {
   block, then global shortcuts. A widget that reacts to keys while focused uses
   `mixins/keys.mixin.js` (`handleKeys(e)` → true when handled; focusable element via
   `keysElement()`); app-wide shortcuts use `$keyboard.addShortcut(match, handler)` (Space
-  play/pause in the toolbar; `uk-menu` items with a `shortcut` register theirs, modifiers matched
+  play/stop and Shift+Space pause in the toolbar; `uk-menu` items with a `shortcut` register theirs, modifiers matched
   exactly). Never add `window` keydown listeners. Fields keep their keys. Shortcuts are written
   with Ctrl and go through `views/utils/platform.js` (`matchShortcut`: ⌘ on a Mac;
   `formatShortcut`: ⇧⌘S on a Mac, Ctrl+Shift+S elsewhere); never test `ctrlKey` alone.
