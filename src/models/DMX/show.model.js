@@ -6,6 +6,7 @@ import {
   parseStringPromise as XMLParse,
 } from 'xml2js';
 import EventBus from '../../plugins/eventbus';
+import { toRaw } from '../utils/reactivity';
 
 import Master from './master.model';
 import GroupPool from './group.pool.model';
@@ -617,12 +618,13 @@ class Show extends EventEmitter {
   }
 
   /**
-   * Generates shiwfile from shuw data
+   * The show as a showfile. Read from the raw show: it runs after every click and key (the unsaved
+   * mark), and reading it all through Vue takes eight times as long
    *
-   * @returns {String} JSON formated show data.
+   * @returns {String} JSON
    */
   genShowFile() {
-    return JSON.stringify(this.showData);
+    return JSON.stringify(toRaw(this).showData);
   }
 
   /**

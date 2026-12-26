@@ -11,6 +11,7 @@
         v-for="(channel, index) in channels"
         v-show="channels && channels.length > 0"
         :key="index"
+        v-memo="shownBy(channel, index)"
         class="channels_channel"
       >
         <uk-num-input
@@ -193,6 +194,24 @@ export default {
     },
     presetItems,
     rangeIndex,
+    /**
+     * All a channel's column shows: while playing, only the columns whose channel moves are drawn
+     * again. In live mode the rows are made anew at each change, elsewhere they are the scene's
+     * own (its edits go into them)
+     *
+     * @public
+     * @param {Object} channel the channel row
+     * @param {Number} index
+     * @returns {Array}
+     */
+    shownBy(channel, index) {
+      const live = !!this.sources;
+      return [
+        live ? channel.id : channel, channel.value, channel.active, channel.name, channel.type,
+        channel.capabilities, this.sourceOf(index)?.text, live, this.toggleable, this.spreadable,
+        this.spreadTarget,
+      ];
+    },
     /**
      * What drives a channel, in live mode
      *

@@ -258,14 +258,20 @@ export default {
     /**
      * The stretch of the rows worth drawing (px from their start): the view and half a view each
      * side, moving in steps of half a view, so drawings sized to it (long waveforms) are
-     * redrawn only now and then while scrolling
+     * redrawn only now and then while scrolling. `under(x, width)`: whether something there may
+     * run under the lane heads within the step (its label has to stick to stay in view)
      *
-     * @type {{from: Number, to: Number}}
+     * @type {{from: Number, to: Number, under: Function}}
      */
     view() {
       const half = Math.max(200, this.available / 2);
       const from = Math.max(0, this.scrolled - half);
-      return { from, to: from + this.available + 3 * half };
+      const { scrolled } = this;
+      return {
+        from,
+        to: from + this.available + 3 * half,
+        under: (x, width) => x < scrolled + half && x + width > scrolled,
+      };
     },
     /**
      * The rows' width (px)

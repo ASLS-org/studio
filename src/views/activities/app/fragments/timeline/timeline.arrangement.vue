@@ -233,6 +233,7 @@
             :selected="$view.clipIds"
             :bar="cell * PER_BAR"
             :height="cameraHeight"
+            :view="view"
             @grab="(e, shot, mode) => grab(e, shot, mode, cell)"
             @remove="deleteShot"
           />
@@ -278,7 +279,10 @@
             v-for="clip in lane.clips"
             :key="clip.id"
             class="arrangement_clip"
-            :class="{ selected: clip.selected }"
+            :class="{
+              selected: clip.selected,
+              under: view.under(clip.start * PER_BAR * cell, clip.length * PER_BAR * cell),
+            }"
             :style="clipStyle(clip, cell)"
             :title="clip.title"
             @mousedown.stop="(e) => grab(e, clip, 'move', cell)"

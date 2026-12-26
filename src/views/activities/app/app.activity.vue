@@ -20,10 +20,7 @@
           :style="{ '--patch-bay-width': `${patchBayWidth}px` }"
         >
           <app-live-region :shown="program">
-            <uk-flex
-              v-show="program"
-              class="top_fragment_left"
-            >
+            <uk-flex class="top_fragment_left">
               <patch-bay />
               <!-- The patch bay's right border: drag it to widen it (up to twice its width) -->
               <uk-resize-handle
@@ -40,19 +37,13 @@
             v-if="timelineVisited"
             :shown="inTimeline"
           >
-            <timeline-arrangement
-              v-show="inTimeline"
-              class="mode_panel"
-            />
+            <timeline-arrangement class="mode_panel" />
           </app-live-region>
           <app-live-region
             v-if="consoleVisited"
             :shown="inConsole"
           >
-            <console-fragment
-              v-show="inConsole"
-              class="mode_panel"
-            />
+            <console-fragment class="mode_panel" />
           </app-live-region>
           <visualizer />
         </uk-flex>
@@ -63,13 +54,13 @@
           axis="y"
         />
         <app-live-region :shown="program">
-          <modifier v-show="program" />
+          <modifier />
         </app-live-region>
         <app-live-region
           v-if="timelineVisited"
           :shown="inTimeline"
         >
-          <timeline-clip v-show="inTimeline" />
+          <timeline-clip />
         </app-live-region>
       </uk-flex>
     </uk-flex>

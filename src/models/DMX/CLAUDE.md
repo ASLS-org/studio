@@ -150,6 +150,10 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
   shutters never) by its slot's group (blended while fading) × grand, the programmer by grand
   only, 16-bit pairs as one value; parked channels skip it. Masters are runtime only (never in
   `showData`).
+- **Raw references:** what playback walks holds raw fixtures (`toRaw`): the fixture pool, a
+  universe's patch, scene values, effect waves. A proxy stored there sends every channel write of
+  the tick through Vue (ten times slower). `Show.genShowFile` reads the raw show for the same reason:
+  it runs after every click and key.
 - **Frames:** `Live.onFrame(fn)` callbacks run after the animations on every tick, also while
   paused or stopped. `UniversePool` uses one to pack each universe's persistent `frame`
   (`Uint8Array(512)`) and hand it to `UniversePool.sink` (the output pool, raw), which sends it on

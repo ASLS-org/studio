@@ -1,6 +1,6 @@
 import Cue from './cue.model';
 import History from './history';
-import { reactive } from '../utils/reactivity';
+import { reactive, toRaw } from '../utils/reactivity';
 import { familyAt, noFamilies } from './families';
 import {
   lightColour, readColor, readPanTilt, writeColor, writePanTilt,
@@ -73,7 +73,8 @@ class FixtureValue {
    */
   constructor(fixture, channelValues) {
     History.created(this);
-    this.fixture = fixture;
+    // Raw: playback writes through it each tick
+    this.fixture = toRaw(fixture);
 
     // Internal flattened representation used by the runtime update loop.
     // Keeping the original quickChannelsAccessors structure intact preserves

@@ -71,13 +71,15 @@ const BLACK = [0, 0, 0];
 const BODY_MATERIAL = new THREE.MeshStandardMaterial({
   color: 0x55585e, roughness: 0.45, metalness: 0.15, side: THREE.DoubleSide,
 });
-const LENS_MATERIAL = new THREE.MeshBasicMaterial({ color: 0x0d0d0d, side: THREE.DoubleSide });
+const LENS_COLOR = new THREE.Color(0x0d0d0d);
 const CELL_MATERIAL = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 const POOL_CAPACITY = 4096; // body pieces per shape, for the whole rig
 const MESH_POOL_CAPACITY = 16; // body pieces per fixture mesh at first, doubled when full
 const ZERO_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
 
 const DISC = new THREE.CircleGeometry(0.5, 20);
+const LENS_SCALE = 2.2; // a lens disc's diameter, in cell radii: a dark rim around the lit cell
+const LENS_OFFSET = 0.002; // and how far behind the cell it sits (meter)
 
 // Scratch values (no allocation per frame)
 const row = {
@@ -281,8 +283,7 @@ class ShapePool {
    */
   release(index) {
     if (index < 0) return;
-    this.mesh.setMatrixAt(index, ZERO_MATRIX);
-    this.mesh.instanceMatrix.needsUpdate = true;
+    this.setMatrix(index, ZERO_MATRIX);
     this.highlight.set(index, HIGHLIGHT.NONE);
     this.free.push(index);
     if (this.onEmpty && this.free.length === this.used) {
@@ -299,8 +300,15 @@ class ShapePool {
    */
   setMatrix(index, matrix) {
     if (index < 0) return;
+    const { instanceMatrix } = this.mesh;
     this.mesh.setMatrixAt(index, matrix);
-    this.mesh.instanceMatrix.needsUpdate = true;
+    instanceMatrix.needsUpdate = true;
+    // Only the slots in use are uploaded: the pool holds thousands
+    if (instanceMatrix.updateRanges.length) {
+      instanceMatrix.updateRanges[0].count = this.used * 16;
+    } else {
+      instanceMatrix.addUpdateRange(0, this.used * 16);
+    }
   }
 }
 
@@ -408,7 +416,10 @@ class GeometryFixture {
     // GDTF trees hang with beams down; flip them so a fixture rotation of x = 180° hangs them
     this._frame = new THREE.Object3D();
     this._frame.rotation.x = Math.PI;
-    this._dummy.add(this._frame);
+    // The dummy places the tree but doesn't list it: nothing in it is drawn (bodies and cells are
+    // instanced), and three.js would walk its hundreds of nodes on every pass of every frame.
+    // `updatePose` works out its matrices, when the fixture moves
+    this._frame.parent = this._dummy;
 
     this._nodes = new Map();
     this._axes = [];
@@ -424,14 +435,18 @@ class GeometryFixture {
     this._disposed = false;
     this.buildNode(geometry, this._frame, 0, this._roles, null);
 
-    this._cells = new THREE.InstancedMesh(DISC, CELL_MATERIAL, Math.max(this._beams.length, 1));
-    this._cells.count = this._beams.length;
+    // The dark lens discs, then the lit cells just in front of them
+    const beamCount = this._beams.length;
+    this._cells = new THREE.InstancedMesh(DISC, CELL_MATERIAL, Math.max(beamCount * 2, 1));
+    this._cells.count = beamCount * 2;
     this._cells.frustumCulled = false;
     this._cells.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this._cells.setColorAt(0, cellColor.setRGB(0, 0, 0));
+    this._cells.setColorAt(0, LENS_COLOR);
+    for (let b = 1; b < beamCount; b++) this._cells.setColorAt(b, LENS_COLOR);
 
     this.routeChannels(channels);
     this._dummy.updateMatrixWorld(true);
+    this._frame.updateMatrixWorld(true);
     this.buildClusters();
 
     sceneHandle.add(this._dummy, this._cells);
@@ -477,10 +492,6 @@ class GeometryFixture {
     if (data.kind === 'beam') {
       const beam = data.beam || {};
       const radius = Math.max(beam.radius || 0.05, 0.005);
-      const lens = new THREE.Mesh(DISC, LENS_MATERIAL);
-      lens.scale.set(radius * 2.2, radius * 2.2, 1);
-      lens.position.z = 0.002;
-      object.add(lens);
       entry.beamIndex = this._beams.length;
       this._beams.push({
         entry,
@@ -1021,8 +1032,12 @@ class GeometryFixture {
    * @type {Boolean}
    */
   get animating() {
-    return this._beams.some((b) => b.state.strobe > 0 || b.state.goboSpeed !== 0
-      || (b.state.prism && b.state.prismSpeed !== 0));
+    for (let b = 0; b < this._beams.length; b++) {
+      const s = this._beams[b].state;
+      if (s.intensity > 0 && s.shutter > 0 && (s.strobe > 0 || s.goboSpeed !== 0
+        || (s.prism && s.prismSpeed !== 0))) return true;
+    }
+    return false;
   }
 
   /**
@@ -1037,12 +1052,17 @@ class GeometryFixture {
         .multiply(turn.setFromAxisAngle(Z_AXIS, degToRad(a.pan)))
         .multiply(turn.setFromAxisAngle(X_AXIS, degToRad(a.tilt)));
     }
-    this._dummy.updateMatrixWorld(true);
-    for (let b = 0; b < this._beams.length; b++) {
+    this._frame.updateMatrixWorld(true);
+    const count = this._beams.length;
+    for (let b = 0; b < count; b++) {
       const beam = this._beams[b];
+      const { matrixWorld } = beam.entry.object;
+      const lens = beam.radius * LENS_SCALE;
+      cellScale.makeScale(lens, lens, 1).setPosition(0, 0, LENS_OFFSET);
+      this._cells.setMatrixAt(b, cellMatrix.multiplyMatrices(matrixWorld, cellScale));
       const d = beam.radius * 2;
-      cellMatrix.copy(beam.entry.object.matrixWorld).multiply(cellScale.makeScale(d, d, 1));
-      this._cells.setMatrixAt(b, cellMatrix);
+      cellScale.makeScale(d, d, 1);
+      this._cells.setMatrixAt(count + b, cellMatrix.multiplyMatrices(matrixWorld, cellScale));
     }
     this._cells.instanceMatrix.needsUpdate = true;
     for (let i = 0; i < this._pieces.length; i++) {
@@ -1065,7 +1085,7 @@ class GeometryFixture {
         CELL_OFF + s.color[1] * k,
         CELL_OFF + s.color[2] * k,
       );
-      this._cells.setColorAt(b, cellColor);
+      this._cells.setColorAt(this._beams.length + b, cellColor);
     }
     if (this._cells.instanceColor) this._cells.instanceColor.needsUpdate = true;
   }
@@ -1187,13 +1207,12 @@ class GeometryFixture {
   }
 
   /**
-   * Updates the fixture and appends its beams to the beam state
+   * Updates the fixture: strobe and rotations, pose, cells
    *
    * @public
    * @param {Number} t Time in seconds
-   * @param {BeamState} beamState Beam state being written this frame
    */
-  update(t, beamState) {
+  update(t) {
     this.animate(t);
     // The gizmo moves fixtures by re-parenting them into its group: follow the world transform
     this._dummy.updateWorldMatrix(true, false);
@@ -1209,6 +1228,15 @@ class GeometryFixture {
       this.updateCells();
       this._colorsDirty = false;
     }
+  }
+
+  /**
+   * Appends the fixture's beams to the beam state
+   *
+   * @public
+   * @param {BeamState} beamState Beam state being written this frame
+   */
+  writeBeams(beamState) {
     for (let c = 0; c < this._clusters.length; c++) {
       this.writeRow(beamState, this._clusters[c], ROW_BEAM);
     }
@@ -1306,20 +1334,31 @@ class GeometryFixture {
   }
 
   /**
-   * Updates every fixture and appends their beams (between BeamState begin and end)
+   * Updates every fixture
    *
    * @public
    * @param {Number} t Time in seconds
-   * @param {BeamState} beamState Beam state being written
    * @returns {Boolean} Whether a beam animates on its own
    */
-  static update(t, beamState) {
+  static update(t) {
     let animating = false;
     for (let i = 0; i < instances.length; i++) {
-      instances[i].update(t, beamState);
+      instances[i].update(t);
       animating = animating || instances[i].animating;
     }
     return animating;
+  }
+
+  /**
+   * Writes every fixture's beams, for a frame about to be drawn
+   *
+   * @public
+   * @param {BeamState} beamState Beam state
+   */
+  static writeBeams(beamState) {
+    beamState.begin();
+    for (let i = 0; i < instances.length; i++) instances[i].writeBeams(beamState);
+    beamState.end();
   }
 
   /**

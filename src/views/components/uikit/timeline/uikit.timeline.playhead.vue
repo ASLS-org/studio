@@ -69,19 +69,22 @@ export default {
   },
   methods: {
     /**
-     * Each frame: moves to the position when it changed, and follows it. No allocation but the
-     * transform written
+     * Each frame: moves to the position when it changed by a whole screen pixel, and follows it
+     * (each move costs the browser a pass over all its layers). No allocation but the transform
+     * written
      *
      * @public
      */
     step() {
       this.frame = requestAnimationFrame(this.step);
       if (this.liveShown && !this.liveShown()) return;
-      const x = (Number(this.position()) || 0) * this.cell;
+      const dots = window.devicePixelRatio || 1;
+      const x = Math.round((Number(this.position()) || 0) * this.cell * dots) / dots;
       if (x === this.lastX) return;
       this.lastX = x;
-      this.$refs.line.style.transform = `translateX(${x}px)`;
+      // Following reads the layout: before moving, or each frame would lay the page out for it
       this.followTo(x);
+      this.$refs.line.style.transform = `translateX(${x}px)`;
     },
     /**
      * Following, a playhead running out of the part in view turns the page: it comes back near

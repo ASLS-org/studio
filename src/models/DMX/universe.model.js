@@ -3,7 +3,7 @@ import FixturePool from './fixture.pool.model';
 import EventBus from '../../plugins/eventbus';
 import { scaledLevel } from './master.model';
 import History from './history';
-import { reactive } from '../utils/reactivity';
+import { reactive, toRaw } from '../utils/reactivity';
 
 /**
  * DMX512 universe length
@@ -244,7 +244,8 @@ class Universe {
         () => reactive(this).restorePatch(after),
         () => {
           fixture.universe = this.id;
-          this._patch[fixture.chStart] = fixture;
+          // Raw: read for every channel of every frame
+          this._patch[fixture.chStart] = toRaw(fixture);
           this.fixturePool.addExisting(fixture);
           for (let i = fixture.chStart; i < fixture.chStop; i++) {
             this._addressMap[i] = fixture.chStart;
@@ -311,7 +312,7 @@ class Universe {
     state.fixtures.forEach((fixture, index) => {
       fixture.chStart = state.starts[index];
       fixture.universe = this.id;
-      this._patch[fixture.chStart] = fixture;
+      this._patch[fixture.chStart] = toRaw(fixture);
       for (let i = fixture.chStart; i < fixture.chStop; i++) {
         this._addressMap[i] = fixture.chStart;
       }

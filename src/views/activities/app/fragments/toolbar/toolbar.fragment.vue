@@ -854,14 +854,26 @@ export default {
 .toolbar_block_disabled .toolbar_icon {
   fill: var(--secondary-light) !important;
 }
+/* The tempo: a ring that fills on the beat. The fill is a disc fading in over it: it never stops,
+   and an opacity runs without painting, where a colour is painted 60 times a second */
 .colored_dot {
+  position: relative;
   height: 10px;
   width: 10px;
   border-radius: var(--radius-round);
+  border: 2px solid var(--accent-sea-green);
+  background: var(--primary-light);
   margin-left: var(--space-7);
-  animation-name: softblink;
-  animation-iteration-count: infinite;
-  animation-direction: alternate;
+}
+.colored_dot::after {
+  position: absolute;
+  inset: -2px; /* over the ring */
+  content: "";
+  border-radius: inherit;
+  background: var(--accent-sea-green);
+  animation: softblink infinite alternate;
+  animation-duration: inherit;
+  animation-play-state: inherit;
 }
 .output_state_icon {
   height: 10px;
@@ -922,20 +934,11 @@ export default {
 
 @keyframes softblink {
   0% {
-    background: var(--primary-light);
-    border: 2px solid var(--accent-sea-green);
+    opacity: 0;
   }
-  50% {
-    background: transparent;
-    border: 2px solid var(--accent-sea-green);
-  }
-  50% {
-    background: var(--accent-sea-green);
-    border: 2px solid transparent;
-  }
+  50%,
   100% {
-    background: var(--accent-sea-green);
-    border: 2px solid transparent;
+    opacity: 1;
   }
 }
 </style>

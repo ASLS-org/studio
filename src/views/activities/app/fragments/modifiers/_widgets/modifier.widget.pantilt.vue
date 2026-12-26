@@ -165,7 +165,6 @@ export default {
       panDeg: 0,
       tiltDeg: 0,
       dragging: false,
-      grid: null,
       spreadState: false,
       spreadTargetNow: null,
       /**
@@ -221,14 +220,16 @@ export default {
         callback: () => this.$refs.presets?.openSave(),
       };
     },
+    /**
+     * The tick's place on the pad. In CSS: measuring the pad here would lay the page out again at
+     * each live refresh
+     *
+     * @type {Object}
+     */
     tickStyle() {
-      const width = this.grid ? this.grid.clientWidth - 12 : 0;
-      const height = this.grid ? this.grid.clientHeight - 12 : 0;
-      const x = this.panDeg / this.ranges.pan + 0.5;
-      const y = this.tiltDeg / this.ranges.tilt + 0.5;
       return {
-        left: `${Math.min(Math.max(x, 0), 1) * width}px`,
-        top: `${Math.min(Math.max(y, 0), 1) * height}px`,
+        left: this.along(this.panDeg / this.ranges.pan + 0.5),
+        top: this.along(this.tiltDeg / this.ranges.tilt + 0.5),
         opacity: this.fineMode ? 0.4 : 1,
       };
     },
@@ -238,11 +239,9 @@ export default {
      * @type {Object}
      */
     fineTickStyle() {
-      const width = this.grid ? this.grid.clientWidth - 12 : 0;
-      const height = this.grid ? this.grid.clientHeight - 12 : 0;
       return {
-        left: `${(this.fine.pan / 255) * width}px`,
-        top: `${(this.fine.tilt / 255) * height}px`,
+        left: this.along(this.fine.pan / 255),
+        top: this.along(this.fine.tilt / 255),
         opacity: this.fineMode ? 1 : 0.4,
       };
     },
@@ -260,10 +259,19 @@ export default {
     },
   },
   mounted() {
-    this.grid = this.$refs.grid;
     this.read();
   },
   methods: {
+    /**
+     * A tick's place along a side of the pad, which it never leaves (it is 12px wide)
+     *
+     * @public
+     * @param {Number} share 0 to 1
+     * @returns {String} CSS length
+     */
+    along(share) {
+      return `calc((100% - 12px) * ${Math.min(Math.max(share, 0), 1)})`;
+    },
     /**
      * Opens Spread on the selection
      *
