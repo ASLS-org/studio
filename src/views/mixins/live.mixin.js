@@ -15,11 +15,15 @@ export default {
   },
   computed: {
     /**
-     * Live ticker counter; touch it wherever live values are read. -1 while the component's
-     * region is hidden: the ticker isn't read, so nothing refreshes
+     * Live ticker counter; touch it wherever live values are read. While the component's region
+     * is hidden the ticker isn't read and the count stays the last one shown, so nothing
+     * refreshes, not even on hiding; shown again, it catches up if anything changed
+     *
+     * @param {Object} vm
+     * @param {Number} [last] the count before
      */
-    liveFrame() {
-      if (this.liveShown && !this.liveShown()) return -1;
+    liveFrame(vm, last) {
+      if (this.liveShown && !this.liveShown()) return last ?? -1;
       return this.$liveTicker.frame;
     },
   },

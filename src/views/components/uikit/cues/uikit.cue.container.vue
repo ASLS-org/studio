@@ -36,15 +36,15 @@
         class="uikit_cue_container_body_cue_list invisible_scrollbar"
         @scroll="propagateScroll"
       >
-        <template v-for="(chase, chaseIndex) in poolsize">
+        <template v-if="master">
           <div
-            v-if="master"
+            v-for="(row, chaseIndex) in poolsize"
             :key="'A' + chaseIndex"
             class="uikit_chase master"
             :style="[{ top: `${chaseIndex * rowHeight}px` }, sectionDragStyle(chaseIndex)]"
             :class="{
               playing: masterPlayingRow == chaseIndex,
-              waiting: masterPlayingRow == chaseIndex && !!rowState?.waiting,
+              waiting: masterPlayingRow == chaseIndex && rowWaiting,
               section_dragged: drag?.active && drag.from === chaseIndex,
             }"
           >
@@ -95,14 +95,18 @@
               />
             </div>
           </div>
+        </template>
+        <template v-else>
           <!-- An empty cell: what its group does when its section starts (stop, its square; keep,
-            dashed); a right-click switches it -->
+            dashed); a right-click switches it. Drawn again only when that changes: there are
+            many -->
           <div
-            v-else
-            :key="chase"
+            v-for="(row, chaseIndex) in poolsize"
+            :key="row"
+            v-memo="[keptRows.has(chaseIndex)]"
             class="uikit_cue_container_empty_cue"
-            :class="{ kept: keeps(chaseIndex) }"
-            :title="keeps(chaseIndex)
+            :class="{ kept: keptRows.has(chaseIndex) }"
+            :title="keptRows.has(chaseIndex)
               ? 'Keeps playing when this section starts (right-click: stop)'
               : 'Stops when this section starts (right-click: keep playing)'"
             @dblclick="addChase(chaseIndex)"
@@ -113,60 +117,23 @@
               @click.stop="stopAll"
               @dblclick.stop
             >
-              <uk-icon
-                v-if="master"
-                style="fill: var(--secondary-light) !important"
-                class="uikit_chase_icon"
-                name="play"
-              />
-              <uk-icon
-                v-else
-                class="uikit_cue_container_empty_cue_btn_icon"
-                name="stop"
-              />
+              <!-- The stop icon as a plain square: hundreds of svgs cost the browser each frame -->
+              <span class="uikit_cue_container_empty_cue_btn_icon" />
             </div>
           </div>
         </template>
         <template v-if="!master">
-          <div
+          <uk-cue-chase
             v-for="(chase, chaseIndex) in chases"
             :key="'B' + chaseIndex"
-            class="uikit_chase"
-            :style="{ background: cellColour(chase), top: `${chase.id * rowHeight}px` }"
-            :class="{
-              playing: live(chase.state),
-              waiting: live(chase.waiting),
-              selected: selectedChaseId === chase.id,
-            }"
+            :chase="chase"
+            :colour="cellColour(chase)"
+            :selected="selectedChaseId === chase.id"
             @mousedown="(e) => startDragChase(e, chase)"
             @mouseup="(e) => stopDragChase(e, chase)"
             @click.stop="selectChase(chase)"
-          >
-            <div
-              class="uikit_chase_btn"
-              @mousedown.stop
-              @mouseup.stop
-              @click.stop="toggle(chase)"
-            >
-              <uk-icon
-                v-if="live(chase.state)"
-                class="uikit_chase_icon"
-                :name="'stop'"
-              />
-              <uk-icon
-                v-else
-                class="uikit_chase_icon"
-                :name="'play'"
-              />
-            </div>
-            <div
-              class="uikit_chase_loader"
-              :style="{ width: live(chase.elapsedPerc) * 100 + '%' }"
-            />
-            <h4 class="uikit_chase_title">
-              {{ chase.name }}
-            </h4>
-          </div>
+            @toggle="toggle(chase)"
+          />
         </template>
       </div>
       <uk-flex
@@ -174,24 +141,10 @@
         :gap="8"
         class="uikit_cue_container_body_modifiers"
       >
-        <uk-flex
-          reverse
-          col
-          center-both
-          class="uikit_vuemeter"
-          :gap="4"
-        >
-          <!-- Lit from the bottom: bright up to what the group's playback sends after the masters,
-            faint up to what its cues ask for (the master column: the rig) -->
-          <div
-            v-for="i in 5"
-            :key="i"
-            class="uikit_vuemeter_dot"
-            :class="{ sent: i <= dots.sent, asked: i > dots.sent && i <= dots.asked }"
-            :title="`Output ${Math.round(liveLevels.sent * 100)}%`"
-            :style="{ '--dot-color': accent }"
-          />
-        </uk-flex>
+        <uk-cue-meter
+          :group="master ? null : group"
+          :colour="accent"
+        />
         <!-- A group: its dimmer knob, Isolate, Blackout. The master column: the grand master and
           DBO (models/DMX/master.model.js) -->
         <!-- Grey while something else holds the column back (Blackout, Isolate elsewhere, DBO);
@@ -262,7 +215,6 @@
 
 <script>
 import LiveMixin from '@/views/mixins/live.mixin';
-import { toRaw } from '@/models/utils/reactivity';
 import { CHASE_ROW_HEIGHT } from '@/views/utils/geometry';
 import Targets from '@/models/DMX/targets';
 import History from '@/models/DMX/history';
@@ -346,6 +298,16 @@ export default {
       return this.live(this.$show.master.playingRow);
     },
     /**
+     * The rows this group keeps playing through when their section starts without a chase of its
+     * own
+     *
+     * @type {Set<Number>}
+     */
+    keptRows() {
+      return new Set(Array.from({ length: this.poolsize }, (_, row) => row)
+        .filter((row) => this.keeps(row)));
+    },
+    /**
      * Whether GO has a section to start
      *
      * @type {Boolean}
@@ -362,14 +324,14 @@ export default {
       return this.live(this.$show.master.previousRow) >= 0;
     },
     /**
-     * The playing Master row's state (waiting), read live; null when no row plays
+     * Whether the playing Master row still waits for its chases to begin, read live
      *
-     * @type {?Object}
+     * @type {Boolean}
      */
-    rowState() {
+    rowWaiting() {
       const row = this.masterPlayingRow;
-      if (!this.master || row < 0) return null;
-      return this.live(Targets.read(this.$show, `lighting.master.row.${row}`));
+      if (!this.master || row < 0) return false;
+      return !!this.live(Targets.read(this.$show, `lighting.master.row.${row}`))?.waiting;
     },
     /**
      * What the knob and Blackout drive: a group's dimmer knob and Blackout, or on the master
@@ -392,41 +354,6 @@ export default {
           else target.disabled = value;
         },
       };
-    },
-    /**
-     * Every master setting (knobs, Isolate, Blackout, DBO), so the dots follow them at once, also
-     * while the show is paused
-     *
-     * @type {String}
-     */
-    masterSettings() {
-      const { master } = this.$show;
-      const groups = this.$show.groupPool.groups
-        .map((group) => `${group.master}/${group.solo}/${group.disabled}`);
-      return `${master.level}/${master.blackout}/${groups.join()}`;
-    },
-    /**
-     * What the group's playback asks for and sends after the masters (the master column: the
-     * rig), 0-1 each, refreshed by the live ticker and by any master setting
-     *
-     * @type {{asked: Number, sent: Number}}
-     */
-    liveLevels() {
-      const master = toRaw(this.$show.master);
-      // Touched so a master setting refreshes it (it is always set)
-      if (!this.masterSettings) return { asked: 0, sent: 0 };
-      // The factors as the settings stand now (the next packed frame computes the same)
-      master.prepare();
-      return this.live(this.master ? master.rigLevels() : master.groupLevels(this.group));
-    },
-    /**
-     * How many dots light bright (sent) and faint (asked for): any level lights the first
-     *
-     * @type {{asked: Number, sent: Number}}
-     */
-    dots() {
-      const count = (level) => (level > 0 ? Math.ceil(level * 5) : 0);
-      return { asked: count(this.liveLevels.asked), sent: count(this.liveLevels.sent) };
     },
     /**
      * The column's colour: its group's, the master column's light grey
@@ -738,21 +665,6 @@ export default {
 </script>
 
 <style scoped>
-.uikit_vuemeter_dot {
-  height: 10px;
-  width: 10px;
-  border-radius: var(--radius-round);
-  box-shadow: inset 1px 1px 2px var(--primary-dark);
-  background: var(--secondary-dark);
-  transition: all .2s;
-}
-/* Sent after the masters: the column's colour; asked for but held back: a faint tint of it */
-.uikit_vuemeter_dot.sent {
-  background: var(--dot-color);
-}
-.uikit_vuemeter_dot.asked {
-  background: color-mix(in srgb, var(--dot-color) 30%, var(--secondary-dark));
-}
 /* The master column's Back and GO, where groups have Isolate: as wide as their buttons */
 .sections_go {
   width: 90px;
@@ -816,8 +728,9 @@ export default {
 }
 /* An empty cell its group keeps playing on: a dashed square instead of its stop */
 .uikit_cue_container_empty_cue.kept .uikit_cue_container_empty_cue_btn_icon {
-  fill: transparent;
+  background: transparent;
   border: var(--border-width) dashed var(--secondary-light);
+  border-radius: 0;
 }
 .uikit_cue_container {
   display: flex;
@@ -899,13 +812,13 @@ export default {
   height: 100%;
 }
 .uikit_cue_container_empty_cue_btn:hover .uikit_cue_container_empty_cue_btn_icon {
-  fill: var(--secondary-light);
+  background: var(--secondary-light);
 }
 .uikit_cue_container_empty_cue_btn_icon {
-  display: flex;
   height: 12px;
   width: 12px;
-  fill: var(--secondary-darker);
+  background: var(--secondary-darker) padding-box;
+  border-radius: var(--radius-sm);
   border: var(--border-width) solid var(--primary-light);
 }
 .uikit_cue_container_body_modifiers {
@@ -920,109 +833,6 @@ export default {
   background: var(--primary-light);
   border-top: 1px solid var(--primary-dark)
 }
-/* */
-.uikit_chase {
-  position: absolute;
-  display: flex;
-  height: calc(var(--chase-row-height) - 1px);
-  width: 100%;
-  /* part of the row pitch: stays 1px whatever --border-width is */
-  border: 1px solid var(--secondary-light);
-  background: var(--secondary-darker);
-  opacity: 0.8;
-  cursor: pointer;
-}
-.uikit_chase.master {
-  border: none !important;
-}
-/* Pressed, not begun (its Quantize, or the show paused): its stop icon fades softly in and out
-   until it begins */
-.uikit_chase.waiting .uikit_chase_icon {
-  animation: uikit_chase_wait 0.7s ease-in-out infinite alternate !important;
-}
-@keyframes uikit_chase_wait {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0.25;
-  }
-}
-.uikit_chase.master .uikit_chase_title {
-  cursor: auto;
-}
-.uikit_chase.master .uikit_chase_btn {
-  background: var(--secondary-dark);
-}
-.uikit_chase.selected {
-  opacity: 1 !important;
-  border-color: rgba(255, 255, 255, 0.4);
-}
-
-.uikit_cue_container.selected .uikit_chase{
-  opacity: .9!important;
-}
-
-.uikit_chase:hover{
-  opacity: .9;
-}
-.uikit_cue_container.selected .uikit_chase:hover{
-  opacity: 1!important;
-}
-
-.uikit_chase:active {
-  cursor: grab !important;
-}
-.uikit_chase_btn {
-  display: flex;
-  height: 100%;
-  width: 30px;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  background: var(--on-color-surface);
-}
-.selected > .uikit_chase_btn {
-  background: rgba(255, 255, 255, 0.4);
-}
-.uikit_chase_icon {
-  height: var(--icon-sm) !important;
-  width: var(--icon-sm) !important;
-  fill: var(--on-color-text);
-}
-.playing .uikit_chase_icon {
-  height: var(--icon-xs) !important;
-  width: var(--icon-xs) !important;
-  animation: load linear 0.8s infinite alternate !important;
-}
-.uikit_chase_title {
-  display: flex;
-  align-items: center;
-  padding: 0 var(--space-4);
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--on-color-text) !important;
-  font-family: roboto-medium;
-}
-.uikit_chase_loader {
-  position: absolute;
-  height: 100%;
-  pointer-events: none;
-}
-.playing .uikit_chase_loader {
-  width: 0%;
-  background-color: var(--secondary-light);
-}
-/* The animation code */
-@keyframes load {
-  from {
-    fill: var(--secondary-light);
-  }
-  to {
-    fill: var(--secondary-lighter);
-  }
-}
 </style>
+
+<style scoped src="./uikit.chase.css"></style>
