@@ -6,6 +6,12 @@
       :key="clip.id"
       :clip="clip"
     />
+    <!-- A camera shot: its own too -->
+    <timeline-shot
+      v-else-if="shot"
+      :key="clip.id"
+      :shot="clip"
+    />
     <chase-modifier
       v-else-if="chase"
       :edit-chase="chase"
@@ -17,22 +23,24 @@
       v-else
       class="timeline_clip_empty"
     >
-      <h3>No clip selected: click one to edit its chase</h3>
+      <h3>No clip selected: click one to edit it</h3>
     </div>
   </uk-flex>
 </template>
 
 <script>
 import { AudioClip } from '@/models/DMX/timeline.model';
+import { CameraShot } from '@/models/DMX/camera.shot.model';
 import ChaseModifier from '../modifiers/chase/chase.modifier.fragment.vue';
 import TimelineAudio from './timeline.audio.vue';
+import TimelineShot from './timeline.shot.vue';
 
 /**
  * @component The Timeline's clip panel (below the arrangement, always there, as Program's modifier
  * strip): the selected clip's chase in its own editor (settings and Sequence), as Ableton's Clip
  * view; its edits change every clip of that chase; an audio clip's own panel
- * (`timeline.audio.vue`). Idle, with
- * its empty state, when no clip is selected
+ * (`timeline.audio.vue`), as a camera shot's (`timeline.shot.vue`). Idle, with its empty state,
+ * when no clip is selected
  */
 export default {
   name: 'TimelineClip',
@@ -43,6 +51,7 @@ export default {
   components: {
     ChaseModifier,
     TimelineAudio,
+    TimelineShot,
   },
   computed: {
     /**
@@ -62,12 +71,20 @@ export default {
       return this.clip instanceof AudioClip;
     },
     /**
+     * Whether it is a camera shot
+     *
+     * @type {Boolean}
+     */
+    shot() {
+      return this.clip instanceof CameraShot;
+    },
+    /**
      * Its group
      *
      * @type {?Object}
      */
     group() {
-      return this.clip && !this.audio ? this.$show.timeline.groupOf(this.clip) : null;
+      return this.clip && !this.audio && !this.shot ? this.$show.timeline.groupOf(this.clip) : null;
     },
     /**
      * Its chase
@@ -75,7 +92,7 @@ export default {
      * @type {?Object}
      */
     chase() {
-      return this.clip && !this.audio ? this.$show.timeline.chaseOf(this.clip) : null;
+      return this.clip && !this.audio && !this.shot ? this.$show.timeline.chaseOf(this.clip) : null;
     },
   },
 };

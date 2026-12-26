@@ -115,6 +115,8 @@ export default class ViewState {
     /** Timeline: the clips selected (ids) and the one clicked last (its panel shows) */
     this.clipIds = [];
     this.clipId = null;
+    /** Timeline: whether the 3D view's camera follows the camera lane (never saved) */
+    this.follow = true;
     /** Panel asked for (the `panel` getter falls back when its target is gone) */
     this._panel = PANELS.UNIVERSE;
     /** @type {?Number} universe in view */
@@ -620,13 +622,35 @@ export default class ViewState {
   }
 
   /**
-   * The selected clip clicked last, chase or audio, else the last selected one (its panel
+   * The camera's shots selected (those still there): their ids share the clips' selection
+   *
+   * @type {Array<Object>}
+   */
+  get shots() {
+    const timeline = this.show?.timeline;
+    if (!timeline) return [];
+    return this.clipIds.map((id) => timeline.shots.find((s) => s.id === id))
+      .filter(Boolean);
+  }
+
+  /**
+   * Turns following the camera lane on or off
+   *
+   * @public
+   * @param {Boolean} on
+   */
+  setFollow(on) {
+    this.follow = !!on;
+  }
+
+  /**
+   * The selected clip clicked last, chase, audio or shot, else the last selected one (its panel
    * shows), or null
    *
    * @type {?Object}
    */
   get clip() {
-    const clips = [...this.clips, ...this.audioClips];
+    const clips = [...this.clips, ...this.audioClips, ...this.shots];
     return clips.find((c) => c.id === this.clipId) || clips[clips.length - 1] || null;
   }
 

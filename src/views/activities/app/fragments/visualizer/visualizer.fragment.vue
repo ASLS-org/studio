@@ -54,6 +54,7 @@
 import { markRaw } from 'vue';
 import { matchShortcut } from '@/views/utils/platform';
 import { dmxAddress } from '@/views/utils/dmx';
+import { numbered } from '@/views/utils/shots';
 import Visualizer from '@/plugins/visualizer/visualizer';
 import EventBus from '@/plugins/eventbus';
 import Controls from '@/plugins/visualizer/controls';
@@ -105,6 +106,37 @@ export default {
       return highlight ? `${highlight.ids.join(',')}|${highlight.gizmo}` : '';
     },
     /**
+     * Whether the Timeline is in view
+     *
+     * @type {Boolean}
+     */
+    arranging() {
+      return this.$view?.mode === 'timeline';
+    },
+    /**
+     * The camera lane's path to draw, with the shots selected: while one is, in Timeline mode,
+     * the timeline stopped; else null
+     *
+     * @type {?{shots: Array<Object>, selected: Array<Number>}}
+     */
+    cameraPath() {
+      if (!this.arranging || !this.$view.shots.length || this.$show.timeline.playing) return null;
+      // Read here, so any edit of a shot draws it again
+      return {
+        shots: numbered(this.$show.timeline.shots).map(({ shot, number, color }) => ({
+          id: shot.id,
+          start: shot.start,
+          end: shot.end,
+          view: shot.view,
+          drift: shot.drift,
+          reach: shot.reach,
+          number,
+          color,
+        })),
+        selected: this.$view.shots.map((s) => s.id),
+      };
+    },
+    /**
      * Fixtures a hovered row stands for, as a comparable key
      *
      * @type {String}
@@ -120,6 +152,9 @@ export default {
     hoverKey() {
       this.applyHover();
     },
+    cameraPath(path) {
+      this.$show.visualizerHandle?.setCameraPath(path && path.shots, path ? path.selected : []);
+    },
     labelTexts(texts) {
       this.$show.visualizerHandle?.setLabelTexts(texts);
     },
@@ -131,6 +166,7 @@ export default {
     new ResizeObserver(
       this.$show.visualizerHandle.resize.bind(this.$show.visualizerHandle),
     ).observe(this.$refs.visualizer);
+    this.followLane();
     EventBus.emit('visualizer_loaded', true);
     this.patchFrame = null;
     this.startedHome = false;
@@ -307,11 +343,38 @@ export default {
       });
     },
     /**
+     * Gives the 3D view what its camera follows: the timeline's playhead, in Timeline mode with
+     * Follow on. Taking the camera by hand there turns Follow off
+     *
+     * @public
+     */
+    followLane() {
+      const { $show, $view } = this;
+      const { visualizerHandle } = $show;
+      if (!$view || !visualizerHandle.lane) return;
+      visualizerHandle.lane.source = {
+        position: () => ($view.follow && $view.mode === 'timeline'
+          ? $show.timeline.positionNow() : null),
+        loads: () => $show.timeline.loads,
+        at: (position, out) => $show.timeline.cameraAt(position, out),
+      };
+      visualizerHandle.onCameraTaken = this.takeCamera;
+    },
+    /**
+     * The camera taken by hand: Follow goes off (in Timeline mode only)
+     *
+     * @public
+     */
+    takeCamera() {
+      if (this.arranging && this.$view.follow) this.$view.setFollow(false);
+    },
+    /**
      * Moves the camera to Home: the whole rig from the audience side
      *
      * @public
      */
     goHome() {
+      this.takeCamera();
       this.$show.visualizerHandle?.moves?.home();
     },
     /**
@@ -330,6 +393,7 @@ export default {
      */
     frameFixtures(ids) {
       if (this.patchFrame) this.flushPatchUpdate();
+      this.takeCamera();
       this.$show.visualizerHandle?.moves?.frame(ids);
     },
     /**
