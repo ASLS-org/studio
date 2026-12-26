@@ -100,6 +100,13 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
     the save as it is (saving again would drop the recovery copy).
   - `carryOver` reads the save of a Studio that used localStorage, only while the store holds none.
   - Records go to IndexedDB as plain objects, never Vue proxies.
+- **Exported shows (show.package.js, `.asls`):** a zip of `show.json` (the showfile), the imported GDTF
+  files the show patches and its songs. The showfile itself never holds them.
+  - Opening adds the files first (`Show.installFiles`), then `openShow`: with no room, the show open
+    isn't touched. A file missing or damaged in the zip is asked for, as with a `.json`.
+  - Exporting must work when the storage doesn't: it is what a failed save tells the operator to do.
+  - A blob the browser has no room for only fails when read: `write` reads each step back. Read
+    archives through their index (`unzipSync`), never fflate's stream: a `.gdtf` is itself a zip.
 - **Serialization:** every persisted model exposes `get showData()`. `Show.showData` aggregates
   them; `Show.loadFromData()` rebuilds in this order: fixtures → universes (patch) → groups
   (fixtures, cues, chases) → outputs (gateways, then routes; a route missing its universe or
