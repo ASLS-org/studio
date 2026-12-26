@@ -221,7 +221,7 @@ function installProbes() {
           const step = steps.filter((st) => st.at <= t.at).pop();
           const left = Math.round(spent(t));
           return `${t.ms - left} ms after "${step ? step.label : 'start'}"`
-            + `${left ? ` (+${left} ms canvas resize)` : ''}`;
+            + `${left ? ` (+${left} ms 3D view)` : ''}`;
         });
     },
     panels: panelOf,
@@ -4172,7 +4172,7 @@ const SCENARIOS = {
       return {
         sent: dots.filter((x) => x.classList.contains('sent')).length,
         asked: dots.filter((x) => x.classList.contains('asked')).length,
-        output: dots[0]?.getAttribute('title'),
+        output: c.querySelector('.uikit_vuemeter')?.getAttribute('title'),
         held: c.querySelector('.uikit_knob_wrapper')?.getAttribute('title') || '',
         grey: /secondary-light\)/
           .test(c.querySelector('.uikit_knob svg path:last-child')?.getAttribute('stroke') || ''),
@@ -7953,21 +7953,24 @@ SCENARIOS.modes = async (page) => {
     };
   }, start);
   const before = await state();
-  // The visualizer's renderer and canvas, to compare after the switches. Its canvas resize is
-  // timed apart: under the check's software GL (SwiftShader) it takes 100 to 600 ms, on a GPU
-  // nothing, so the switch is judged on the app's own work
+  // The visualizer's renderer and canvas, to compare after the switches. Its canvas resize and the
+  // frame drawn at the new size are timed apart: under the check's software GL (SwiftShader) they
+  // take 100 to 600 ms, on a GPU nothing, so the switch is judged on the app's own work
   await page.evaluate(() => {
     const v = window.__check.show.visualizerHandle;
     window.__modes = { renderer: v.renderer, canvas: v.renderer.domElement, resizes: [] };
-    const { renderer } = v;
-    const setSize = renderer.setSize.bind(renderer);
-    renderer.setSize = (...args) => {
-      const at = performance.now();
-      setSize(...args);
-      const ms = performance.now() - at;
-      window.__check.spans.push({ at, ms });
-      window.__modes.resizes.push(Math.round(ms));
+    const apart = (target, method, done = () => {}) => {
+      const run = target[method].bind(target);
+      target[method] = (...args) => {
+        const at = performance.now();
+        run(...args);
+        const ms = performance.now() - at;
+        window.__check.spans.push({ at, ms });
+        done(ms);
+      };
     };
+    apart(v.renderer, 'setSize', (ms) => window.__modes.resizes.push(Math.round(ms)));
+    apart(v.lighting, 'render');
   });
   const clickCell = async (index, label) => {
     const box = await page.evaluate((i) => {
@@ -8041,7 +8044,7 @@ SCENARIOS.modes = async (page) => {
   const resizes = await page.evaluate(() => window.__modes.resizes);
   const perStep = {};
   blocks.forEach((b) => {
-    const step = b.replace(/^\d+ ms after /, '').replace(/ \(\+\d+ ms canvas resize\)$/, '');
+    const step = b.replace(/^\d+ ms after /, '').replace(/ \(\+\d+ ms 3D view\)$/, '');
     perStep[step] = (perStep[step] || 0) + 1;
   });
   const repeated = Object.entries(perStep).filter(([, n]) => n >= 2).map(([step]) => step);
@@ -8049,7 +8052,7 @@ SCENARIOS.modes = async (page) => {
     console.log(`  note: canvas resizes left out of the blocks (software GL): ${resizes.join(', ')} ms`);
   }
   check(
-    `no switch blocks the main thread over ${MAX_BLOCK_MS} ms (the visualizer's canvas resize timed apart)`,
+    `no switch blocks the main thread over ${MAX_BLOCK_MS} ms (the 3D view's canvas resize and drawing timed apart)`,
     !repeated.length,
     blocks.join('; ') || 'none',
   );
