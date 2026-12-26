@@ -119,6 +119,7 @@ Click in the lanes first. On a Mac, <kbd>⌘</kbd> where a key says <kbd>Ctrl</k
 | <kbd>Alt</kbd> while dragging a clip or its edge | Place it freely, off the grid |
 | Drop audio files on a music lane, or click its **+** | Add songs there, or at the playhead ([Adding songs](/programming/timelines#adding-songs)) |
 | Drag an audio clip's top corner | Fade it in or out |
+| Double click the camera lane, or its **+** | Add a shot of the view on screen there, or at the playhead ([The camera lane](/programming/timelines#the-camera-lane)) |
 | <kbd>←</kbd> <kbd>→</kbd> (<kbd>Shift</kbd>: a bar) | Nudge the selected clips a beat |
 | <kbd>Ctrl</kbd>+<kbd>D</kbd> | Duplicate the selected clips |
 | <kbd>Delete</kbd> or <kbd>Backspace</kbd>, or right click a clip | Delete the selected clips, or that clip |

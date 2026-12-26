@@ -27,7 +27,8 @@ comes next to it, so you see what each fader, cue and chase does.
 | Look from the front, a side, the back or the top | Click an end of the **view gizmo**, the axes at the top right: rest the pointer on an end to see its view |
 
 The camera only moves when you ask: selecting fixtures, dragging them or switching views leaves it
-where it is. Try it on the card: drag, scroll, then click the gizmo's ends to see the rig from each
+where it is. The Timeline can move it for you, with its
+[camera lane](/programming/timelines#the-camera-lane). Try it on the card: drag, scroll, then click the gizmo's ends to see the rig from each
 side.
 
 The view gizmo turns with the camera. Its axes follow the stage: **X** from left to right as the

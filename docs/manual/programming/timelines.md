@@ -1,23 +1,24 @@
 # The Timeline
 
 The **Timeline** arranges your show ahead of time: each group's chases placed along time, on that
-group's lane, and the songs they go with on music lanes, so the whole show plays the same way
-every time you press **Play**. Use it for a
-show that follows a known track or running order; use [sections](/programming/playback#sections)
+group's lane, the songs they go with on music lanes, and the 3D view's camera on a lane of its
+own, so the whole show plays the same way every time you press **Play**. Use it for a show that
+follows a known track or running order; use [sections](/programming/playback#sections)
 and the [console](/interface/console) when you run the show by hand, and play over the timeline
 when you need both. Switch to it from the mode rail, or with <kbd>Alt</kbd>+<kbd>2</kbd>
 ([Modes](/getting-started/interface#modes)).
 
 A show has one timeline, saved with it. **In the demo show,** the timeline plays the demo's
-sections one after the other, slowing for the Breakdown and speeding up into the Drop: switch to
-Timeline and press **Play** in the toolbar.
+sections one after the other, slowing for the Breakdown and speeding up into the Drop, while the
+camera moves around the rig: switch to Timeline and press **Play** in the toolbar.
 
 <TimelineLanes />
 
 ## Lanes and Clips
 
 The Timeline shows the visualizer on the right and, on the left, the [tempo lane](#the-tempo-lane)
-under a ruler counting bars, then the [music lanes](#music), then one **lane** per group, in the
+under a ruler counting bars, then the [camera lane](#the-camera-lane), the
+[music lanes](#music), then one **lane** per group, in the
 group pool's order. A lane's head shows the group's colour, its name, how many clips it has, and a
 **+** button to add one.
 
@@ -153,6 +154,52 @@ browser reports for your speakers. Bluetooth headphones and some audio interface
 it knows: if the sound feels late, open **Preferences → Audio** and raise **Output delay (ms)**
 while a song plays, until the playhead and the lights match what you hear (often 150 to 250 ms
 with Bluetooth). It is kept on this computer, not in the show.
+
+## The Camera Lane
+
+The **camera lane** moves the visualizer's camera while the timeline plays, to show a client or a
+band what the show will look like. It holds **shots**: each keeps a view of the stage from its
+start to its end. The space between two shots is the camera's move from one to the next; two shots
+that touch make a cut.
+
+**In the demo show,** twelve shots follow the sections: the camera cuts into the ring for the
+Build, and to a low front view for the Drop.
+
+### Adding Shots
+
+1. Aim the camera in the 3D view: orbit, pan and zoom.
+2. Put the playhead where the shot starts.
+3. Click the camera lane's **+**, or double-click the lane where the shot should start.
+
+A new shot lasts 4 bars, or up to the next one. With the playhead inside a shot, **+** cuts it
+there and the new view takes the rest: a quick way to cut a scene into angles.
+
+Shots are numbered along the lane, each in its own colour. Move, trim, nudge, duplicate and delete
+them [as clips](#editing-clips), together with clips if you select both. They don't make the
+timeline longer: it still stops at its last clip or song.
+
+### Following the Lane
+
+The camera button in the lane's head is **Follow**. While it is lit, the 3D view takes the lane's
+shots as the playhead moves, playing or not. Moving the camera by hand turns it off, so you can
+look around while the show plays; click it to go back to the shots. Adding a shot turns it on
+again. The camera follows in Timeline mode only.
+
+### The Shot Panel
+
+Click a shot to open it in the clip panel.
+
+| Widget | What it holds |
+| --- | --- |
+| **Shot** | Its **Name**. **Drift**, a slow movement while it holds: **Push in**, **Pull out**, **Orbit left**, **Orbit right** or **Still**, and its **Amount** by the end of the shot (% of the distance, or degrees). **Lens °**, how wide it sees: 20 to 90 |
+| **View** | Where the **Camera** stands and the point it **Looks at**, in metres (**X**, **Y**, **Height**, as fixtures). **Set from view** takes the view on screen; the eye shows the shot without playing |
+| **Move in** | How the camera moves into the shot from the one before: the same types and curve as a scene's [fade](/programming/scenes). It has no effect on the first shot or after a cut |
+
+After a press on the eye, the 3D view follows what you type, until you move the camera.
+
+While a shot is selected and the timeline is stopped, the 3D view draws the camera's path, with
+the shots' numbers and colours. The selected shot and the moves next to it stand out. Orbit away to
+see it from outside.
 
 ## The Tempo Lane
 
