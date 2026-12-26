@@ -8,7 +8,13 @@
         Timeline
       </h3>
       <uk-spacer />
-      <timeline-transport :timeline="timeline" />
+      <uk-button
+        icon="add"
+        icon-size="xs"
+        label="Music lane"
+        title="Add a music lane"
+        @click="addMusicLane"
+      />
     </div>
     <uk-timeline
       ref="grid"
@@ -18,7 +24,10 @@
       :end="timeline.end * PER_BAR"
       :position="playheadTick"
       :min-cell="MIN_CELL"
+      :max-zoom="MAX_ZOOM"
+      :finest-line="PER_BAR * CLIP_GRID"
       follow
+      grid-over
       @seek="seek"
     >
       <template #corner>
@@ -75,6 +84,61 @@
         />
       </template>
       <template #heads>
+        <!-- The music lanes: a name (double-click renames it), how many clips, add audio,
+             delete when empty; their bottom border resizes them -->
+        <template
+          v-for="lane in musicLanes"
+          :key="lane.key"
+        >
+          <div
+            class="arrangement_head music"
+            :style="{ height: `${lane.height}px` }"
+          >
+            <div class="arrangement_head_top">
+              <uk-txt-input
+                v-if="renaming === lane.lane.id"
+                class="arrangement_head_rename"
+                :model-value="lane.lane.name"
+                @update:model-value="(name) => renameMusicLane(lane.lane, name)"
+              />
+              <h4
+                v-else
+                class="arrangement_head_name"
+                title="Double-click to rename the lane"
+                @dblclick="renaming = lane.lane.id"
+              >
+                {{ lane.lane.name }}
+              </h4>
+              <uk-button
+                v-if="lane.deletable"
+                class="arrangement_add"
+                square
+                icon="trash"
+                icon-size="xs"
+                title="Delete this empty lane"
+                @click="deleteMusicLane(lane.lane)"
+              />
+              <uk-button
+                class="arrangement_add"
+                square
+                icon="add"
+                icon-size="xs"
+                :title="`Add audio files to ${lane.lane.name} (or drop them on its lane)`"
+                @click="pickAudio(lane.lane)"
+              />
+            </div>
+            <p class="arrangement_head_more">
+              {{ lane.summary }}
+            </p>
+          </div>
+          <uk-resize-handle
+            axis="y"
+            :size="lane.height"
+            title="Drag to resize the lane; double-click to fit it again"
+            @resize="(h) => resizeLane(lane, h)"
+            @reset="resizeLane(lane, null)"
+          />
+        </template>
         <!-- A lane per group: its colour, its name, how many clips, its add button; its bottom
              border resizes it -->
         <template
@@ -112,7 +176,34 @@
           />
         </template>
       </template>
-      <template #rows="{ cell, tickAt }">
+      <template #rows="{ cell, tickAt, view }">
+        <!-- The music lanes: audio files dropped on them, or added with a double-click -->
+        <div
+          v-for="lane in musicLanes"
+          :key="lane.key"
+          class="uk_timeline_row arrangement_lane music"
+          :class="{ dropping: dropping === lane.lane.id }"
+          :data-music-lane="lane.lane.id"
+          :style="{ height: `${lane.height}px` }"
+          @mousedown.self="selectClips([])"
+          @dblclick.self="(e) => pickAudio(lane.lane, beatAt(tickAt(e.clientX)))"
+          @dragover.prevent="dropping = lane.lane.id"
+          @dragleave="dropping = null"
+          @drop.prevent="(e) => dropAudio(e, lane.lane, tickAt)"
+        >
+          <timeline-music
+            :timeline="timeline"
+            :lane="lane.lane"
+            :cell="cell"
+            :per-bar="PER_BAR"
+            :height="lane.height"
+            :view="view"
+            :selected="$view.clipIds"
+            :importing="importing && importing.laneId === lane.lane.id ? importing : null"
+            @select="selectAudio"
+            @edited="afterEdit"
+          />
+        </div>
         <div
           v-for="lane in lanes"
           :key="lane.group.id"
@@ -224,32 +315,49 @@
       :tempo="tempoEdit.bpm"
       @submit="submitTempo"
     />
+    <!-- The music lanes' file picker -->
+    <input
+      ref="audioFiles"
+      class="arrangement_files"
+      type="file"
+      accept="audio/*"
+      multiple
+      @change="pickedAudio"
+    >
   </div>
 </template>
 
 <script>
 import History from '@/models/DMX/history';
-import { MIN_CLIP_LENGTH } from '@/models/DMX/timeline.model';
+import AudioStore from '@/models/audio/audio.store';
+import EventBus from '@/plugins/eventbus';
+import { CLIP_GRID, MIN_CLIP_LENGTH } from '@/models/DMX/timeline.model';
 import { familyIndex } from '@/models/DMX/families';
 import keysMixin from '@/views/mixins/keys.mixin';
 import { chaseColour } from '@/views/utils/chase.colour';
+import snapStep from '@/views/utils/snap';
 import modal from '@/views/mixins/modal.mixin';
 import { matchShortcut } from '@/views/utils/platform';
 import {
   pointerSession, positionFor, lengthFor,
 } from '@/views/components/uikit/timeline/timeline.gestures';
-import TimelineTransport from './timeline.transport.vue';
 import TimelinePosition from './timeline.position.vue';
 import TimelinePopupAdd from './_popups/timeline.popup.add.vue';
 import TimelinePopupTempo from './_popups/timeline.popup.tempo.vue';
 import TimelineTempo, { fitScale } from './timeline.tempo.vue';
+import TimelineMusic from './timeline.music.vue';
 
 /** Ticks in a bar: a sixteenth each */
 const PER_BAR = 16;
 /** Pixels per tick at zoom 0: 24 px a bar */
 const MIN_CELL = 1.5;
+/** Most zoom (cells this many times `MIN_CELL`, plus one): about 0.2 ms a pixel at 120 BPM, the
+    grid down to a 1024th of a bar, to line clips up with a song's hits by eye */
+const MAX_ZOOM = 400;
 /** What gestures snap to, in bars (a beat) */
 const SNAP = 1 / 4;
+/** Most grid steps several blocked clips are walked towards the pointer in a move */
+const MAX_STEPS = 4096;
 /** Bars shown after the last clip, to place more */
 const ROOM = 64;
 /** Most loop marks drawn in a clip */
@@ -290,11 +398,11 @@ export default {
     MODE: 3,
   },
   components: {
-    TimelineTransport,
     TimelinePosition,
     TimelinePopupAdd,
     TimelinePopupTempo,
     TimelineTempo,
+    TimelineMusic,
   },
   mixins: [keysMixin],
   data() {
@@ -329,6 +437,18 @@ export default {
        */
       tempoFrozen: null,
       /**
+       * The music lane being renamed (its id), the one files are dragged over, and where picked
+       * files go ({ lane, at seconds })
+       */
+      renaming: null,
+      dropping: null,
+      picking: null,
+      /**
+       * The file being imported, shown on its lane until it is placed: { laneId, at seconds,
+       * name, step ('reading', 'decoding', 'tempo'), left (files after it) }, else null
+       */
+      importing: null,
+      /**
        * Lane heights set by hand (px), by group id, for the session; the others share the rest
        */
       heights: {},
@@ -341,6 +461,8 @@ export default {
        */
       PER_BAR,
       MIN_CELL,
+      MAX_ZOOM,
+      CLIP_GRID,
     };
   },
   computed: {
@@ -359,6 +481,14 @@ export default {
      */
     selected() {
       return this.$view.clips;
+    },
+    /**
+     * The audio clips selected
+     *
+     * @type {Array<Object>}
+     */
+    selectedAudio() {
+      return this.$view.audioClips;
     },
     /**
      * Bars shown: up to the last clip and room after it
@@ -396,6 +526,33 @@ export default {
       return this.tempoFrozen || fitScale(this.timeline.tempos, this.$show.bpm);
     },
     /**
+     * The music lanes as drawn: the lane, its height, how many clips, whether it can go
+     *
+     * @type {Array<Object>}
+     */
+    musicLanes() {
+      const { timeline } = this;
+      const last = timeline.musicLanes.length < 2;
+      return timeline.musicLanes.map((lane) => {
+        const n = timeline.audioOf(lane.id).length;
+        return {
+          key: `m${lane.id}`,
+          lane,
+          height: this.laneHeights[`m${lane.id}`],
+          summary: n ? `${n} clip${n === 1 ? '' : 's'}` : 'Drop audio files here',
+          deletable: !n && !last,
+        };
+      });
+    },
+    /**
+     * Height of the music lanes, above the group lanes (px)
+     *
+     * @type {Number}
+     */
+    musicHeight() {
+      return this.musicLanes.reduce((sum, l) => sum + l.height, 0);
+    },
+    /**
      * What the add popup shows: a lane's chases
      *
      * @type {{title: String, items: Array<Object>, at: Number, empty: String}}
@@ -418,7 +575,9 @@ export default {
      * @type {Object}
      */
     laneHeights() {
-      const ids = this.$show.groupPool.groups.map((g) => g.id);
+      // Music lanes (keyed m<id>), then groups
+      const ids = [...this.timeline.musicLanes.map((l) => `m${l.id}`),
+        ...this.$show.groupPool.groups.map((g) => g.id)];
       const free = ids.filter((id) => !this.heights[id]);
       const taken = ids.reduce((sum, id) => sum + (this.heights[id] || 0), 0);
       // Under the tempo lane and its border
@@ -530,13 +689,14 @@ export default {
   },
   methods: {
     /**
-     * The playhead in ticks (read live by the timeline's playhead)
+     * The playhead in ticks (read each frame by the timeline's playhead: where the music heard is
+     * at that moment while it plays)
      *
      * @public
      * @returns {Number}
      */
     playheadTick() {
-      return this.timeline.position * PER_BAR;
+      return this.timeline.positionNow() * PER_BAR;
     },
     /**
      * A clip's place and colour
@@ -595,10 +755,146 @@ export default {
      * @param {?Number} height px
      */
     resizeLane(lane, height) {
+      const key = lane.key || lane.group.id;
       const heights = { ...this.heights };
-      if (height === null) delete heights[lane.group.id];
-      else heights[lane.group.id] = Math.max(MIN_LANE, Math.round(height));
+      if (height === null) delete heights[key];
+      else heights[key] = Math.max(MIN_LANE, Math.round(height));
       this.heights = heights;
+    },
+    /**
+     * The beat under a position in ticks, in seconds through the tempo lane
+     *
+     * @public
+     * @param {Number} tick
+     * @returns {Number}
+     */
+    beatAt(tick) {
+      return this.timeline.secondsAt(Math.floor(tick / (PER_BAR * SNAP)) * SNAP);
+    },
+    /**
+     * Adds a music lane (one undo step)
+     *
+     * @public
+     */
+    addMusicLane() {
+      History.step('Add Music Lane', () => this.timeline.addMusicLane());
+      this.afterEdit();
+    },
+    /**
+     * Renames a music lane (one undo step)
+     *
+     * @public
+     * @param {Object} lane
+     * @param {String} name
+     */
+    renameMusicLane(lane, name) {
+      this.renaming = null;
+      if (!name.trim() || name.trim() === lane.name) return;
+      History.step('Rename Music Lane', () => { lane.name = name; });
+      this.afterEdit();
+    },
+    /**
+     * Deletes an empty music lane (one undo step)
+     *
+     * @public
+     * @param {Object} lane
+     */
+    deleteMusicLane(lane) {
+      History.step('Delete Music Lane', () => this.timeline.deleteMusicLane(lane));
+      this.afterEdit();
+    },
+    /**
+     * Opens the file picker for a music lane: the files go at a time (the playhead by default)
+     *
+     * @public
+     * @param {Object} lane
+     * @param {Number} [at] seconds
+     */
+    pickAudio(lane, at = this.timeline.secondsAt(snap(this.timeline.position))) {
+      this.picking = { lane, at };
+      this.$refs.audioFiles.value = '';
+      this.$refs.audioFiles.click();
+    },
+    /**
+     * Files picked: added where the picker was opened for
+     *
+     * @public
+     * @param {Event} e
+     */
+    pickedAudio(e) {
+      const files = [...e.target.files];
+      if (this.picking && files.length) this.importAudio(files, this.picking.lane, this.picking.at);
+      this.picking = null;
+    },
+    /**
+     * Files dropped on a music lane: added at the beat under the pointer
+     *
+     * @public
+     * @param {DragEvent} e
+     * @param {Object} lane
+     * @param {Function} tickAt the timeline's pointer position in ticks
+     */
+    dropAudio(e, lane, tickAt) {
+      this.dropping = null;
+      const files = [...(e.dataTransfer?.files || [])];
+      if (files.length) this.importAudio(files, lane, this.beatAt(tickAt(e.clientX)));
+    },
+    /**
+     * Keeps files in the device's audio store and places them one after the other on a lane
+     * (one undo step each), each shown on the lane while it is read; a file that isn't audio is
+     * reported by name
+     *
+     * @public
+     * @async
+     * @param {Array<File>} files
+     * @param {Object} lane
+     * @param {Number} at seconds
+     */
+    async importAudio(files, lane, at) {
+      let start = at;
+      const added = [];
+      // eslint-disable-next-line no-restricted-syntax
+      for (const [i, file] of files.entries()) {
+        this.importing = {
+          laneId: lane.id, at: start, name: file.name, step: 'reading', left: files.length - i - 1,
+        };
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          const info = await AudioStore.import(file, file.name, (step) => {
+            this.importing.step = step;
+          });
+          const from = start;
+          const clip = History.step('Add Audio Clip', () => this.timeline.addAudio(lane, info, from));
+          if (clip) {
+            added.push(clip.id);
+            start = clip.end;
+          }
+        } catch (err) {
+          EventBus.emit('app_error', err);
+        }
+      }
+      this.importing = null;
+      if (added.length) this.selectClips(added);
+      this.afterEdit();
+    },
+    /**
+     * An audio clip pressed: selects it (Ctrl or Shift adds or takes it out)
+     *
+     * @public
+     * @param {Number} id
+     * @param {Boolean} additive
+     */
+    selectAudio(id, additive) {
+      this.$el.focus({ preventScroll: true });
+      if (additive) {
+        const ids = new Set(this.$view.clipIds);
+        if (ids.has(id)) ids.delete(id); else ids.add(id);
+        this.selectClips([...ids], ids.has(id) ? id : null);
+      } else if (!this.$view.clipIds.includes(id)) {
+        this.selectClips([id]);
+      } else {
+        this.$view.selectClips(this.$view.clipIds, id);
+      }
     },
     /**
      * Opens the add popup: a lane's chases, at the beat double-clicked, else at the playhead
@@ -733,19 +1029,45 @@ export default {
       });
     },
     /**
-     * Moves clips together by `d` bars (one undo step)
+     * Moves clips together by `d` bars (one undo step), audio clips through the tempo lane
+     *
+     * @public
+     * @param {Array<Object>} clips chase clips
+     * @param {Number} d bars
+     * @param {String} label the undo step's
+     * @param {Array<Object>} [audio] audio clips
+     */
+    moveClips(clips, d, label, audio = []) {
+      if (!d || (!clips.length && !audio.length)) return;
+      const { timeline } = this;
+      History.step(label, () => {
+        clips.forEach((c) => timeline.setClip(c, { start: c.start + d }));
+        audio.forEach((c) => {
+          timeline.setAudio(c, { start: timeline.secondsAt(timeline.positionAt(c.start) + d) });
+        });
+      });
+      this.afterEdit();
+    },
+    /**
+     * Whether audio clips moved together by `d` bars stay after the timeline's start and off the
+     * other clips of their lanes
      *
      * @public
      * @param {Array<Object>} clips
      * @param {Number} d bars
-     * @param {String} label the undo step's
+     * @returns {Boolean}
      */
-    moveClips(clips, d, label) {
-      if (!d || !clips.length) return;
-      History.step(label, () => clips.forEach((c) => {
-        this.timeline.setClip(c, { start: c.start + d });
-      }));
-      this.afterEdit();
+    audioFits(clips, d) {
+      const { timeline } = this;
+      const ids = new Set(clips.map((c) => c.id));
+      return clips.every((c) => {
+        const at = timeline.positionAt(c.start) + d;
+        if (at < -1e-9) return false;
+        const start = timeline.secondsAt(at);
+        const end = start + c.length;
+        return timeline.audioOf(c.laneId).every((o) => ids.has(o.id)
+          || start >= o.end - 1e-6 || end <= o.start + 1e-6);
+      });
     },
     /**
      * A clip pressed: selects it (Ctrl or Shift adds or takes it out), then moves the selection,
@@ -771,11 +1093,16 @@ export default {
       if (!this.$view.clipIds.includes(clip.id)) this.selectClips([clip.id]);
       else this.$view.selectClips(this.$view.clipIds, clip.id);
       const x0 = e.clientX;
-      const bars = (ev) => snap((ev.clientX - x0) / (cell * PER_BAR));
+      // The grid's finest ticks at this zoom: the edge dragged lands on one (Alt: free)
+      const step = snapStep(cell * PER_BAR, CLIP_GRID);
+      const travel = (ev, edge) => {
+        const at = edge + (ev.clientX - x0) / (cell * PER_BAR);
+        return (ev.altKey ? at : Math.round(at / step) * step) - edge;
+      };
       this.$utils.setCapture(e.currentTarget, mode === 'move' ? 'grabbing' : 'col-resize');
       const group = mode === 'move' ? this.selected : [clip];
       if (group.length > 1) {
-        this.grabMany(group, bars);
+        this.grabMany(group, (ev) => travel(ev, clip.start), step);
         return;
       }
       const from = { start: clip.start, length: clip.length, offset: clip.offset };
@@ -788,15 +1115,17 @@ export default {
       this.drag = { mode, to: new Map([[clip, { ...from }]]) };
       this.session = pointerSession((ev) => {
         if (!this.drag) return;
-        const d = bars(ev);
         let to;
         if (mode === 'move') {
+          const d = travel(ev, from.start);
           to = { ...from, start: positionFor(from.start + d, from.length, self, items) };
         } else if (mode === 'trim') {
+          const d = travel(ev, from.start);
           const start = Math.min(end - MIN_CLIP_LENGTH, Math.max(before, from.start + d));
           const offset = (((from.offset + start - from.start) % duration) + duration) % duration;
           to = { start, length: end - start, offset };
         } else {
+          const d = travel(ev, end);
           const room = lengthFor(Math.max(MIN_CLIP_LENGTH, from.length + d), self, items);
           to = { ...from, length: room >= MIN_CLIP_LENGTH ? room : from.length };
         }
@@ -810,8 +1139,9 @@ export default {
      * @public
      * @param {Array<Object>} clips
      * @param {Function} bars the pointer's travel in bars, snapped
+     * @param {Number} step the grid's step (bars): how far they go at a time when blocked
      */
-    grabMany(clips, bars) {
+    grabMany(clips, bars, step) {
       let at = 0;
       const place = () => new Map(clips.map((c) => [c, {
         start: c.start + at, length: c.length, offset: c.offset,
@@ -820,8 +1150,15 @@ export default {
       this.session = pointerSession((ev) => {
         if (!this.drag) return;
         const d = bars(ev);
-        const dir = Math.sign(d - at);
-        while (at !== d && this.fits(clips, snap(at + dir * SNAP))) at = snap(at + dir * SNAP);
+        if (this.fits(clips, d)) at = d;
+        else {
+          // Blocked: as far towards it as they fit, a step at a time
+          const dir = Math.sign(d - at);
+          for (let n = 0; n < MAX_STEPS && dir * (d - at) >= step - 1e-9; n++) {
+            if (!this.fits(clips, at + dir * step)) break;
+            at += dir * step;
+          }
+        }
         this.drag = { mode: 'move', to: place() };
       }, () => this.drop());
     },
@@ -879,7 +1216,7 @@ export default {
         };
         this.marquee = box;
         const ids = new Set(base);
-        let y = 0;
+        let y = this.musicHeight;
         this.lanes.forEach((lane) => {
           if (y + lane.height > box.y0 && y < box.y1) {
             lane.clips.forEach((c) => {
@@ -947,9 +1284,13 @@ export default {
      */
     duplicateSelected() {
       const clips = this.selected;
-      if (!clips.length) return;
-      const label = clips.length > 1 ? 'Duplicate Clips' : 'Duplicate Clip';
-      const copies = History.step(label, () => clips.map((c) => this.timeline.duplicate(c)));
+      const audio = this.selectedAudio;
+      if (!clips.length && !audio.length) return;
+      const label = clips.length + audio.length > 1 ? 'Duplicate Clips' : 'Duplicate Clip';
+      const copies = History.step(label, () => [
+        ...clips.map((c) => this.timeline.duplicate(c)),
+        ...audio.map((c) => this.timeline.duplicateAudio(c)),
+      ]).filter(Boolean);
       this.selectClips(copies.map((c) => c.id));
       this.afterEdit();
     },
@@ -960,9 +1301,13 @@ export default {
      */
     deleteSelected() {
       const clips = this.selected;
-      if (!clips.length) return;
-      const label = clips.length > 1 ? 'Delete Clips' : 'Delete Clip';
-      History.step(label, () => clips.forEach((c) => this.timeline.deleteClip(c)));
+      const audio = this.selectedAudio;
+      if (!clips.length && !audio.length) return;
+      const label = clips.length + audio.length > 1 ? 'Delete Clips' : 'Delete Clip';
+      History.step(label, () => {
+        clips.forEach((c) => this.timeline.deleteClip(c));
+        audio.forEach((c) => this.timeline.deleteAudio(c));
+      });
       this.selectClips([]);
       this.afterEdit();
     },
@@ -977,9 +1322,9 @@ export default {
       this.$liveTicker.bump();
     },
     /**
-     * Keys while the arrangement has the focus: Ctrl+A selects every clip; with clips selected,
-     * Delete deletes them, Ctrl+D duplicates them, Left and Right nudge them a beat (with Shift a
-     * bar), Escape clears the selection
+     * Keys while the arrangement has the focus: Ctrl+A selects every clip (audio clips too); with
+     * clips selected, Delete deletes them, Ctrl+D duplicates them, Left and Right nudge them a
+     * beat (with Shift a bar), Escape clears the selection
      *
      * @public
      * @param {KeyboardEvent} e
@@ -1000,10 +1345,10 @@ export default {
         }
       }
       if (matchShortcut(e, 'Ctrl+A')) {
-        this.selectClips(this.timeline.clips.map((c) => c.id));
+        this.selectClips([...this.timeline.clips, ...this.timeline.audioClips].map((c) => c.id));
         return true;
       }
-      if (!this.selected.length) return false;
+      if (!this.selected.length && !this.selectedAudio.length) return false;
       if (e.key === 'Delete' || e.key === 'Backspace') {
         this.deleteSelected();
         return true;
@@ -1015,8 +1360,10 @@ export default {
       if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.ctrlKey && !e.metaKey) {
         const d = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : SNAP);
         const clips = this.selected;
-        if (this.fits(clips, d)) {
-          this.moveClips(clips, d, clips.length > 1 ? 'Nudge Clips' : 'Nudge Clip');
+        const audio = this.selectedAudio;
+        if (this.fits(clips, d) && this.audioFits(audio, d)) {
+          const many = clips.length + audio.length > 1;
+          this.moveClips(clips, d, many ? 'Nudge Clips' : 'Nudge Clip', audio);
         }
         return true;
       }
@@ -1067,6 +1414,21 @@ export default {
   border-bottom: 1px solid var(--primary-dark); /* part of the lane's pitch */
   background: var(--primary-light);
   box-shadow: inset 3px 0 0 var(--group);
+}
+/* A music lane's head: a neutral edge (audio has no group colour) */
+.arrangement_head.music {
+  --group: var(--secondary-light);
+}
+.arrangement_head_rename {
+  flex: 1;
+  min-width: 0;
+}
+/* Files dragged over a music lane */
+.arrangement_lane.music.dropping {
+  box-shadow: inset 0 0 0 1px var(--secondary-lighter);
+}
+.arrangement_files {
+  display: none;
 }
 /* The tempo lane's head: the BPM pulse's colour */
 .arrangement_tempo_head {

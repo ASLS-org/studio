@@ -1,22 +1,21 @@
 <template>
   <div
+    ref="line"
     class="uikit_timeline_playhead"
     :class="{ grip }"
-    :style="{ transform: `translateX(${x}px)` }"
     @mousedown="grip && $emit('grab', $event)"
   />
 </template>
 
 <script>
-import liveMixin from '@/views/mixins/live.mixin';
-
 /** Following turns the page when the playhead comes this close to the view's right edge (px) */
 const FOLLOW_MARGIN = 24;
 
 /**
  * @component TimelinePlayhead A `uk-timeline`'s playhead: the line over its rows, or its grip on
- *   the ruler. The only part of the timeline refreshing with the live ticker; the line scrolls
- *   the timeline to stay in view while following, unless the operator scrolled it out of view
+ *   the ruler. It reads its position each frame and moves itself (a render at the live ticker's
+ *   25 Hz jumps tens of pixels zoomed in); the line scrolls the timeline to stay in view while
+ *   following, unless the operator scrolled it out of view
  * @namespace uikit/timeline
  */
 export default {
@@ -24,10 +23,13 @@ export default {
   compatConfig: {
     MODE: 3,
   },
-  mixins: [liveMixin],
+  inject: {
+    /** Whether the region holding it shows (none: always): hidden, it doesn't move */
+    liveShown: { default: null },
+  },
   props: {
     /**
-     * Gives the playhead's position, in ticks (read with the live ticker)
+     * Gives the playhead's position, in ticks (read each frame)
      */
     position: {
       type: Function,
@@ -57,23 +59,39 @@ export default {
     },
   },
   emits: ['grab'],
-  computed: {
-    /**
-     * The playhead's place from the rows' start, in px
-     *
-     * @type {Number}
-     */
-    x() {
-      return (Number(this.live(this.position())) || 0) * this.cell;
-    },
+  mounted() {
+    this.lastX = null;
+    this.step = this.step.bind(this);
+    this.frame = requestAnimationFrame(this.step);
   },
-  watch: {
+  beforeUnmount() {
+    cancelAnimationFrame(this.frame);
+  },
+  methods: {
+    /**
+     * Each frame: moves to the position when it changed, and follows it. No allocation but the
+     * transform written
+     *
+     * @public
+     */
+    step() {
+      this.frame = requestAnimationFrame(this.step);
+      if (this.liveShown && !this.liveShown()) return;
+      const x = (Number(this.position()) || 0) * this.cell;
+      if (x === this.lastX) return;
+      this.lastX = x;
+      this.$refs.line.style.transform = `translateX(${x}px)`;
+      this.followTo(x);
+    },
     /**
      * Following, a playhead running out of the part in view turns the page: it comes back near
      * the left. One the operator scrolled out of view is left alone until it is in view again
      * (it never pulls the view back while they look elsewhere)
+     *
+     * @public
+     * @param {Number} x its place from the rows' start (px)
      */
-    x(x) {
+    followTo(x) {
       if (this.grip || !this.follow || !this.scroller || !this.cell) return;
       const { el, heads } = this.scroller();
       if (!el) return;
@@ -82,9 +100,10 @@ export default {
       this.lastTick = tick;
       if (last === undefined) return;
       const visible = el.clientWidth - heads;
-      const shown = (t) => t * this.cell >= el.scrollLeft
-        && t * this.cell <= el.scrollLeft + visible - FOLLOW_MARGIN;
-      if (shown(last) && !shown(tick)) {
+      const from = el.scrollLeft;
+      const to = from + visible - FOLLOW_MARGIN;
+      const lastX = last * this.cell;
+      if (lastX >= from && lastX <= to && (x < from || x > to)) {
         el.scrollLeft = Math.max(0, tick * this.cell - visible * 0.1);
       }
     },

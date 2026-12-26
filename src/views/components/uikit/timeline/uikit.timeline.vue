@@ -4,6 +4,7 @@
     class="uikit_timeline"
     :style="vars"
     @wheel="onWheel"
+    @scroll.passive="onScroll"
   >
     <div
       class="uikit_timeline_canvas"
@@ -89,6 +90,12 @@
             :cell="cell"
             :width="width"
             :tick-at="tickAt"
+            :view="view"
+          />
+          <!-- The grid again over the rows' content, when asked -->
+          <div
+            v-if="gridOver"
+            class="uikit_timeline_grid_over"
           />
           <!-- After the end: the rows go on, shaded -->
           <div
@@ -114,13 +121,14 @@
 </template>
 
 <script>
+import { GRID_SPACING } from '@/views/utils/snap';
 import { pointerSession } from './timeline.gestures';
 import UkTimelinePlayhead from './uikit.timeline.playhead.vue';
 
 /** Labels on the ruler are at least this far apart (px) */
 const LABEL_SPACING = 48;
 /** Grid lines are at least this far apart (px) */
-const LINE_SPACING = 8;
+const LINE_SPACING = GRID_SPACING;
 /** Pointer travel (px) telling a ruler press from a drag */
 const DRAG_THRESHOLD = 3;
 /** Ctrl+wheel zooms by this factor a notch */
@@ -130,12 +138,13 @@ const WHEEL_FACTOR = 1.15;
  * @component Timeline Rows along time under a ruler, as the chase editor's Sequence and the
  *   Timeline mode draw them: sticky lane heads on the left (`heads` slot), the ruler on top
  *   (labels every quarter, bar or few bars as the zoom allows), the rows (`rows` slot, given
- *   `cell`, `width` and `tickAt(clientX)`; give each row the class `uk_timeline_row` for the grid
- *   lines), the stretch after `end` shaded and the maroon playhead. An optional band between the
- *   ruler and the rows stays in view with the ruler (`band-head` and `band` slots, the latter
- *   given what `rows` is; it sets its own height). Zoom: drag the ruler up or
- *   down, or Ctrl+wheel; a double-click on the ruler resets it. A press on the ruler, or a drag
- *   of the playhead's grip, emits `seek`
+ *   `cell`, `width`, `tickAt(clientX)` and `view`, the stretch worth drawing; give each row the
+ *   class `uk_timeline_row` for the grid lines), the stretch after `end` shaded and the maroon
+ *   playhead. An optional band between the ruler and the rows stays in view with the ruler
+ *   (`band-head` and `band` slots, the latter given what `rows` is; it sets its own height).
+ *   `grid-over` draws the lines over the rows' content too. Zoom: drag the ruler up or down
+ *   (exponential), or Ctrl+wheel; a double-click on the ruler resets it. A press on the ruler,
+ *   or a drag of the playhead's grip, emits `seek`
  * @namespace uikit/timeline
  * @story Default {"ticks":256,"ticksPerBar":64,"end":192}
  */
@@ -170,7 +179,7 @@ export default {
       default: null,
     },
     /**
-     * Gives the playhead's position in ticks, read with the live ticker (none: no playhead)
+     * Gives the playhead's position in ticks, read each frame (none: no playhead)
      */
     position: {
       type: Function,
@@ -205,6 +214,18 @@ export default {
      * Whether rows share the height left (the Sequence), else keep their own
      */
     stretch: Boolean,
+    /**
+     * Whether the grid's lines are drawn over the rows' content too, faintly (clips that hide the
+     * rows still show where the bars and beats fall)
+     */
+    gridOver: Boolean,
+    /**
+     * The finest grid line, in ticks (finer than a tick: the Timeline zoomed far in)
+     */
+    finestLine: {
+      type: Number,
+      default: 1,
+    },
   },
   emits: ['seek'],
   data() {
@@ -217,6 +238,10 @@ export default {
        * Width the rows have in view (px), measured on resize
        */
       available: 0,
+      /**
+       * Where the rows are scrolled to (px), in steps of half a view (see `view`)
+       */
+      scrolled: 0,
     };
   },
   computed: {
@@ -231,6 +256,18 @@ export default {
       return cell >= 4 ? Math.round(cell) : cell;
     },
     /**
+     * The stretch of the rows worth drawing (px from their start): the view and half a view each
+     * side, moving in steps of half a view, so drawings sized to it (long waveforms) are
+     * redrawn only now and then while scrolling
+     *
+     * @type {{from: Number, to: Number}}
+     */
+    view() {
+      const half = Math.max(200, this.available / 2);
+      const from = Math.max(0, this.scrolled - half);
+      return { from, to: from + this.available + 3 * half };
+    },
+    /**
      * The rows' width (px)
      *
      * @type {Number}
@@ -239,11 +276,21 @@ export default {
       return this.cell * this.ticks;
     },
     /**
-     * Ticks between two ruler labels: a quarter, a bar, 2, 4, 8… bars, the first far enough apart
+     * Ticks between two ruler labels, the first far enough apart: a half, a quarter… of a
+     * sixteenth (zoomed far in, down to the finest line allowed), a sixteenth, a quarter, a bar,
+     * then 2, 4, 8… bars
      *
      * @type {Number}
      */
     labelStep() {
+      const sixteenth = this.ticksPerBar / 16;
+      if (sixteenth * this.cell >= LABEL_SPACING) {
+        // Halves of the step while they stay far enough apart and no finer than the grid
+        let step = sixteenth;
+        while (step / 2 >= this.finestLine - 1e-12 && (step / 2) * this.cell >= LABEL_SPACING
+          && step / 2 >= this.ticksPerBar / 1024 - 1e-12) step /= 2;
+        if (Number.isInteger(sixteenth) || step < sixteenth) return step;
+      }
       let step = this.ticksPerBar / 4;
       if (step * this.cell >= LABEL_SPACING) return step;
       step = this.ticksPerBar;
@@ -251,19 +298,31 @@ export default {
       return step;
     },
     /**
-     * The ruler's labels: bar.quarter (from 1.0) while quarters show, else the bar
+     * The ruler's labels in the stretch worth drawing (`view`): bar.quarter.sixteenth.64th (the
+     * 64ths of the sixteenth, 0 to 63) finer than sixteenths, bar.quarter.sixteenth while
+     * sixteenths show, bar.quarter (from 1.0) while quarters show, else the bar
      *
      * @type {Array<{tick: Number, text: String}>}
      */
     labels() {
       const labels = [];
       const { ticksPerBar: perBar, labelStep: step } = this;
-      for (let tick = 0; tick < this.ticks; tick += step) {
-        const bar = Math.floor(tick / perBar) + 1;
-        labels.push({
-          tick,
-          text: step < perBar ? `${bar}.${Math.floor((tick % perBar) / (perBar / 4))}` : `${bar}`,
-        });
+      const quarter = perBar / 4;
+      const sixteenth = perBar / 16;
+      const first = Math.max(0, Math.floor(this.view.from / this.cell / step));
+      const to = Math.min(this.ticks, this.view.to / this.cell);
+      for (let i = first; i * step < to; i++) {
+        const tick = i * step;
+        // In 1024ths of a bar (whole: the steps are powers of two of it)
+        const u = Math.round((tick / perBar) * 1024);
+        const bar = Math.floor(u / 1024) + 1;
+        const beat = Math.floor((u % 1024) / 256);
+        const six = Math.floor((u % 256) / 64);
+        let text = `${bar}`;
+        if (step < sixteenth - 1e-9) text = `${bar}.${beat}.${six}.${u % 64}`;
+        else if (step < quarter) text = `${bar}.${beat}.${six}`;
+        else if (step < perBar) text = `${bar}.${beat}`;
+        labels.push({ tick, text });
       }
       return labels;
     },
@@ -274,9 +333,10 @@ export default {
      * @type {Object}
      */
     vars() {
-      let minor = 1;
-      const steps = [1, this.ticksPerBar / 16, this.ticksPerBar / 4, this.ticksPerBar];
-      minor = steps.find((s) => s >= 1 && s * this.cell >= LINE_SPACING) || this.labelStep;
+      const perBar = this.ticksPerBar;
+      const steps = [perBar / 1024, perBar / 256, perBar / 64, 1, perBar / 16, perBar / 4, perBar];
+      const minor = steps.filter((s) => s >= this.finestLine - 1e-12)
+        .find((s) => s * this.cell >= LINE_SPACING) || this.labelStep;
       return {
         '--uikit-timeline-heads': `${this.headsWidth}px`,
         '--uikit-timeline-minor': `${minor * this.cell}px`,
@@ -302,6 +362,19 @@ export default {
     measure() {
       const el = this.$refs.scroll;
       if (el) this.available = Math.max(0, el.clientWidth - this.headsWidth);
+      this.onScroll();
+    },
+    /**
+     * Notes where the rows are scrolled to, in steps of half a view (`view`)
+     *
+     * @public
+     */
+    onScroll() {
+      const el = this.$refs.scroll;
+      if (!el) return;
+      const half = Math.max(200, this.available / 2);
+      const scrolled = Math.floor(el.scrollLeft / half) * half;
+      if (scrolled !== this.scrolled) this.scrolled = scrolled;
     },
     /**
      * Back to zoom 0
@@ -361,7 +434,9 @@ export default {
           else if (Math.abs(ev.clientX - x0) > DRAG_THRESHOLD) mode = 'seek';
         }
         if (mode === 'zoom') {
-          this.zoom = Math.min(this.maxZoom, Math.max(0, zoom0 + (y0 - ev.clientY) / height));
+          // Exponential: the view's height spans the whole range, every pixel the same factor
+          const factor = (1 + this.maxZoom) ** ((y0 - ev.clientY) / height);
+          this.zoom = Math.min(this.maxZoom, Math.max(0, (1 + zoom0) * factor - 1));
         } else if (mode === 'seek') {
           this.$emit('seek', this.tickAt(ev.clientX));
         }
@@ -554,6 +629,18 @@ export default {
   background-image:
     linear-gradient(to right, var(--secondary-light) 1px, transparent 1px),
     linear-gradient(to right, var(--primary-dark) 1px, transparent 1px);
+}
+/* The grid over the rows' content, faint (a hint of where bars fall, never a cut through a clip):
+   a light pixel at each label, fainter on the finest lines; never in the way of a press */
+.uikit_timeline_grid_over {
+  position: absolute;
+  inset: 0;
+  z-index: 8; /* over the clips (a selected one too), under the end's shade */
+  background-image:
+    linear-gradient(to right, var(--secondary-dark) 1px, transparent 1px),
+    linear-gradient(to right, var(--secondary-darker) 1px, transparent 1px);
+  background-size: var(--uikit-timeline-major) 100%, var(--uikit-timeline-minor) 100%;
+  pointer-events: none;
 }
 .uikit_timeline_end {
   position: absolute;

@@ -87,8 +87,8 @@ const barBeat = (at) => {
   return `${Math.floor(beats / 4) + 1}.${(beats % 4) + 1}`;
 };
 
-/** A BPM as written: whole, else to a tenth */
-const bpmText = (bpm) => String(Math.round(bpm * 10) / 10);
+/** A BPM as written: whole, else to a hundredth */
+const bpmText = (bpm) => String(Math.round(bpm * 100) / 100);
 
 /**
  * The BPM scale fitting tempo points: their lowest to highest with a margin, at least
