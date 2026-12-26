@@ -10,6 +10,8 @@ import AnimationManager from './animation_manager';
 import History from '@/models/DMX/history';
 import Controls from './controls';
 import CameraMoves from './camera_moves';
+import { CameraLane } from './camera_path';
+import CameraPathView from './camera_path_view';
 import ViewGizmo from './view_gizmo';
 import FixtureLabels, { LABELS } from './fixture_labels';
 import Outline from './outline';
@@ -171,6 +173,17 @@ class Visualizer {
      */
     this.moves = null;
     /**
+     * Places the camera along the timeline's camera lane (see camera_path.js), and draws its path
+     */
+    this.lane = null;
+    this.cameraPath = null;
+    /**
+     * Called when the operator takes the camera (orbit, pan, zoom, the view gizmo)
+     *
+     * @type {?Function}
+     */
+    this.onCameraTaken = null;
+    /**
      * The world axes in a corner of the view; clicking an end asks for that view
      */
     this.viewGizmo = null;
@@ -205,7 +218,10 @@ class Visualizer {
     if (!this.showcase) {
       Controls.init(this.camera, this.domElement, this.controls);
       Controls.handle.addEventListener('change', this.invalidate);
-      this.viewGizmo = new ViewGizmo(this.domElement.parentElement, (axis) => this.moves.view(axis));
+      this.viewGizmo = new ViewGizmo(this.domElement.parentElement, (axis) => {
+        this.cameraTaken();
+        this.moves.view(axis);
+      });
       this.viewGizmo.update(this.camera);
       this.prepareStats();
       this.fixtureLabels = new FixtureLabels(this.domElement.parentElement);
@@ -389,6 +405,7 @@ class Visualizer {
       this.camera.fov = this._fov;
       this.camera.updateProjectionMatrix();
     }
+    if (this.moves) this.moves.homeFov = this._fov;
     this.invalidate();
   }
 
@@ -422,12 +439,73 @@ class Visualizer {
    * @public
    */
   setHomeFromView() {
+    const { position, target } = this.currentView();
+    this.home = { position, target };
+  }
+
+  /**
+   * The view on screen: the camera's position and the point it looks at, in metres to the
+   * centimetre, and its field of view (°)
+   *
+   * @public
+   * @returns {{position: Array<Number>, target: Array<Number>, fov: Number}}
+   */
+  currentView() {
     const round = (v) => Math.round(v * 100) / 100;
-    this.home = {
+    return {
       position: this.camera.position.toArray().map(round),
       target: this.controls.target.toArray().map(round),
+      fov: Math.round(this.camera.fov),
     };
   }
+
+  /**
+   * Moves the camera to a view (a shot's), in about half a second
+   *
+   * @public
+   * @param {{position: Array<Number>, target: Array<Number>, fov: Number}} view
+   * @param {Number} [ms] length of the move (0: at once)
+   */
+  goToView(view, ms = undefined) {
+    const target = new THREE.Vector3().fromArray(view.target);
+    const direction = new THREE.Vector3().fromArray(view.position).sub(target);
+    const distance = direction.length();
+    if (!distance) return;
+    this.moves.flyTo(target, direction.divideScalar(distance), distance, ms, view.fov);
+  }
+
+  /**
+   * Moves the camera to the camera lane's view at the playhead (nothing with no shots)
+   *
+   * @public
+   */
+  goToLane() {
+    const pose = this.lane && this.lane.current();
+    if (!pose) return;
+    this.moves.flyTo(pose.target, pose.direction, pose.distance, undefined, pose.fov);
+  }
+
+  /**
+   * Draws the camera lane's path in the view (null: none)
+   *
+   * @public
+   * @param {?Array<Object>} shots shots, by start
+   * @param {Array<Number>} [selected] ids of the shots shown brighter
+   */
+  setCameraPath(shots, selected = []) {
+    if (!this.cameraPath) return;
+    this.cameraPath.set(shots, selected);
+    this.invalidate();
+  }
+
+  /**
+   * The operator took the camera
+   *
+   * @private
+   */
+  cameraTaken = () => {
+    if (this.onCameraTaken) this.onCameraTaken();
+  };
 
   /**
    * Applies the floor's visibility and shade to the floor, its light receiver and the lighting
@@ -917,7 +995,12 @@ class Visualizer {
       () => this.fixtureRenderer && this.fixtureRenderer.instances,
     );
     this.moves.homeView = this._home;
+    this.moves.homeFov = this._fov;
+    this.lane = new CameraLane(this.camera, this.controls);
+    this.cameraPath = new CameraPathView();
+    this.controls.addEventListener('start', this.cameraTaken);
     AnimationManager.add(() => {
+      if (this.lane.update()) this.moves.stop();
       this.moves.update();
       this.controls.update();
     });
@@ -1003,6 +1086,7 @@ class Visualizer {
       && this.lighting.level !== QUALITY_LEVELS.GUIDES) {
       this.outline.render(this.renderer, SceneManager, this.camera);
     }
+    if (this.cameraPath) this.cameraPath.render(this.renderer, this.camera);
     if (this.fixtureLabels && this.fixtureLabels.mode !== LABELS.OFF && this.fixtureRenderer) {
       this.fixtureLabels.render(
         this.camera,

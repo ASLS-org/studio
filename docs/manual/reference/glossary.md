@@ -37,7 +37,7 @@ The terms this manual uses, in alphabetical order.
 | **Hold** | A console button's mode where it acts while you hold it and acts back when you let go: a cue plays while held. [The Console](/interface/console#playing-the-console) |
 | **Isolate** | A group button: while any group is isolated, only isolated groups' playback is sent. [Group Controls](/programming/playback#group-controls) |
 | **Kept** | A colour, aim or beam the fixtures keep as it was when its cue stopped, until another cue takes that family; NOW reads "kept:" and the cue, whose row keeps its fill where it stopped. [The Cue Pool](/programming/scenes#the-cue-pool) |
-| **Lane** | A row of the timeline: one per group, holding that group's clips, and the music lanes, holding songs. [The Timeline](/programming/timelines#lanes-and-clips) |
+| **Lane** | A row of the timeline: one per group, holding that group's clips, the music lanes, holding songs, and the camera lane, holding shots. [The Timeline](/programming/timelines#lanes-and-clips) |
 | **Layer** | A cue **Mode**: the cue plays over the cue it takes over and gives it back when stopped, fading in from it and back into it. [What plays together](/concepts/timing#what-plays-together) |
 | **Mode** (app) | How the window is laid out for one job, **Program**, **Timeline** or **Console**, chosen on the mode rail at the left edge. [Modes](/getting-started/interface#modes) |
 | **Mode** (cue) | What a cue does to the cue it takes over: **Replace** or **Layer**. [Cue settings](/programming/scenes#cue-settings) |
@@ -63,6 +63,7 @@ The terms this manual uses, in alphabetical order.
 | **Scene** | A cue that brings channels to set values, with a fade. [Scenes](/programming/scenes) |
 | **Section** | A row of the group pool: one chase per group started together, named and coloured in the Sections column; in order, your show's running order. [Sections](/programming/playback#sections) |
 | **Sequence** | The chase view's lanes of cue items along bars, where a chase is edited. [Chases](/programming/chases#the-sequence) |
+| **Shot** | A view of the stage on the timeline's camera lane, held by the 3D view's camera for as long as it lasts; the camera moves between shots, or cuts where they touch. [The Timeline](/programming/timelines#the-camera-lane) |
 | **Showfile** | A show saved as a file (`.json`): everything you programmed, for the web and desktop versions. [Showfiles](/rig/showfiles) |
 | **Snap** | A console key: while held, the **Fade master** acts as 0, so the looks you switch change at once. [Timing changes live](/interface/console#timing-changes-live) |
 | **Spread** | Values spaced evenly across several fixtures, in the order you picked them: beams fanning along a path, a colour gradient, rising dimmers. [Spreading values](/programming/playback#spreading-values) |

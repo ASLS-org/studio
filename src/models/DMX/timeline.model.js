@@ -4,19 +4,10 @@ import Claims from './claims';
 import { reactive, toRaw } from '../utils/reactivity';
 import AudioEngine from '../audio/audio.engine';
 import AudioStore from '../audio/audio.store';
+import { CameraShot, cameraAt } from './camera.shot.model';
+import { CLIP_GRID, MIN_CLIP_LENGTH, bars } from './timeline.grid';
 
-/** The finest step a clip's start, length and offset snap to, in bars (a 1024th: the timeline's
- * finest grid lines) */
-export const CLIP_GRID = 1 / 1024;
-
-/** The shortest a clip can be, in bars (a beat) */
-export const MIN_CLIP_LENGTH = 1 / 4;
-
-/** A position in bars on the grid, at least `min` */
-const bars = (value, min = 0) => {
-  const steps = Math.round((Number(value) || 0) / CLIP_GRID);
-  return Math.max(min, steps * CLIP_GRID);
-};
+export { CLIP_GRID, MIN_CLIP_LENGTH };
 
 /** The step a tempo point snaps to, in bars (a beat) */
 const TEMPO_GRID = 1 / 4;
@@ -33,6 +24,13 @@ const tempo = (value) => {
   const bpm = Math.round((Number(value) || TEMPO_RANGE[0]) * 1000) / 1000;
   return Math.min(TEMPO_RANGE[1], Math.max(TEMPO_RANGE[0], bpm));
 };
+
+/** A bar at 1 BPM (ms), and how far the playhead is drawn ahead of its last tick (ms) */
+const BAR_BEATS_MS = 240000;
+const MAX_AHEAD = 34;
+
+/** A new shot's length when nothing stops it, in bars */
+const SHOT_LENGTH = 4;
 
 /** The next id in a list of items with ids */
 const nextId = (items) => items.reduce((max, item) => Math.max(max, item.id), -1) + 1;
@@ -621,6 +619,10 @@ export default class Timeline {
     // The music: lanes (at least one) and their audio clips (ids shared with chase clips)
     this.musicLanes = [new MusicLane({ id: 0, name: 'Music 1' })];
     this.audioClips = [];
+    // The camera lane: shots, in any order, never overlapping (ids shared with clips)
+    this.shots = [];
+    // Shows loaded, never saved: what follows the playhead tells a show opened from a jump
+    this.loads = 0;
     // Playback state, never saved: the playhead in bars, the Live animation, the last tick's
     // time and each group's lane (the clip and the chase it plays)
     this.position = 0;
@@ -628,6 +630,8 @@ export default class Timeline {
     this.from = 0;
     this.animationId = null;
     this.last = 0;
+    // When it last ticked (performance.now), to draw the playhead between ticks
+    this.tickedAt = 0;
     this.lanes = {};
     // While music plays: the audio clock leads (position from it, Live's time from it), and the
     // frame callback that holds the music with the show's pause
@@ -668,16 +672,20 @@ export default class Timeline {
     const lanes = new Set(this.musicLanes.map((l) => l.id));
     this.audioClips = (music.clips || []).filter((c) => lanes.has(Number(c.lane)))
       .map((c, i) => new AudioClip({ ...c, id: this.clips.length + i }));
+    const first = this.clips.length + this.audioClips.length;
+    this.shots = ((data && data.camera) || [])
+      .map((s, i) => new CameraShot({ ...s, id: first + i }));
+    this.loads += 1;
   }
 
   /**
-   * The next id for a clip, chase or audio (one selection holds both)
+   * The next id for a clip, chase or audio, or a shot (one selection holds them all)
    *
    * @public
    * @returns {Number}
    */
   nextClipId() {
-    return Math.max(nextId(this.clips), nextId(this.audioClips));
+    return Math.max(nextId(this.clips), nextId(this.audioClips), nextId(this.shots));
   }
 
   /**
@@ -734,7 +742,7 @@ export default class Timeline {
   }
 
   /**
-   * Where its last clip ends, in bars (0 with no clip)
+   * Where its last clip ends, in bars (0 with no clip); the camera's shots don't count
    *
    * @readonly
    * @type {Number}
@@ -947,6 +955,118 @@ export default class Timeline {
   duplicate(clip) {
     this.clear(clip.groupId, clip.end, clip.end + clip.length);
     return this.addClip({ ...clip.showData, start: clip.end });
+  }
+
+  /**
+   * What the camera does at a position (models/DMX/camera.shot.model.js). No allocation
+   *
+   * @public
+   * @param {Number} position in bars
+   * @param {Object} out filled: from, to, t, fromDrift
+   * @returns {Boolean} false with no shots
+   */
+  cameraAt(position, out) {
+    return cameraAt(toRaw(this).shots, position, out);
+  }
+
+  /**
+   * The stretch a new shot would take at a position: up to 4 bars or the next shot; inside a
+   * shot, the rest of it. Null where it, or what it leaves of that shot, is shorter than a beat
+   *
+   * @public
+   * @param {Number} position in bars
+   * @returns {?{start: Number, length: Number, inside: ?CameraShot}}
+   */
+  shotRoom(position) {
+    const start = bars(position);
+    const inside = this.shots.find((s) => s.start <= start && s.end > start) || null;
+    if (inside && start - inside.start < MIN_CLIP_LENGTH) return null;
+    const next = Math.min(...this.shots.filter((s) => s.start > start).map((s) => s.start));
+    const length = inside ? inside.end - start : Math.min(SHOT_LENGTH, next - start);
+    return length < MIN_CLIP_LENGTH ? null : { start, length, inside };
+  }
+
+  /**
+   * Puts a shot in, as an undoable change (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {CameraShot} shot
+   */
+  insertShot(shot) {
+    this.shots.push(shot);
+  }
+
+  /**
+   * Adds a shot, as an undoable change; it covers nothing
+   *
+   * @public
+   * @param {Object} data shot data (`CameraShot`), its id given here
+   * @returns {CameraShot}
+   */
+  addShot(data) {
+    const shot = new CameraShot({ ...data, id: this.nextClipId() });
+    History.change(
+      () => reactive(this).deleteShot(shot),
+      () => reactive(this).insertShot(shot),
+      () => this.shots.push(shot),
+      'Add Shot',
+    );
+    return shot;
+  }
+
+  /**
+   * Places a view as a shot at a position; inside a shot, that one ends there and the new one
+   * takes the rest. Run it in a `History.step`
+   *
+   * @public
+   * @param {Object} view `{ position, target, fov }`
+   * @param {Number} position in bars
+   * @returns {?CameraShot} null with no room (see `shotRoom`)
+   */
+  placeShot(view, position) {
+    const room = this.shotRoom(position);
+    if (!room) return null;
+    if (room.inside) room.inside.length = room.start - room.inside.start;
+    return this.addShot({ start: room.start, length: room.length, view });
+  }
+
+  /**
+   * Deletes a shot, as an undoable change
+   *
+   * @public
+   * @param {CameraShot} shot
+   */
+  deleteShot(shot) {
+    const index = this.shots.indexOf(shot);
+    if (index < 0) return;
+    History.change(
+      () => reactive(this).insertShot(shot),
+      () => reactive(this).deleteShot(shot),
+      () => this.shots.splice(index, 1),
+      'Delete Shot',
+    );
+  }
+
+  /**
+   * Places a copy of a shot right after it, replacing what it covers (Ctrl+D). Run it in a
+   * `History.step`
+   *
+   * @public
+   * @param {CameraShot} shot
+   * @returns {CameraShot} the copy
+   */
+  duplicateShot(shot) {
+    const from = shot.end;
+    const to = from + shot.length;
+    this.shots.filter((s) => s !== shot && s.start < to && s.end > from).forEach((s) => {
+      const { end } = s;
+      if (end - to < MIN_CLIP_LENGTH) this.deleteShot(s);
+      else {
+        s.start = to;
+        s.length = end - to;
+      }
+    });
+    return this.addShot({ ...shot.showData, start: from });
   }
 
   /**
@@ -1570,6 +1690,7 @@ export default class Timeline {
       raw.frameId = Live.onFrame(() => AudioEngine.hold(Live.state !== LIVE_STATES.PLAYING));
     }
     raw.last = Live.time;
+    raw.tickedAt = performance.now();
     this.animationId = Live.add(raw.tick.bind(raw), 0);
     raw.followTempo();
     raw.playLanes(true);
@@ -1625,6 +1746,7 @@ export default class Timeline {
     if (raw.playing) {
       // The playhead is there now, at the tempo there, and so is the music
       if (raw.leadsAudio) AudioEngine.start(raw.audioClips, raw.secondsAt(raw.position));
+      raw.tickedAt = performance.now();
       raw.last = Live.time;
       raw.followTempo();
       raw.playLanes(true);
@@ -1633,8 +1755,8 @@ export default class Timeline {
 
   /**
    * Where the playhead is at this moment, for drawing it each frame: with music playing, where
-   * the music heard is now (smooth between ticks, which aren't in step with frames), else its
-   * position. No allocation
+   * the music heard is now, else run on from the last tick (ticks aren't in step with frames);
+   * stopped or paused, its position. No allocation
    *
    * @public
    * @returns {Number} in bars
@@ -1643,6 +1765,11 @@ export default class Timeline {
     const raw = toRaw(this);
     if (raw.leadsAudio && Live.state === LIVE_STATES.PLAYING) {
       return raw.positionAt(AudioEngine.heardNow());
+    }
+    if (raw.animationId != null && Live.state === LIVE_STATES.PLAYING) {
+      // On from the last tick (at most two ticks' worth, should they stall)
+      const since = Math.min(MAX_AHEAD, performance.now() - raw.tickedAt);
+      return Math.min(raw.end, raw.position + (since * Live.bpm) / BAR_BEATS_MS);
     }
     return raw.position;
   }
@@ -1657,6 +1784,7 @@ export default class Timeline {
   tick(time) {
     const dt = time - this.last;
     this.last = time;
+    this.tickedAt = performance.now();
     if (this.leadsAudio) {
       // The music leads: the playhead is where the music heard now is
       this.position = this.positionAt(AudioEngine.heard());
@@ -1782,6 +1910,7 @@ export default class Timeline {
     return {
       clips: this.clips.filter((c) => this.chaseOf(c)).map((c) => c.showData),
       tempos: this.tempos.map((t) => t.showData),
+      camera: this.shots.map((s) => s.showData),
       music: {
         lanes: this.musicLanes.map((l) => l.showData),
         clips: this.audioClips.filter((c) => this.musicLanes.some((l) => l.id === c.laneId))

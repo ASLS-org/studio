@@ -84,6 +84,49 @@
         />
       </template>
       <template #heads>
+        <!-- The camera lane: how many shots, a shot of the view on screen added at the playhead -->
+        <div
+          class="arrangement_head camera"
+          :style="{ height: `${cameraHeight}px` }"
+        >
+          <div class="arrangement_head_top">
+            <h4 class="arrangement_head_name">
+              Camera
+            </h4>
+            <uk-button
+              class="arrangement_add"
+              square
+              toggleable
+              icon="camera"
+              icon-size="xs"
+              color="var(--accent-blue)"
+              :model-value="$view.follow"
+              title="Follow: the 3D view takes the lane's shots (moving it by hand turns this off)"
+              @update:model-value="setFollow"
+            />
+            <uk-button
+              class="arrangement_add"
+              square
+              icon="add"
+              icon-size="xs"
+              :disabled="!shotRoom"
+              :title="shotRoom
+                ? 'Add a shot of the view on screen at the playhead (or double-click the lane)'
+                : 'No room for a shot at the playhead: a shot lasts at least a beat'"
+              @click="addShot()"
+            />
+          </div>
+          <p class="arrangement_head_more">
+            {{ cameraSummary }}
+          </p>
+        </div>
+        <uk-resize-handle
+          axis="y"
+          :size="cameraHeight"
+          title="Drag to resize the camera lane; double-click to give it back its height"
+          @resize="resizeCamera"
+          @reset="resizeCamera(null)"
+        />
         <!-- The music lanes: a name (double-click renames it), how many clips, add audio,
              delete when empty; their bottom border resizes them -->
         <template
@@ -177,6 +220,23 @@
         </template>
       </template>
       <template #rows="{ cell, tickAt, view }">
+        <!-- The camera lane: a double-click adds a shot of the view on screen -->
+        <div
+          class="uk_timeline_row arrangement_lane camera"
+          :style="{ height: `${cameraHeight}px` }"
+          @mousedown.self="selectClips([])"
+          @dblclick.self="(e) => addShot(beatUnder(tickAt(e.clientX)))"
+        >
+          <timeline-camera
+            :shots="timeline.shots"
+            :moving="drag ? drag.to : null"
+            :selected="$view.clipIds"
+            :bar="cell * PER_BAR"
+            :height="cameraHeight"
+            @grab="(e, shot, mode) => grab(e, shot, mode, cell)"
+            @remove="deleteShot"
+          />
+        </div>
         <!-- The music lanes: audio files dropped on them, or added with a double-click -->
         <div
           v-for="lane in musicLanes"
@@ -332,8 +392,10 @@ import History from '@/models/DMX/history';
 import AudioStore from '@/models/audio/audio.store';
 import EventBus from '@/plugins/eventbus';
 import { CLIP_GRID, MIN_CLIP_LENGTH } from '@/models/DMX/timeline.model';
+import { CameraShot } from '@/models/DMX/camera.shot.model';
 import { familyIndex } from '@/models/DMX/families';
 import keysMixin from '@/views/mixins/keys.mixin';
+import liveMixin from '@/views/mixins/live.mixin';
 import { chaseColour } from '@/views/utils/chase.colour';
 import snapStep from '@/views/utils/snap';
 import modal from '@/views/mixins/modal.mixin';
@@ -346,6 +408,7 @@ import TimelinePopupAdd from './_popups/timeline.popup.add.vue';
 import TimelinePopupTempo from './_popups/timeline.popup.tempo.vue';
 import TimelineTempo, { fitScale } from './timeline.tempo.vue';
 import TimelineMusic from './timeline.music.vue';
+import TimelineCamera from './timeline.camera.vue';
 
 /** Ticks in a bar: a sixteenth each */
 const PER_BAR = 16;
@@ -369,6 +432,8 @@ const RULER = 25;
 /** The tempo lane's height at first, and its least (px); its band's border adds 1 */
 const TEMPO_HEIGHT = 64;
 const MIN_TEMPO = 40;
+/** The camera lane's height at first (px); its least is the tempo lane's */
+const CAMERA_HEIGHT = 48;
 /** A clip's height not given to its drawing (px): 1px off the lane's edges, its border, its
     16px header, 2px above and below the drawing (the styles below) */
 const CLIP_CHROME = 24;
@@ -383,7 +448,8 @@ const snap = (bars) => Math.round(bars / SNAP) * SNAP;
 /**
  * @component The show's timeline (Timeline mode, beside the visualizer), laid out as Ableton's
  * arrangement on the chase editor's grid (`uk-timeline`): a lane per group with its chases as
- * clips, the transport, the playhead's position in the ruler's corner. The lanes fill the height
+ * clips, the transport, the playhead's position in the ruler's corner; above them the camera
+ * lane (`timeline.camera.vue`), its shots sharing the clips' gestures. The lanes fill the height
  * (each at least `MIN_LANE`); a head's bottom border resizes its lane for the session (a
  * double-click fits it again). Clips are added from the add popup (a lane's **+**, or a
  * double-click on it); dragged (the whole selection), resized and trimmed up to their neighbours,
@@ -403,8 +469,9 @@ export default {
     TimelinePopupTempo,
     TimelineTempo,
     TimelineMusic,
+    TimelineCamera,
   },
-  mixins: [keysMixin],
+  mixins: [keysMixin, liveMixin],
   data() {
     return {
       /**
@@ -436,6 +503,10 @@ export default {
        * The tempo lane's scale held while a point is dragged, else null
        */
       tempoFrozen: null,
+      /**
+       * The camera lane's height (px), for the session
+       */
+      cameraHeight: CAMERA_HEIGHT,
       /**
        * The music lane being renamed (its id), the one files are dragged over, and where picked
        * files go ({ lane, at seconds })
@@ -491,12 +562,39 @@ export default {
       return this.$view.audioClips;
     },
     /**
+     * The camera's shots selected
+     *
+     * @type {Array<Object>}
+     */
+    selectedShots() {
+      return this.$view.shots;
+    },
+    /**
+     * Whether a shot can be added at the playhead (read live)
+     *
+     * @type {Boolean}
+     */
+    shotRoom() {
+      return !!this.timeline.shotRoom(snap(this.live(this.timeline.position)));
+    },
+    /**
+     * The camera lane's head: how many shots
+     *
+     * @type {String}
+     */
+    cameraSummary() {
+      const n = this.timeline.shots.length;
+      if (!n) return 'Empty';
+      return `${n} shot${n === 1 ? '' : 's'}`;
+    },
+    /**
      * Bars shown: up to the last clip and room after it
      *
      * @type {Number}
      */
     length() {
-      return Math.ceil(this.timeline.end) + ROOM;
+      const shots = this.timeline.shots.reduce((max, s) => Math.max(max, s.end), 0);
+      return Math.ceil(Math.max(this.timeline.end, shots)) + ROOM;
     },
     /**
      * The add popup's display state
@@ -580,8 +678,8 @@ export default {
         ...this.$show.groupPool.groups.map((g) => g.id)];
       const free = ids.filter((id) => !this.heights[id]);
       const taken = ids.reduce((sum, id) => sum + (this.heights[id] || 0), 0);
-      // Under the tempo lane and its border
-      const left = Math.max(0, this.viewHeight - this.tempoHeight - 1 - taken);
+      // Under the tempo lane and its border, and the camera lane
+      const left = Math.max(0, this.viewHeight - this.tempoHeight - 1 - this.cameraHeight - taken);
       const share = free.length ? Math.floor(left / free.length) : 0;
       const out = {};
       ids.forEach((id) => {
@@ -951,6 +1049,63 @@ export default {
       this.tempoHeight = height === null ? TEMPO_HEIGHT : Math.max(MIN_TEMPO, Math.round(height));
     },
     /**
+     * Resizes the camera lane for the session (null: back to its height at first)
+     *
+     * @public
+     * @param {?Number} height px
+     */
+    resizeCamera(height) {
+      this.cameraHeight = height === null ? CAMERA_HEIGHT
+        : Math.max(MIN_TEMPO, Math.round(height));
+    },
+    /**
+     * The beat a position in ticks is in, in bars
+     *
+     * @public
+     * @param {Number} tick
+     * @returns {Number}
+     */
+    beatUnder(tick) {
+      return Math.floor(tick / (PER_BAR * SNAP)) * SNAP;
+    },
+    /**
+     * Follow pressed: on, the 3D view takes the lane's view at the playhead
+     *
+     * @public
+     * @param {Boolean} on
+     */
+    setFollow(on) {
+      this.$view.setFollow(on);
+      if (on) this.$show.visualizerHandle?.goToLane();
+    },
+    /**
+     * Adds a shot of the view on screen (at the playhead by default) and selects it; the camera
+     * follows the lane again from there. One undo step
+     *
+     * @public
+     * @param {Number} [at] in bars
+     */
+    addShot(at = snap(this.timeline.position)) {
+      const visualizer = this.$show.visualizerHandle;
+      if (!visualizer || !this.timeline.shotRoom(at)) return;
+      const view = visualizer.currentView();
+      const shot = History.step('Add Shot', () => this.timeline.placeShot(view, at));
+      this.$el.focus({ preventScroll: true });
+      this.selectClips([shot.id]);
+      this.$view.setFollow(true);
+      this.afterEdit();
+    },
+    /**
+     * Deletes a shot (a right-click; one undo step)
+     *
+     * @public
+     * @param {Object} shot
+     */
+    deleteShot(shot) {
+      History.step('Delete Shot', () => this.timeline.deleteShot(shot));
+      this.afterEdit();
+    },
+    /**
      * Opens the tempo popup for a new point: at a beat (the playhead's by default), with the
      * tempo there
      *
@@ -1000,13 +1155,23 @@ export default {
       this.$liveTicker.bump();
     },
     /**
+     * The clips sharing a clip's lane, itself included
+     *
+     * @param {Object} clip a chase clip or a shot
+     * @returns {Array<Object>}
+     */
+    laneOf(clip) {
+      return clip instanceof CameraShot ? this.timeline.shots
+        : this.timeline.clipsOf(clip.groupId);
+    },
+    /**
      * A lane's other clips, as the gestures read them
      *
      * @param {Object} clip
      * @returns {{items: Array<Object>, self: Object}}
      */
     laneItems(clip) {
-      const items = this.timeline.clipsOf(clip.groupId)
+      const items = this.laneOf(clip)
         .map((c) => ({ tick: c.start, length: c.length, clip: c }));
       return { items, self: items.find((i) => i.clip === clip) };
     },
@@ -1024,7 +1189,7 @@ export default {
       return clips.every((c) => {
         const start = c.start + d;
         if (start < 0) return false;
-        return this.timeline.clipsOf(c.groupId).every((o) => moving.has(o)
+        return this.laneOf(c).every((o) => moving.has(o)
           || start >= o.start + o.length - 1e-6 || start + c.length <= o.start + 1e-6);
       });
     },
@@ -1100,7 +1265,7 @@ export default {
         return (ev.altKey ? at : Math.round(at / step) * step) - edge;
       };
       this.$utils.setCapture(e.currentTarget, mode === 'move' ? 'grabbing' : 'col-resize');
-      const group = mode === 'move' ? this.selected : [clip];
+      const group = mode === 'move' ? [...this.selected, ...this.selectedShots] : [clip];
       if (group.length > 1) {
         this.grabMany(group, (ev) => travel(ev, clip.start), step);
         return;
@@ -1108,7 +1273,8 @@ export default {
       const from = { start: clip.start, length: clip.length, offset: clip.offset };
       const { items, self } = this.laneItems(clip);
       const end = from.start + from.length;
-      const { duration } = this.timeline.chaseOf(clip);
+      // A shot has no offset: its view stays
+      const { duration } = clip instanceof CameraShot ? {} : this.timeline.chaseOf(clip);
       // Trimming: the start goes no further back than the clip before
       const before = items.filter((i) => i !== self && i.tick < from.start)
         .reduce((max, i) => Math.max(max, i.tick + i.length), 0);
@@ -1122,7 +1288,8 @@ export default {
         } else if (mode === 'trim') {
           const d = travel(ev, from.start);
           const start = Math.min(end - MIN_CLIP_LENGTH, Math.max(before, from.start + d));
-          const offset = (((from.offset + start - from.start) % duration) + duration) % duration;
+          const offset = duration === undefined ? undefined
+            : (((from.offset + start - from.start) % duration) + duration) % duration;
           to = { start, length: end - start, offset };
         } else {
           const d = travel(ev, end);
@@ -1176,8 +1343,9 @@ export default {
         || c.length !== to.length || c.offset !== to.offset);
       if (!changed.length) return;
       const many = changed.length > 1;
+      const kind = !many && changed[0][0] instanceof CameraShot ? 'Shot' : 'Clip';
       const labels = {
-        move: many ? 'Move Clips' : 'Move Clip', resize: 'Resize Clip', trim: 'Trim Clip',
+        move: many ? 'Move Clips' : `Move ${kind}`, resize: `Resize ${kind}`, trim: `Trim ${kind}`,
       };
       History.step(labels[drag.mode], () => {
         changed.forEach(([c, to]) => this.timeline.setClip(c, to));
@@ -1216,7 +1384,7 @@ export default {
         };
         this.marquee = box;
         const ids = new Set(base);
-        let y = this.musicHeight;
+        let y = this.cameraHeight + this.musicHeight;
         this.lanes.forEach((lane) => {
           if (y + lane.height > box.y0 && y < box.y1) {
             lane.clips.forEach((c) => {
@@ -1285,11 +1453,14 @@ export default {
     duplicateSelected() {
       const clips = this.selected;
       const audio = this.selectedAudio;
-      if (!clips.length && !audio.length) return;
-      const label = clips.length + audio.length > 1 ? 'Duplicate Clips' : 'Duplicate Clip';
+      const shots = this.selectedShots;
+      const count = clips.length + audio.length + shots.length;
+      if (!count) return;
+      const label = count > 1 ? 'Duplicate Clips' : `Duplicate ${shots.length ? 'Shot' : 'Clip'}`;
       const copies = History.step(label, () => [
         ...clips.map((c) => this.timeline.duplicate(c)),
         ...audio.map((c) => this.timeline.duplicateAudio(c)),
+        ...shots.map((c) => this.timeline.duplicateShot(c)),
       ]).filter(Boolean);
       this.selectClips(copies.map((c) => c.id));
       this.afterEdit();
@@ -1302,11 +1473,14 @@ export default {
     deleteSelected() {
       const clips = this.selected;
       const audio = this.selectedAudio;
-      if (!clips.length && !audio.length) return;
-      const label = clips.length + audio.length > 1 ? 'Delete Clips' : 'Delete Clip';
+      const shots = this.selectedShots;
+      const count = clips.length + audio.length + shots.length;
+      if (!count) return;
+      const label = count > 1 ? 'Delete Clips' : `Delete ${shots.length ? 'Shot' : 'Clip'}`;
       History.step(label, () => {
         clips.forEach((c) => this.timeline.deleteClip(c));
         audio.forEach((c) => this.timeline.deleteAudio(c));
+        shots.forEach((c) => this.timeline.deleteShot(c));
       });
       this.selectClips([]);
       this.afterEdit();
@@ -1322,9 +1496,9 @@ export default {
       this.$liveTicker.bump();
     },
     /**
-     * Keys while the arrangement has the focus: Ctrl+A selects every clip (audio clips too); with
-     * clips selected, Delete deletes them, Ctrl+D duplicates them, Left and Right nudge them a
-     * beat (with Shift a bar), Escape clears the selection
+     * Keys while the arrangement has the focus: Ctrl+A selects every clip (audio clips and shots
+     * too); with clips selected, Delete deletes them, Ctrl+D duplicates them, Left and Right nudge
+     * them a beat (with Shift a bar), Escape clears the selection
      *
      * @public
      * @param {KeyboardEvent} e
@@ -1345,10 +1519,15 @@ export default {
         }
       }
       if (matchShortcut(e, 'Ctrl+A')) {
-        this.selectClips([...this.timeline.clips, ...this.timeline.audioClips].map((c) => c.id));
+        this.selectClips([
+          ...this.timeline.clips, ...this.timeline.audioClips, ...this.timeline.shots,
+        ].map((c) => c.id));
         return true;
       }
-      if (!this.selected.length && !this.selectedAudio.length) return false;
+      if (!this.selected.length && !this.selectedAudio.length
+        && !this.selectedShots.length) {
+        return false;
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         this.deleteSelected();
         return true;
@@ -1359,11 +1538,12 @@ export default {
       }
       if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.ctrlKey && !e.metaKey) {
         const d = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : SNAP);
-        const clips = this.selected;
+        const clips = [...this.selected, ...this.selectedShots];
         const audio = this.selectedAudio;
         if (this.fits(clips, d) && this.audioFits(audio, d)) {
           const many = clips.length + audio.length > 1;
-          this.moveClips(clips, d, many ? 'Nudge Clips' : 'Nudge Clip', audio);
+          const one = this.selectedShots.length ? 'Nudge Shot' : 'Nudge Clip';
+          this.moveClips(clips, d, many ? 'Nudge Clips' : one, audio);
         }
         return true;
       }
@@ -1377,6 +1557,7 @@ export default {
 };
 </script>
 
+<style scoped src="./timeline.clip.css"></style>
 <style scoped>
 /* The console's place (Timeline mode), beside the visualizer */
 .arrangement {
@@ -1430,6 +1611,10 @@ export default {
 .arrangement_files {
   display: none;
 }
+/* The camera lane's head: neutral too, its shots each have a colour */
+.arrangement_head.camera {
+  --group: var(--secondary-light);
+}
 /* The tempo lane's head: the BPM pulse's colour */
 .arrangement_tempo_head {
   display: flex;
@@ -1471,60 +1656,6 @@ export default {
 .arrangement_lane {
   flex: none;
 }
-/* A clip, as Ableton draws it, toned down: a header in its chase's colour with the name, its
-   sequence small in one light tint of that colour on a dark one */
-.arrangement_clip {
-  position: absolute;
-  top: 1px;
-  bottom: 1px;
-  display: flex;
-  flex-direction: column;
-  min-width: 2px;
-  overflow: clip; /* not a scroll box: its name can stick */
-  box-sizing: border-box;
-  background: color-mix(in srgb, var(--clip) 10%, var(--primary-light));
-  border: 1px solid color-mix(in srgb, var(--clip) 35%, var(--primary-light));
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-}
-.arrangement_clip:hover {
-  border-color: color-mix(in srgb, var(--clip) 70%, var(--primary-light));
-}
-.arrangement_clip:active {
-  cursor: grabbing;
-}
-.arrangement_clip_head {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex: none;
-  height: 16px; /* part of the lane's pitch (CLIP_CHROME) */
-  background: color-mix(in srgb, var(--clip) 50%, var(--primary-light));
-  overflow: clip;
-}
-/* Its name stays in view when the clip starts under the lane heads */
-.arrangement_clip_name {
-  position: sticky;
-  left: var(--uikit-timeline-heads);
-  min-width: 0;
-  padding: 0 var(--space-2);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  font-size: var(--font-xs);
-  font-family: roboto-medium;
-  color: var(--secondary-lighter) !important;
-}
-/* Selected, as Ableton: its header lights, its frame too */
-.arrangement_clip.selected {
-  border-color: var(--secondary-lighter);
-}
-.arrangement_clip.selected .arrangement_clip_head {
-  background: var(--secondary-lighter);
-}
-.arrangement_clip.selected .arrangement_clip_name {
-  color: var(--primary-dark) !important;
-}
 .arrangement_clip_body {
   position: relative;
   flex: 1;
@@ -1559,18 +1690,6 @@ export default {
   border: 4px solid transparent;
   border-bottom-color: color-mix(in srgb, var(--clip) 10%, var(--primary-light));
   pointer-events: none;
-}
-.arrangement_clip_edge {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 8px; /* the Sequence item's resize handle */
-  cursor: col-resize;
-}
-.arrangement_clip_edge.start {
-  right: auto;
-  left: 0;
 }
 /* The box selection, as the visualizer's */
 .arrangement_marquee {

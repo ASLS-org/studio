@@ -5,9 +5,10 @@ Branch: `epic/timeline` (from `develop`). Workflow: skill `git-collaboration` §
 **Status (2026-12-26):** unit 1 (`add-timelines`) is archived on `feat/add-timelines`. Unit 2
 (`add-tempo-lane`) is archived on `feat/add-tempo-lane`, stacked on unit 1 (units are stacked
 from here, each PR into the previous unit's branch, the whole stack reviewed at the end). Unit 3
-(`add-timeline-audio`) is archived on `feat/add-timeline-audio`, stacked on unit 2. Units 4 and 5
-are proposals; where they say "each timeline", read the show's one timeline (each unit
-refines its proposal when it starts).
+(`add-timeline-audio`) is archived on `feat/add-timeline-audio`, stacked on unit 2. Unit 4
+(`add-camera-lane`) is archived on `feat/add-camera-lane`, stacked on unit 3. Unit 5
+(`add-timecode-out`) is on hold (the user, 2026-12-26): the gateway doesn't forward
+timecode. Where its proposal says "each timeline", read the show's one timeline.
 
 ## Goal
 
@@ -58,8 +59,8 @@ Ableton's session view.
 | 1 | `add-timelines` | Timeline mode: the show's timeline, group lanes, chase clips (place, move, trim, loop, offset), transport, playback from any position (spike 1); the timeline is a control target | Archived 2026-12-25 |
 | 2 | `add-tempo-lane` | A tempo automation lane (points, ramps, jumps) drives the show's tempo while the timeline plays; Live's clock runs in tempo time, so no tempo change jumps playback | Archived 2026-12-25 |
 | 3 | `add-timeline-audio` | Music lanes and audio clips with waveforms, audio stored on the device, missing audio, the audio clock leading (spike 2); song tempo estimate and Apply; the toolbar's Play / Pause / Stop | Archived 2026-12-26 |
-| 4 | `add-camera-lane` | Camera keyframes (position, target, field of view) followed while the timeline plays; Follow | Proposed |
-| 5 | `add-timecode-out` | The timeline's timecode start and frame rate; `STREAM_TIMECODE` sent through a gateway (MTC, Art-Net, OSC). Replaces the outbound half of show-control unit 9 | Proposed |
+| 4 | `add-camera-lane` | A lane of camera shots (view, drift, eased moves, cuts) followed while the timeline plays; the camera's path in the 3D view | Archived 2026-12-26 |
+| 5 | `add-timecode-out` | The timeline's timecode start and frame rate; `STREAM_TIMECODE` sent through a gateway (MTC, Art-Net, OSC). Replaces the outbound half of show-control unit 9 | On hold: needs the gateway |
 
 ## Order and dependencies
 
@@ -109,6 +110,24 @@ Ableton's session view.
   latency, plus an output delay set per device (Preferences → Audio); playheads move every frame.
 - **Songs stay on the device:** files in IndexedDB, known by content; a show missing one asks
   (Locate… / Skip). A show package for touring stays a candidate.
+
+## Settled in unit 4 (2026-12-26)
+
+- **Shots, not keyframes:** a shot holds its view by default, the space between two is the move,
+  touching is a cut. The clips' gestures, look and grid apply.
+- **Built from what Studio has:** the ease is a scene's fade in the scenes' curve widget, positions
+  are typed as fixtures', colours are the palette's by order. No explanatory text under fields.
+- **The operator always wins the camera:** a hand move turns Follow off; nothing moves the camera
+  outside Timeline mode. Shots never lengthen the timeline.
+
+## Unit 5 on hold (2026-12-26)
+
+Read in the gateway's source (`ASLS-org/WSC`, `implementations/js/server`), not yet tested live:
+`server.js` doesn't dispatch `STREAM_TIMECODE` (answered "Unsupported packet type"); the stream
+gateway's MTC handler is a TODO, Art-Net and OSC timecode are unsupported, USB MIDI is empty, and
+`TUNNEL_RAW` isn't forwarded. The smallest way on: forward Art-Net timecode (OpTimeCode, 19 bytes)
+from the gateway, release it, raise `WSC_VERSION`, then Studio's side as one more kind of
+destination in Outputs.
 
 ## Candidates (not planned yet)
 

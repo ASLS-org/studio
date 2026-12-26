@@ -40,6 +40,9 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 │                `setSongTempo` (Apply) makes the lane follow a song. With music, the audio clock
 │                leads (models/audio/audio.engine.js: `Live.useClock`, the playhead =
 │                `positionAt(heard())`, heard = audio clock − reported latency − `outputDelay`);
+│                → CameraShot (camera.shot.model.js: a view held in bars, its `ease` a `Fade`,
+│                its drift; not in `end`); `cameraAt(position, out)` says what the camera does
+│                there, without allocating; `loads` counts shows opened;
 │                `positionNow()` for drawing per frame; `Show.play/pause/stop`, `transport`
 ├─ outputPool   OutputPool → WscGateway (plugins/wsc.connection.js) + DmxRoute (route.model.js)
 └─ Live         live.model.js: singleton clock, BPM, tap tempo, animation pool

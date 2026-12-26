@@ -25,6 +25,8 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 | `controls.js` | TransformControls (translate/rotate) for fixture placement. `Visualizer.warmUp()` draws one frame with a fixture selected at boot, so the gizmo and selection box programs never compile mid-show |
 | `outline.js` | screen-space outlines, after the lighting, only while `FixtureRenderer.hasHighlight` and never at Guides (it stalls software rendering when an effect starts; labels show the selection there): each body pool's `highlight` attribute (`selected + 2 × hovered`) drives a mask companion in the outline's own scene; bodies' depth, silhouettes and visible parts into a 4× multisampled target, then an anti-aliased edge composite (selected 2 px orange on top, hovered 1.5 px in `setHoverColor`, 35 % where hidden) |
 | `camera_moves.js` | the camera's only moves besides orbit, pan and zoom: views of the view gizmo, Home (audience side, 3/4 from above), Frame (fixtures' bounds along the current direction); one swing around the target, stepped before `controls.update()`, stopped by OrbitControls' `start` |
+| `camera_path.js` | the timeline's camera lane in 3D: `CameraPoser` (a hold, drift or move → target, direction, distance, fov), `CameraLane` (places the camera only when the playhead moved since the last frame, so hand moves and edits stay), `turnBetween` shared with `camera_moves.js` |
+| `camera_path_view.js` | the path drawn over the frame, in a scene of its own (no beams, outline or picking): built on edits, never per frame |
 | `view_gizmo.js` | the world axes as an SVG over the canvas's top-right corner (not in showcase), redrawn when the camera turns; ends named on hover, clicked for a view. Not three's `ViewHelper`: it is Y-up |
 | `fixture_labels.js` | fixture labels on a 2D canvas over the view (not in showcase), drawn after the 3D frame on drawn frames only: Selected (selected and hovered fixtures) or All, Name / Address / Both; ordered selected → hovered → nearest, overlaps faded; texts from `setLabelTexts`, widths measured then; preallocated, nothing per frame while off or nothing highlighted |
 | `grid.js` | infinite grid helper |
@@ -46,7 +48,9 @@ Three.js r170 WebGL renderer for the rig. It is instantiated by
 - Gizmo keys (T, R, H, Escape; a move applies on release, Ctrl+Z is Undo) are
   `Controls.handlesKey` / `handleKey`, registered by the visualizer fragment with
   `$keyboard.addShortcut`: no `window` listener.
-- The camera moves only when asked: the operator's orbit, pan or zoom, or `Visualizer.moves`
+- The camera moves only when asked: the operator's orbit, pan or zoom, the camera lane
+  (`Visualizer.lane`, its source given by the fragment: Timeline mode with `$view.follow`; it sets
+  the camera's lens, never the saved `fov`; `onCameraTaken` turns Follow off), or `Visualizer.moves`
   (`view`, `home`, `frame`), called by the view gizmo, the header (Home, Frame, the `.` and Home
   keys) and `visualizer_frame` (a double-clicked fixture row). Selection, gizmo drags and panel
   switches never move it; Studio opens at Home once (`homeOnStart`). No `AxesHelper`.

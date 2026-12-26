@@ -13,9 +13,9 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, camera, outline, timing, smooth, fuzz, modes, timeline, music, tempo, demo
- *            (rows, colours, camera, outline, timing, smooth, fuzz, timeline, music, tempo and demo
- *            open the real demo show, the others the test show)
+ *            colours, camera, outline, timing, smooth, fuzz, modes, timeline, music, shots,
+ *            tempo, demo (rows, colours, camera, outline, timing, smooth, fuzz, timeline, music,
+ *            shots, tempo and demo open the real demo show, the others the test show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -8115,10 +8115,10 @@ SCENARIOS.timeline = async (page) => {
       arrangement: visible('.arrangement'),
       patchBay: visible('.patch_bay'),
       idle: visible('.timeline_clip_empty'),
-      lanes: document.querySelectorAll('.arrangement_lane:not(.music)').length,
+      lanes: document.querySelectorAll('.arrangement_lane:not(.music):not(.camera)').length,
       groups: show.timeline.groups.length,
       music: document.querySelectorAll('.arrangement_lane.music').length,
-      drawn: document.querySelectorAll('.arrangement_clip').length,
+      drawn: document.querySelectorAll('.arrangement_clip:not(.timeline_camera_shot)').length,
       clips: show.timeline.clips.length,
     };
   });
@@ -8136,7 +8136,7 @@ SCENARIOS.timeline = async (page) => {
     const { show } = window.__check;
     const { timeline } = show;
     const lane = timeline.groups.findIndex((g) => g.id === id);
-    const el = document.querySelectorAll('.arrangement_lane:not(.music)')[lane]
+    const el = document.querySelectorAll('.arrangement_lane:not(.music):not(.camera)')[lane]
       .querySelector('.arrangement_clip');
     const clip = timeline.clipsOf(id).slice().sort((a, b) => a.start - b.start)[0];
     const r = el.getBoundingClientRect();
@@ -8772,6 +8772,263 @@ SCENARIOS.music = async (page) => {
   const errorPopup = (await probe(page, 'popups')).some((t) => /error/i.test(t));
   check('no error raised or reported', !errors.length && !errorPopup, { errors, popups: await probe(page, 'popups') });
   console.log(`  note: importing the 24 s song took ${importMs} ms (decoding and the tempo estimate)`);
+  await page.evaluate(() => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
+  });
+};
+
+/**
+ * The camera lane on the real demo show: its shots drive the 3D view as the playhead moves (holds,
+ * drifts, moves, cuts) and never mark the show unsaved; taking the camera turns Follow off; a shot
+ * is added from the view on screen, cutting the one under the playhead; each gesture, key and panel
+ * edit is one undo step; the path shows while a shot is selected; saved and reopened, an older show
+ * opens with an empty lane
+ */
+SCENARIOS.shots = async (page) => {
+  const open = async (strip) => {
+    await page.evaluate(async (bare) => {
+      localStorage.setItem('asls.app.mode', 'timeline');
+      const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+      const show = await res.json();
+      if (bare) delete show.timeline.camera;
+      localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(show));
+    }, strip);
+    await restart(page);
+  };
+  const HISTORY = '/src/models/DMX/history.js';
+  const history = () => page.evaluate(async (file) => {
+    const H = (await window.__check.module(file)).default;
+    return { steps: H.undoStack.length, label: H.undoStack[H.undoStack.length - 1]?.label || null };
+  }, HISTORY);
+  const undoAll = () => page.evaluate(async (file) => {
+    const H = (await window.__check.module(file)).default;
+    while (H.undoStack.length) H.undo();
+  }, HISTORY);
+  const state = () => page.evaluate(() => {
+    const { show } = window.__check;
+    const { $view } = document.querySelector('#app').__vue_app__.config.globalProperties;
+    const visualizer = show.visualizerHandle;
+    show.refreshSaveState();
+    return {
+      ...visualizer.currentView(),
+      follow: $view.follow,
+      saved: show.saveState,
+      playing: show.timeline.playing,
+      path: visualizer.cameraPath.visible ? visualizer.cameraPath.badges.length : 0,
+      shots: show.timeline.shots.map((s) => ({
+        name: s.name,
+        start: s.start,
+        length: s.length,
+        drift: s.drift,
+        // Copied: a reactive object doesn't leave the page
+        view: JSON.parse(JSON.stringify(s.view)),
+      })).sort((a, b) => a.start - b.start),
+    };
+  });
+  const seek = async (bars) => {
+    // Seen once a few frames have passed (a frame is slow here: rendered in software)
+    await page.evaluate((at) => new Promise((done) => {
+      window.__check.show.timeline.seek(at);
+      let frames = 3;
+      const next = () => {
+        frames -= 1;
+        if (frames) requestAnimationFrame(next); else done();
+      };
+      requestAnimationFrame(next);
+    }), bars);
+  };
+  const near = (a, b, by = 0.05) => a.every((v, i) => Math.abs(v - b[i]) <= by);
+  const boxOf = (sel, nth = 0) => page.evaluate((s, n) => {
+    const r = document.querySelectorAll(s)[n].getBoundingClientRect();
+    return {
+      x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width,
+    };
+  }, sel, nth);
+  const hit = async (sel, nth) => {
+    const at = await boxOf(sel, nth);
+    await page.mouse.click(at.x, at.y);
+    await wait(SETTLE_MS);
+  };
+  const drag = async (from, dx) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i += 1) {
+      await page.mouse.move(from.x + (dx * i) / 6, from.y);
+      await wait(20);
+    }
+    await page.mouse.up();
+    await wait(300);
+  };
+  const FOLLOW = '.arrangement_head.camera .uikit_button';
+  const SHOT = '.timeline_camera_shot';
+
+  await open(false);
+  const home = await state();
+  const numbers = await page.evaluate((s) => [...document.querySelectorAll(s)]
+    .map((e) => parseInt(e.textContent, 10)), SHOT);
+  check(
+    'the demo opens with its shots numbered along the camera lane, the camera at Home, Follow on, the show saved',
+    home.shots.length === 12 && numbers.every((n, i) => n === i + 1) && home.follow && home.saved
+      && !near(home.position, home.shots[0].view.position, 1),
+    { numbers, position: home.position, saved: home.saved },
+  );
+
+  // The view at the playhead: held, half way through a move, either side of a cut
+  await seek(8);
+  const held = await state();
+  await seek(7);
+  const moving = await state();
+  await seek(23.99);
+  const beforeCut = await state();
+  await seek(24);
+  const cut = await state();
+  const [first, second,, fourth] = home.shots.map((s) => s.view.position);
+  check(
+    'moving the playhead shows a shot\'s view, a move between two shots, and a cut where they touch; the show stays saved',
+    near(held.position, second) && !near(moving.position, first, 1)
+      && !near(moving.position, second, 1)
+      && moving.position[0] > 0.5 && moving.position[0] < 9
+      && near(cut.position, fourth) && !near(beforeCut.position, fourth, 5) && cut.saved,
+    {
+      held: held.position,
+      moving: moving.position,
+      beforeCut: beforeCut.position,
+      cut: cut.position,
+    },
+  );
+
+  // Playing follows; the camera taken by hand stops following, the timeline plays on
+  await seek(4);
+  await hit('.transport_button', 0);
+  await wait(4500);
+  const played = await state();
+  const stage = await boxOf('#visualizer');
+  await drag(stage, 80);
+  const taken = await state();
+  await wait(500);
+  const still = await state();
+  await hit('.transport_button', 2);
+  check(
+    'the camera follows while it plays; an orbit turns Follow off, keeps the view and lets the timeline play on',
+    played.playing && played.follow && !near(played.position, first, 0.5) && !taken.follow
+      && taken.playing && near(taken.position, still.position, 0.02),
+    {
+      played: played.position, taken: taken.position, still: still.position, follow: taken.follow,
+    },
+  );
+
+  // Aim, move the playhead, +: the shot under the playhead is cut there, one step
+  await seek(11);
+  const aimed = await state();
+  const before = await history();
+  await hit(FOLLOW, 1);
+  const added = await state();
+  const addStep = await history();
+  const fresh = added.shots[2];
+  check(
+    '+ adds the view on screen at the playhead, cutting the shot there; the camera doesn\'t move, Follow comes back, one undo step',
+    near(aimed.position, still.position, 0.02)
+      && near(added.position, aimed.position, 0.02)
+      && added.shots.length === 13 && added.shots[1].length === 3 && fresh.start === 11
+      && fresh.length === 3 && near(fresh.view.position, aimed.position, 0.02) && added.follow
+      && addStep.steps === before.steps + 1 && addStep.label === 'Add Shot',
+    { aimed: aimed.position, fresh, addStep },
+  );
+  await undoAll();
+  const back = await state();
+  check('undoing it puts the cut shot back and the show back to saved', back.shots.length === 12
+    && back.shots[1].length === 6 && back.saved, back.shots.slice(1, 3));
+
+  // Gestures and keys of clips, one step each
+  await hit(SHOT, 1);
+  const { path: numbered } = await state();
+  const gestures = [];
+  const gesture = async (name, run) => {
+    const was = await history();
+    await run();
+    const now = await history();
+    const { shots } = await state();
+    gestures.push({
+      name, steps: now.steps - was.steps, label: now.label, shots,
+    });
+  };
+  const bar = (await boxOf(SHOT, 1)).w / 6;
+  await gesture('Move Shot', async () => drag(await boxOf(SHOT, 1), bar));
+  await gesture('Resize Shot', async () => drag(await boxOf(`${SHOT} .arrangement_clip_edge:not(.start)`, 1), -bar));
+  await gesture('Trim Shot', async () => drag(await boxOf(`${SHOT} .arrangement_clip_edge.start`, 1), bar));
+  await gesture('Nudge Shot', async () => { await page.keyboard.press('ArrowRight'); await wait(250); });
+  await gesture('Duplicate Shot', async () => {
+    await page.keyboard.down(MOD_KEY);
+    await page.keyboard.press('KeyD');
+    await page.keyboard.up(MOD_KEY);
+    await wait(250);
+  });
+  await gesture('Delete Shot', async () => { await page.keyboard.press('Delete'); await wait(250); });
+  const [moved, resized, trimmed, nudged] = gestures.map((g) => g.shots[1]);
+  check(
+    'a shot moves, trims at both edges (its view kept), nudges, duplicates and deletes as a clip, one named undo step each',
+    moved.start === 9 && moved.length === 6 && resized.length === 5 && trimmed.start === 10
+      && trimmed.length === 4 && near(trimmed.view.position, second) && nudged.start === 10.25
+      && gestures.every((g) => g.steps === 1 && g.label === g.name),
+    {
+      moved,
+      resized,
+      trimmed,
+      nudged,
+      steps: gestures.map((g) => `${g.name}: ${g.steps} "${g.label}"`),
+    },
+  );
+  await undoAll();
+
+  // The panel: the eye shows the shot, a typed X moves both, the view on screen taken back
+  await hit(SHOT, 1);
+  await hit('.timeline_shot .widget_header_actions .uikit_button', 1);
+  await wait(700);
+  const seen = await state();
+  const [x] = await page.$$('.timeline_shot_view input');
+  await x.click({ clickCount: 3 });
+  await page.keyboard.type('4');
+  await page.keyboard.press('Enter');
+  await wait(300);
+  const typed = await state();
+  const typedStep = await history();
+  await drag(stage, 60);
+  const orbited = await state();
+  await hit('.timeline_shot .widget_header_actions .uikit_button', 0);
+  const set = await state();
+  const setStep = await history();
+  check(
+    'the eye shows the shot (Follow off), a typed X moves the shot and the 3D view, Set from view takes the view on screen; one undo step each',
+    near(seen.position, second) && !seen.follow && typed.shots[1].view.position[0] === 4
+      && near(typed.position, [4, second[1], second[2]]) && typedStep.label === 'Shot View'
+      && near(set.shots[1].view.position, orbited.position, 0.02) && set.follow
+      && setStep.steps === typedStep.steps + 1 && setStep.label === 'Set Shot View',
+    {
+      seen: seen.position, typed: typed.position, orbited: orbited.position, typedStep, setStep,
+    },
+  );
+  await hit('.transport_button', 0);
+  await wait(400);
+  const { path: hidden } = await state();
+  await hit('.transport_button', 2);
+  check('the camera\'s path shows every shot\'s number while one is selected, and goes away while it plays', numbered === 12 && hidden === 0, { numbered, hidden });
+
+  // Saved and reopened; a show from before the camera lane
+  const saved = await state();
+  await page.evaluate(() => window.__check.show.persistLocally());
+  await restart(page);
+  const reopened = await state();
+  await open(true);
+  const older = await state();
+  check(
+    'saved and reopened, the shots are the same; a show without any opens with an empty lane; both saved',
+    same(reopened.shots, saved.shots) && reopened.saved && older.shots.length === 0 && older.saved,
+    { reopened: reopened.shots.length, saved: reopened.saved, older: older.shots.length },
+  );
+
+  const errors = await page.evaluate(() => window.__check.errors);
+  const errorPopup = (await probe(page, 'popups')).some((t) => /error/i.test(t));
+  check('no error raised or reported', !errors.length && !errorPopup, { errors });
   await page.evaluate(() => {
     document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
   });

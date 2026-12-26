@@ -2,7 +2,7 @@
   <uk-widget
     dockable
     class="widget_curve"
-    :header="{ title }"
+    :header="{ title: name || title }"
   >
     <uk-flex
       col
@@ -97,15 +97,7 @@
 <script>
 import LiveMixin from '@/views/mixins/live.mixin';
 import Fade, { FADE_PRESETS, FADE_PRESET_NAMES } from '@/models/DMX/fade.model';
-
-/**
- * Values the canvas shows, bottom to top: room above 1 and below 0 for overshooting curves
- *
- * @constant {Number} VIEW_MIN
- * @constant {Number} VIEW_MAX
- */
-const VIEW_MIN = -0.25;
-const VIEW_MAX = 1.25;
+import { VIEW_MIN, VIEW_MAX, curveIcon } from '@/views/utils/curve';
 
 /**
  * Range of a control point's Y (X stays within 0 to 1)
@@ -115,23 +107,6 @@ const VIEW_MAX = 1.25;
  */
 const CP_Y_MIN = -1;
 const CP_Y_MAX = 2;
-
-/**
- * A small picture of a curve, for the type select's options (inline SVG, drawn in the text colour,
- * with the canvas' headroom so overshooting curves fit)
- *
- * @param {Array<Object>} points the two control points
- * @returns {String} SVG markup
- */
-function curveIcon([cp1, cp2]) {
-  const x = (value) => (1 + value * 14).toFixed(2);
-  const y = (value) => (1 + ((VIEW_MAX - value) / (VIEW_MAX - VIEW_MIN)) * 14).toFixed(2);
-  const path = `M${x(0)} ${y(0)}C${x(cp1.x)} ${y(cp1.y)} ${x(cp2.x)} ${y(cp2.y)} ${x(1)} ${y(1)}`;
-  return '<svg class="curve_icon" viewBox="0 0 16 16" width="14" height="14" '
-    + 'style="flex-shrink:0;margin-right:6px;overflow:visible" aria-hidden="true">'
-    + `<path d="${path}" fill="none" stroke="currentColor" stroke-width="1.6" `
-    + 'stroke-linecap="round"/></svg>';
-}
 
 /**
  * Preset options with their curve (all but Custom, whose curve is the fade's own)
@@ -168,6 +143,13 @@ export default {
      * fade lasts the scene's duration)
      */
     timed: Boolean,
+    /**
+     * Its title when it isn't a cue's fade (a camera shot's Move in)
+     */
+    name: {
+      type: String,
+      default: '',
+    },
   },
   emits: ['input'],
   data() {
