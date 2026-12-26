@@ -218,7 +218,7 @@ class AudioStore {
    * the store (persistent storage) on the first import
    *
    * @public
-   * @param {File|Blob} file
+   * @param {File|Blob|ArrayBuffer} file
    * @param {String} [name] the file's name (a File's own by default)
    * @param {Function} [onStep] told each step as it starts ('reading', 'decoding', 'tempo'),
    *   with time for the page to show it
@@ -232,7 +232,7 @@ class AudioStore {
       await painted();
     };
     await step('reading');
-    const bytes = await file.arrayBuffer();
+    const bytes = file instanceof ArrayBuffer ? file : await file.arrayBuffer();
     const hash = await hashOf(bytes);
     const known = await AudioStore.info(hash);
     if (known && known.tempo) return known;
