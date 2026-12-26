@@ -86,6 +86,22 @@ export function familyValue(group, family) {
 }
 
 /**
+ * The cue whose values the stage keeps for a family: nobody holds it since that cue stopped
+ *
+ * @public
+ * @param {Object} group
+ * @param {Number} family family index
+ * @returns {?Object} the cue (raw), null when the family is held or at rest
+ */
+export function keptCue(group, family) {
+  if (group && group.familyStacks && group.familyStacks[family]?.length) return null;
+  const kept = fixturesOf(group)
+    .map((fixture) => fixture.slots && fixture.slots[family])
+    .find((slot) => slot && !slot.top && !slot.rested && slot.keptFrom);
+  return kept ? kept.keptFrom : null;
+}
+
+/**
  * NOW of a family in a group
  *
  * @public
@@ -103,12 +119,10 @@ export function familyNow(group, family) {
       text: holderName(holder), state: 'held', holder, value,
     };
   }
-  const kept = fixturesOf(group)
-    .map((fixture) => fixture.slots && fixture.slots[family])
-    .find((slot) => slot && !slot.top && !slot.rested && slot.keptFrom);
+  const kept = keptCue(group, family);
   if (kept) {
     return {
-      text: `kept: ${kept.keptFrom.name}`, state: 'kept', holder: null, kept: kept.keptFrom, value,
+      text: `kept: ${kept.name}`, state: 'kept', holder: null, kept, value,
     };
   }
   return {

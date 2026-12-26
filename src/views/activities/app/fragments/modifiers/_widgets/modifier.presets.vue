@@ -140,14 +140,21 @@ export default {
       return maskClass(FAMILY_LOOKS[this.family].icon);
     },
     /**
+     * How many scenes link to each preset, by its id
+     *
+     * @type {Map<Number, Number>}
+     */
+    links() {
+      return Palettes.linkCounts(this.family, this.$show.groupPool.groups);
+    },
+    /**
      * The rows: the family's presets, with how many scenes link to each
      *
      * @type {Array<Object>}
      */
     items() {
-      const { groups } = this.$show.groupPool;
       return this.saved.map((palette) => {
-        const links = Palettes.linkedScenes(palette, groups).length;
+        const links = this.links.get(palette.id) || 0;
         const rgb = this.family === 'colour' ? this.rgbOf(palette) : null;
         // A position preset drawn as a scene tile draws its aim
         const aim = this.family === 'position' ? presetAim(this.$show, palette) : null;

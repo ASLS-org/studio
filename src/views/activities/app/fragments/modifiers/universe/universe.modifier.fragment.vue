@@ -4,30 +4,29 @@
     <universe-output-widget :universe="universe" />
     <fixture-pool-widget
       :pool="universe.fixturePool"
-      :action="{
-        icon: 'new',
-        text: 'add',
-        callback: displayPatchPopup,
-      }"
+      :action="patchAction"
       :selection="selectedIds"
       @selection="selectFixtures"
       @delete="deleteFixtures"
     />
-    <fixture-settings-widget
-      v-show="selectedFixture"
-      ref="settings"
-      :fixture="selectedFixture"
-      @repatch="repatchPopupDisplayState = true"
-    />
-    <position-tool-widget
-      v-show="selectedFixture"
-      ref="positionTool"
-      :fixtures="selectedFixtures"
-      :universe-fixtures="universe.fixturePool?.fixtures || []"
-      :others="otherFixtures"
-      @arrange="arrangePopupDisplayState = true"
-      @selection="selectFixtures"
-    />
+    <!-- Each in a region: hidden, it stops refreshing, and a value moving draws its widget only -->
+    <app-live-region :shown="!!selectedFixture">
+      <fixture-settings-widget
+        ref="settings"
+        :fixture="selectedFixture"
+        @repatch="repatchPopupDisplayState = true"
+      />
+    </app-live-region>
+    <app-live-region :shown="!!selectedFixture">
+      <position-tool-widget
+        ref="positionTool"
+        :fixtures="selectedFixtures"
+        :universe-fixtures="universe.fixturePool?.fixtures || []"
+        :others="otherFixtures"
+        @arrange="arrangePopupDisplayState = true"
+        @selection="selectFixtures"
+      />
+    </app-live-region>
     <modifier-widget-cells
       v-if="selectedFixture && selectedFixture.cells.length"
       :key="selectedFixture.id"
@@ -35,47 +34,50 @@
       :model-value="selectedCells"
       @change="selectCells"
     />
-    <fixture-channels-widget
-      v-show="selectedFixture"
-      ref="channels"
-      class="fixture_channels"
-      :channels="liveChannels"
-      :sources="liveSources"
-      :held="selectionHeld"
-      :spread-target="makeSpreadTarget"
-      :spreadable="selectedFixtures.length > 1"
-      @input="setChannel"
-      @park="toggleParked"
-      @clear-channel="clearChannel"
-      @clear="clearSelection"
-      @unpark="unparkSelection"
-    />
-    <widget-color-picker
-      v-if="selectedFixture && selectedFixture.hasColor"
-      ref="colorPicker"
-      :model-value="liveColor"
-      :presets-savable="savable.colour"
-      :spread-target="makeSpreadTarget"
-      :spreadable="selectedFixtures.length > 1"
-      tabindex="0"
-      @update:model-value="setFixtureColor"
-      @preset="applyPreset"
-      @save-preset="savePreset"
-    />
-    <!-- :rgb-data="selectedFixture ? selectedFixture.color : undefined"
-      @input="setFixtureColor" -->
-    <pan-tilt-widget
-      v-show="selectedFixture && selectedFixture.hasPan && selectedFixture.hasTilt"
-      ref="panTiltPicker"
-      :pan-tilt="livePanTilt"
-      :ranges="panTiltRanges"
-      :presets-savable="savable.position"
-      :spread-target="makeSpreadTarget"
-      :spreadable="selectedFixtures.length > 1"
-      @input="setFixturePanTilt"
-      @preset="applyPreset"
-      @save-preset="savePreset"
-    />
+    <app-live-region :shown="!!selectedFixture">
+      <fixture-channels-widget
+        ref="channels"
+        class="fixture_channels"
+        :channels="liveChannels"
+        :sources="liveSources"
+        :held="selectionHeld"
+        :spread-target="makeSpreadTarget"
+        :spreadable="selectedFixtures.length > 1"
+        @input="setChannel"
+        @park="toggleParked"
+        @clear-channel="clearChannel"
+        @clear="clearSelection"
+        @unpark="unparkSelection"
+      />
+    </app-live-region>
+    <app-live-region v-if="selectedFixture && selectedFixture.hasColor">
+      <widget-color-picker
+        ref="colorPicker"
+        :model-value="liveColor"
+        :presets-savable="savable.colour"
+        :spread-target="makeSpreadTarget"
+        :spreadable="selectedFixtures.length > 1"
+        tabindex="0"
+        @update:model-value="setFixtureColor"
+        @preset="applyPreset"
+        @save-preset="savePreset"
+      />
+    </app-live-region>
+    <app-live-region
+      :shown="!!(selectedFixture && selectedFixture.hasPan && selectedFixture.hasTilt)"
+    >
+      <pan-tilt-widget
+        ref="panTiltPicker"
+        :pan-tilt="livePanTilt"
+        :ranges="panTiltRanges"
+        :presets-savable="savable.position"
+        :spread-target="makeSpreadTarget"
+        :spreadable="selectedFixtures.length > 1"
+        @input="setFixturePanTilt"
+        @preset="applyPreset"
+        @save-preset="savePreset"
+      />
+    </app-live-region>
     <patch-popup
       v-model="patchPopupDisplayState"
       :universe="universe"
@@ -92,7 +94,9 @@
 </template>
 
 <script>
+import { toRaw } from '@/models/utils/reactivity';
 import modal from '@/views/mixins/modal.mixin';
+import AppLiveRegion from '@/views/activities/app/app.live.region.vue';
 import LiveMixin from '@/views/mixins/live.mixin';
 import Programmer from '@/models/DMX/programmer';
 import History from '@/models/DMX/history';
@@ -123,6 +127,7 @@ export default {
     MODE: 3,
   },
   components: {
+    AppLiveRegion,
     UniverseSettingsWidget,
     UniverseOutputWidget,
     FixturePoolWidget,
@@ -137,6 +142,14 @@ export default {
     ArrangePopup,
   },
   mixins: [LiveMixin],
+  data() {
+    return {
+      /**
+       * The fixture pool's header button
+       */
+      patchAction: { icon: 'new', text: 'add', callback: this.displayPatchPopup },
+    };
+  },
   computed: {
     /**
      * The first selected fixture's pan and tilt ranges (degrees), for Pan/Tilt
@@ -221,23 +234,35 @@ export default {
       return this.$view.universeCells;
     },
     /**
-     * Selected fixture's channels, refreshed by the live ticker (playback writes bypass Vue)
+     * What the selected fixture's channels output and what drives each, as text: read at each live
+     * refresh, so that the panel is drawn again only when some of it changed
+     *
+     * @type {String}
      */
-    liveChannels() {
-      if (!this.selectedFixture) return this.live([]);
-      // The whole fixture's channels, then those of the selected cells
-      const cells = this.selectedCells;
-      return this.live(this.selectedFixture.simplifiedChannels
-        .filter((channel) => !cells || !channel.cell || cells.includes(channel.cell)));
+    stage() {
+      const channels = toRaw(this.selectedFixture)?.channels || [];
+      return this.live(channels.map((channel) => (
+        `${channel.value.DMX} ${channel.output} ${channelSource(channel).text}`)).join('\n'));
     },
     /**
-     * What drives each shown channel (parked, programmer, a cue, kept, rest), refreshed by the
-     * live ticker: the channels widget colours and titles its faders from it
+     * Selected fixture's channels as they are now (`stage`). Rows of their own: the channels
+     * widget writes the operator's edits in them
+     */
+    liveChannels() {
+      if (!this.selectedFixture || !this.stage) return [];
+      // The whole fixture's channels, then those of the selected cells
+      const cells = this.selectedCells;
+      return this.selectedFixture.simplifiedChannels
+        .filter((channel) => !cells || !channel.cell || cells.includes(channel.cell));
+    },
+    /**
+     * What drives each shown channel (parked, programmer, a cue, kept, rest): the channels widget
+     * colours and titles its faders from it
      */
     liveSources() {
       const fixture = this.selectedFixture;
-      return this.live(this.liveChannels.map((row) => channelSource(fixture
-        ? fixture.channels[row.id - fixture.chStart - 1] : null)));
+      return this.liveChannels.map((row) => channelSource(fixture
+        ? fixture.channels[row.id - fixture.chStart - 1] : null));
     },
     /**
      * What the selected fixtures hold by hand: programmer values, parked channels
@@ -252,18 +277,18 @@ export default {
       };
     },
     /**
-     * Selected fixture's colour (selected cells), refreshed by the live ticker
+     * Selected fixture's colour (selected cells) as it is now (`stage`)
      */
     liveColor() {
-      return this.live(this.selectedFixture
-        ? this.selectedFixture.getColor(this.selectedCells) : undefined);
+      return this.selectedFixture && this.stage
+        ? this.selectedFixture.getColor(this.selectedCells) : undefined;
     },
     /**
-     * Selected fixture's pan/tilt (selected cells), refreshed by the live ticker
+     * Selected fixture's pan/tilt (selected cells) as it is now (`stage`)
      */
     livePanTilt() {
-      return this.live(this.selectedFixture
-        ? this.selectedFixture.getPanTilt(this.selectedCells) : undefined);
+      return this.selectedFixture && this.stage
+        ? this.selectedFixture.getPanTilt(this.selectedCells) : undefined;
     },
   },
   mounted() {

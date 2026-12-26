@@ -31,10 +31,7 @@
   background: color-mix(in srgb, var(--clip) 50%, var(--primary-light));
   overflow: clip;
 }
-/* Its name stays in view when the clip starts under the lane heads */
 .arrangement_clip_name {
-  position: sticky;
-  left: var(--uikit-timeline-heads);
   min-width: 0;
   padding: 0 var(--space-2);
   overflow: hidden;
@@ -43,6 +40,12 @@
   font-size: var(--font-xs);
   font-family: roboto-medium;
   color: var(--secondary-lighter) !important;
+}
+/* Its name stays in view when the clip starts under the lane heads. Only on clips that may
+   (`view.under`): each sticky name is a layer of its own, and so is what lies over it */
+.arrangement_clip.under .arrangement_clip_name {
+  position: sticky;
+  left: var(--uikit-timeline-heads);
 }
 /* Selected, as Ableton: its header lights, its frame too */
 .arrangement_clip.selected {

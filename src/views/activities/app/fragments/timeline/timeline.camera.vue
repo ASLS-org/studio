@@ -35,7 +35,7 @@
       v-for="shot in drawn.shots"
       :key="shot.id"
       class="arrangement_clip timeline_camera_shot"
-      :class="{ selected: shot.selected }"
+      :class="{ selected: shot.selected, under: view.under(shot.x, shot.w) }"
       :style="{ '--clip': shot.color, left: `${shot.x}px`, width: `${shot.w}px` }"
       :title="shot.title"
       @mousedown.stop="(e) => $emit('grab', e, shot, 'move')"
@@ -117,6 +117,13 @@ export default {
      */
     height: {
       type: Number,
+      required: true,
+    },
+    /**
+     * The stretch in view (`uk-timeline`'s `view`)
+     */
+    view: {
+      type: Object,
       required: true,
     },
   },
