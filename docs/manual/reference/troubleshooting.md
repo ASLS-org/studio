@@ -38,7 +38,10 @@ check [Known limitations](/reference/limitations), then ask in the
 | My show is gone when I come back | It wasn't saved (**Save Showfile Locally**), or the browser's data was cleared | Open your last exported file; from now on export regularly ([Showfiles](/rig/showfiles#where-your-show-lives)) |
 | Studio opens the demo show | First run, another browser, a private window, or cleared data | **Load Showfile** your exported show |
 | The `*` stays after saving | Something changed since | Save again with <kbd>Ctrl</kbd>+<kbd>S</kbd> |
-| **Load Showfile** did nothing | The file isn't a Studio showfile | Pick a `.json` file exported from Studio |
+| "The show was not saved" | This computer has no room left, or the browser refuses to store it | **Export Showfile** to keep your changes, free some space, then save again |
+| "… isn't a showfile Studio can open" | The file is something else, or damaged | Pick a `.json` file exported from Studio |
+| "… could not be opened" | The showfile uses something this Studio can't load; the message names it | The show you had is still open. Update Studio, or export the show again from the computer it was made on |
+| "Your saved show could not be opened" at startup | The browser refused access to its storage, or the save is damaged | Don't save over it: reload first. If it stays, open your last export |
 | "Fixture reference(s) … were dropped" when opening a show | The show listed fixtures it no longer had (left over from an earlier delete) | Nothing to do: the show opens without them and is saved that way. Check your universes and groups |
 | A shortcut does nothing on a Mac | On a Mac, shortcuts use <kbd>⌘</kbd> where they say <kbd>Ctrl</kbd> | Press <kbd>⌘</kbd> with the key, as the menus show ([Shortcuts](/reference/shortcuts)) |
 

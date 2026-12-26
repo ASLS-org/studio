@@ -27,9 +27,8 @@ import installOverflowScroll from '@/views/utils/overflow.scroll';
 /** The demo show every preview runs on */
 const SHOWFILE = '/presets/manual.showfile.json';
 
-// Previews never save: the show's local save keeps its bookkeeping without touching
-// localStorage (loading a show ends with a save)
-ShowSingleton.persistLocally = function persistLocally() {
+// Previews never save: the show's local save keeps its bookkeeping without writing on the device
+ShowSingleton.persistLocally = async function persistLocally() {
   this._savedSnapshot = this.genShowFile();
   this.isSaved = true;
   this.emit('saveState', this.isSaved);
