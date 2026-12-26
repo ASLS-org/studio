@@ -157,7 +157,10 @@
     <license-popup v-model="licensePopupState" />
     <credits-popup v-model="creditsPopupState" />
     <newshow-popup v-model="newProjectPopupState" />
-    <saveas-popup v-model="saveasPopupState" />
+    <export-popup
+      v-model="exportPopupState"
+      :assets="exportAssets"
+    />
     <outputs-popup v-model="connectionsPopupState" />
     <record-popup v-model="recordPopupState" />
     <versions-popup v-model="versionsPopupState" />
@@ -175,6 +178,8 @@ import Programmer from '@/models/DMX/programmer';
 import History from '@/models/DMX/history';
 import { platform, matchShortcut } from '@/views/utils/platform';
 import openShow from '@/views/utils/open.show';
+import exportShow from '@/views/utils/export.show';
+import ShowPackage from '@/models/DMX/show.package';
 import keepStorage from '@/models/utils/storage';
 import { GATEWAY_STATUS } from '@/plugins/wsc.connection';
 import VisualizerPopup from './_popups/popup.visualizer.vue';
@@ -182,7 +187,7 @@ import AudioPopup from './_popups/popup.audio.vue';
 import LicensePopup from './_popups/popup.license.vue';
 import CreditsPopup from './_popups/popup.credits.vue';
 import NewshowPopup from './_popups/popup.newshow.vue';
-import SaveasPopup from './_popups/popup.saveas.vue';
+import ExportPopup from './_popups/popup.export.vue';
 import VersionsPopup from './_popups/popup.versions.vue';
 import OutputsPopup from './_popups/outputs/popup.outputs.vue';
 import RecordPopup from './_popups/popup.record.vue';
@@ -218,7 +223,7 @@ export default {
     LicensePopup,
     CreditsPopup,
     NewshowPopup,
-    SaveasPopup,
+    ExportPopup,
     VersionsPopup,
     OutputsPopup,
     RecordPopup,
@@ -235,6 +240,10 @@ export default {
        * Current show savestate
        */
       saveState: true,
+      /**
+       * The files the show being exported uses (ShowPackage.assets)
+       */
+      exportAssets: undefined,
       /**
        * What the BPM field and Tap say while the timeline sets the tempo
        */
@@ -277,7 +286,7 @@ export default {
               shortcut: 'Ctrl+Shift+S',
               icon: 'export',
               callback: () => {
-                this.saveasPopupState = true;
+                this.exportFile();
               },
             },
             {
@@ -493,9 +502,9 @@ export default {
      */
     newProjectPopupState: modal('toolbar.newshow', 'app'),
     /**
-     * Save as popup state
+     * Export Show popup state
      */
-    saveasPopupState: modal('toolbar.saveas', 'app'),
+    exportPopupState: modal('toolbar.export', 'app'),
     /**
      * Visualizer popup state
      */
@@ -713,6 +722,18 @@ export default {
       });
       document.body.appendChild(el);
       el.click();
+    },
+    /**
+     * Exports the show with the files it uses, asking which when it uses any
+     *
+     * @public
+     * @async
+     */
+    async exportFile() {
+      this.exportAssets = await ShowPackage.assets(this.$show);
+      const { fixtures, music, missing } = this.exportAssets;
+      if (fixtures.length || music.length || missing.length) this.exportPopupState = true;
+      else await exportShow(this.$show);
     },
     /**
      * Saves the show on this device

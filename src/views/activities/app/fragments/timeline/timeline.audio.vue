@@ -222,6 +222,7 @@ import EventBus from '@/plugins/eventbus';
 import { GAIN_RANGE, TEMPO_RANGE } from '@/models/DMX/timeline.model';
 import AudioStore, { peaksFor } from '@/models/audio/audio.store';
 import { pointerSession } from '@/views/components/uikit/timeline/timeline.gestures';
+import formatSize from '@/views/utils/size';
 
 /** The waveform's drawing (viewBox units: stretched to the widget, its lines kept 1px) */
 const VIEW_WIDTH = 1000;
@@ -335,7 +336,7 @@ export default {
      */
     fileText() {
       if (this.clip.missing) return 'Missing';
-      const size = this.info && this.info.size ? ` · ${(this.info.size / 1e6).toFixed(1)} MB` : '';
+      const size = this.info && this.info.size ? ` · ${formatSize(this.info.size)}` : '';
       return `${clock(this.clip.fileDuration)}${size}`;
     },
     /**
