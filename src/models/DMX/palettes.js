@@ -49,22 +49,25 @@ function linkedValues(groups, id, family) {
  */
 const Palettes = {
   /**
-   * The scenes with a fixture linked to a palette, each once, in group and cue order
+   * How many scenes have a fixture linked to each palette of a family, in one pass over the scenes
    *
    * @public
-   * @param {Palette} palette
+   * @param {String} family a family key
    * @param {Array<Group>} groups the show's groups
-   * @returns {Array<{group: Group, scene: Scene}>}
+   * @returns {Map<Number, Number>} scenes by palette id (none: not in it)
    */
-  linkedScenes(palette, groups) {
-    const scenes = [];
+  linkCounts(family, groups) {
+    const counts = new Map();
     groups.forEach((group) => group.cuePool.cues.forEach((cue) => {
       if (cue.type !== CUE_TYPES.SCENE) return;
-      if (cue.fixtureValues.some((values) => values.palettes[palette.family] === palette.id)) {
-        scenes.push({ group, scene: cue });
-      }
+      const linked = new Set();
+      cue.fixtureValues.forEach((values) => {
+        const id = values.palettes[family];
+        if (id !== undefined) linked.add(id);
+      });
+      linked.forEach((id) => counts.set(id, (counts.get(id) || 0) + 1));
     }));
-    return scenes;
+    return counts;
   },
 
   /**

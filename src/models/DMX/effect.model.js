@@ -2,7 +2,7 @@ import UkColors from '@/views/components/uikit/colors/uikit.colors';
 import Cue, { CUE_LOOP_STYLES } from './cue.model';
 import { familyAt, noFamilies } from './families';
 import History from './history';
-import { reactive } from '../utils/reactivity';
+import { reactive, toRaw } from '../utils/reactivity';
 
 let fxFixtureId = 0;
 
@@ -266,7 +266,8 @@ class FXFixture {
   ) {
     History.created(this);
     const preset = fixturePreset || { active: true, phase: 0 };
-    this.handle = fixture;
+    // Raw: playback writes through it each tick
+    this.handle = toRaw(fixture);
     this.channelHandle = fxChannelHandle;
     this.phase = preset.phase;
     this.active = preset.active;

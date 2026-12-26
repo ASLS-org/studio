@@ -1,6 +1,6 @@
 import Fixture from './fixture.model';
 import History from './history';
-import { reactive } from '../utils/reactivity';
+import { reactive, toRaw } from '../utils/reactivity';
 
 /**
  * @class FixturePool
@@ -93,12 +93,15 @@ class FixturePool {
   }
 
   /**
-   * Appends a fixture, as an undoable change
+   * Appends a fixture, as an undoable change. Pools hold raw fixtures: the engine reads them each
+   * tick, and a proxy kept here would take every read through Vue (the UI gets proxies anyway,
+   * reading the pool through the reactive show)
    *
    * @private
-   * @param {Object} fixture
+   * @param {Object} item the fixture
    */
-  add(fixture) {
+  add(item) {
+    const fixture = toRaw(item);
     const index = this.fixtures.length;
     History.change(
       () => reactive(this).delete(fixture),
@@ -116,7 +119,7 @@ class FixturePool {
    * @param {Number} index
    */
   insert(fixture, index) {
-    this.fixtures.splice(Math.min(index, this.fixtures.length), 0, fixture);
+    this.fixtures.splice(Math.min(index, this.fixtures.length), 0, toRaw(fixture));
   }
 
   moveItem(originalIndex, finalIndex) {
