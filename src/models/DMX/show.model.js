@@ -27,9 +27,12 @@ import History from './history';
 import FixtureLibrary, { MissingFixtureError } from '../fixtures/fixture.library';
 import { PROFILE_SOURCES, placeholderProfile } from '../fixtures/fixture.profile';
 
-const LOCALSTORAGE_SHOWFILE_KEY = 'ASLS_STUDIO_SHOWFILE';
-/** When the show in localStorage was last written (ms), to tell a recovery copy is newer */
-const LOCALSTORAGE_SAVED_AT_KEY = 'ASLS_STUDIO_SAVED_AT';
+/**
+ * Where Studio kept the saved show before `ShowStore` (localStorage, about 5 MB at most), and when
+ * it was written (ms). Only read, once: see `carryOver`
+ */
+const OLD_SHOWFILE_KEY = 'ASLS_STUDIO_SHOWFILE';
+const OLD_SAVED_AT_KEY = 'ASLS_STUDIO_SAVED_AT';
 /** Pause in editing before unsaved changes are written to the recovery copy (ms) */
 const RECOVERY_DELAY = 2000;
 const DEFAULT_PROJECT_NAME = 'new_project.asls';
@@ -73,6 +76,7 @@ class Show extends EventEmitter {
     this.name = '';
     this.isSaved = true;
     this._savedSnapshot = null;
+    this._savedAt = 0;
     this.rawOFLFixtures = [];
     this.fixturePool = new FixturePool();
     this.universePool = new UniversePool();
@@ -339,18 +343,32 @@ class Show extends EventEmitter {
   }
 
   /**
-   * Persist show data in localstorage
+   * Saves the show on this device: it is what Studio opens at the next start
    *
    * @public
+   * @async
+   * @throws {Error} when it can't be written, saying why in a few words: the last save and the
+   * unsaved marker stay as they were
    */
-  persistLocally() {
+  async persistLocally() {
     const snapshot = this.genShowFile();
-    localStorage.setItem(LOCALSTORAGE_SHOWFILE_KEY, snapshot);
-    localStorage.setItem(LOCALSTORAGE_SAVED_AT_KEY, String(Date.now()));
-    // Saved: no unsaved changes left to recover
+    const at = Date.now();
+    // A recovery copy written while the show is saved would be dated after the save
     clearTimeout(this._recoveryTimer);
+    try {
+      await ShowStore.writeSaved({ at, data: snapshot });
+    } catch (err) {
+      // The caller tells the operator: no second message when the recovery copy fails too
+      this._storeErrorShown = true;
+      if (!this.isSaved) this.scheduleRecovery();
+      throw new Error(err?.name === 'QuotaExceededError'
+        ? 'there is no room left on this device'
+        : `this device's storage refused it (${err?.message || err})`);
+    }
+    // Saved: no unsaved changes left to recover
     ShowStore.clearRecovery().catch((err) => this.reportStoreError(err));
     this._savedSnapshot = snapshot;
+    this._savedAt = at;
     this.isSaved = true;
     this.emit('saveState', this.isSaved);
   }
@@ -373,15 +391,13 @@ class Show extends EventEmitter {
   }
 
   /**
-   * When the show in localStorage (the last save, or the show last opened) was written, in ms
-   * (0: unknown)
+   * When the show was last saved (or opened), in ms (0: unknown, or never)
    *
    * @readonly
    * @type {Number}
    */
-  // eslint-disable-next-line class-methods-use-this
   get savedAt() {
-    return Number(localStorage.getItem(LOCALSTORAGE_SAVED_AT_KEY)) || 0;
+    return this._savedAt;
   }
 
   /**
@@ -420,9 +436,7 @@ class Show extends EventEmitter {
    * @param {Object} record the recovery copy `{ name, at, savedAt, data }`
    */
   async recover(record) {
-    await this.loadFromData(JSON.parse(record.data), { persist: false });
-    this._savedSnapshot = localStorage.getItem(LOCALSTORAGE_SHOWFILE_KEY);
-    this.refreshSaveState();
+    await this.loadUnsaved(record.data, this._savedSnapshot);
     await ShowStore.writeRecovery(record).catch((err) => this.reportStoreError(err));
   }
 
@@ -463,12 +477,12 @@ class Show extends EventEmitter {
     const version = await ShowStore.readVersion(id);
     if (!version) throw new Error('This version is no longer on this device.');
     await this.keepVersion('restore');
-    await this.loadFromData(JSON.parse(version.data));
+    await this.openShow(JSON.parse(version.data));
   }
 
   /**
    * Reports, once per session, that copies can't be kept on this device (private browsing, full
-   * storage): saving to localStorage still works
+   * storage)
    *
    * @private
    * @param {Error} err
@@ -628,82 +642,127 @@ class Show extends EventEmitter {
   }
 
   /**
-   * Loads showfile from provided URL
+   * Opens a showfile from a URL (a template)
    *
+   * @public
+   * @async
    * @param {String} url local url of the showfile
+   * @throws {Error} see `openShow`
    */
   async loadFromUrl(url) {
     const res = await fetch(url);
     const data = await res.json();
-    await this.loadFromData(data);
+    await this.openShow(data);
   }
 
   /**
-   * Loads showfile from provided frile
-   *
-   * @param {File} file handle to raw showfile instance
-   * @returns {Promise}
-   * @async
-   * @public
-   */
-  async loadFromFile(file) {
-    try {
-      const fileData = await Show.readFileAsync(file);
-      await this.loadShowFile(file.name, fileData);
-    } catch (err) {
-      console.log(err);
-    }
-  }
-
-  /**
-   * Loads showfile from local storage
-   *
-   * @async
-   * @public
-   */
-  async loadFromLocalStorage() {
-    const ls_showdata = localStorage.getItem(LOCALSTORAGE_SHOWFILE_KEY);
-    if (ls_showdata != null) {
-      // Reopened as it is: rewriting it would date it after, and drop, unsaved changes to recover
-      await this.loadFromData(JSON.parse(ls_showdata), { persist: false });
-      return true;
-    }
-    return false;
-  }
-
-  /**
-   * Parses and loads showfile from provided data
+   * Opens a showfile, the show named after it
    *
    * @todo re-implement QLC loader better
    *
-   * @param {String} filename Name of the file
-   * @param {Object} data RAW show data to be parsed
-   * @async
    * @public
+   * @async
+   * @param {File} file handle to raw showfile instance
+   * @throws {Error} when it isn't a showfile (nothing is touched), else see `openShow`
    */
-  async loadShowFile(filename, data) {
-    const extension = Show._getShowFileType(filename);
-    const showData = await Show._parseShowData(data, extension);
-    await this.loadFromData(showData);
-    this.name = filename;
-    this.persistLocally();
+  async loadFromFile(file) {
+    let showData = null;
+    try {
+      const fileData = await Show.readFileAsync(file);
+      showData = await Show._parseShowData(fileData, Show._getShowFileType(file.name));
+    } catch (err) {
+      // Not JSON, or not a kind of file Studio reads: told below
+    }
+    if (!Array.isArray(showData?.fixtures) || !Array.isArray(showData?.universes)) {
+      throw new Error(`"${file.name}" isn't a showfile Studio can open.`);
+    }
+    await this.openShow(showData, file.name);
   }
 
   /**
-   * Prepares and sets up a show from provided show data configuration
+   * Opens a show in place of this one, and saves it. When it can't be loaded or saved, this show
+   * comes back with its unsaved changes, its last save untouched
+   *
+   * @public
+   * @async
+   * @param {Object} showData the show's data
+   * @param {String} [name] its name (the one it was saved with by default)
+   * @throws {Error} when it can't be opened, saying why
+   */
+  async openShow(showData, name = showData.name) {
+    const data = this.genShowFile();
+    const saved = this._savedSnapshot;
+    try {
+      await this.loadFromData(showData);
+      this.name = name;
+      await this.persistLocally();
+    } catch (err) {
+      await this.loadUnsaved(data, saved);
+      throw new Error(`"${name}" could not be opened: ${err?.message || err}. `
+        + 'The show you had is back as it was.');
+    }
+  }
+
+  /**
+   * Loads a show that may hold unsaved changes, marked unsaved when it differs from the last save
+   *
+   * @private
+   * @async
+   * @param {String} data the show, as JSON
+   * @param {String} saved the last save, as JSON
+   */
+  async loadUnsaved(data, saved) {
+    await this.loadFromData(JSON.parse(data));
+    this._savedSnapshot = saved;
+    this.refreshSaveState();
+  }
+
+  /**
+   * Opens the saved show as it is: saving it again would date it after, and drop, unsaved changes
+   * to recover
+   *
+   * @public
+   * @async
+   * @returns {Promise<Boolean>} false when none is saved
+   * @throws {Error} when it can't be read or loaded
+   */
+  async loadSaved() {
+    const saved = await ShowStore.readSaved() || await this.carryOver();
+    if (!saved) return false;
+    await this.loadFromData(JSON.parse(saved.data));
+    this._savedAt = saved.at;
+    return true;
+  }
+
+  /**
+   * The show saved by a Studio that kept it in localStorage, kept in the store from now on. Only
+   * read when the store holds none, and left where it is: an older Studio opened since may have
+   * written its demo there
+   *
+   * @private
+   * @async
+   * @returns {Promise<?Object>} the save `{ at, data }`, null when there is none
+   */
+  async carryOver() {
+    const data = localStorage.getItem(OLD_SHOWFILE_KEY);
+    if (data === null) return null;
+    const saved = { at: Number(localStorage.getItem(OLD_SAVED_AT_KEY)) || 0, data };
+    await ShowStore.writeSaved(saved).catch((err) => this.reportStoreError(err));
+    return saved;
+  }
+
+  /**
+   * Builds the show from its data. Loading never saves: see `openShow`
    *
    * @param {Object} showData raw show configuration data to be parsed/loaded
-   * @param {Object} [options]
-   * @param {Boolean} [options.persist=true] write it as the saved show (false: the saved show
-   * reopened, or recovered changes)
    * @public
    * @async
    */
-  async loadFromData(showData, options) {
+  async loadFromData(showData) {
     // Loading isn't an edit: nothing is recorded, and the history starts empty on this show
     History.pause();
     try {
-      await this.loadShowData(showData, options);
+      await this.loadShowData(showData);
     } finally {
       History.clear();
       History.resume();
@@ -716,9 +775,8 @@ class Show extends EventEmitter {
    * @private
    * @async
    * @param {Object} showData
-   * @param {Object} [options] see loadFromData
    */
-  async loadShowData(showData, { persist = true } = {}) {
+  async loadShowData(showData) {
     this.loading.state = true;
     this.loading.message = 'Clearing Show Data';
     this.loading.percentage = 20;
@@ -779,9 +837,7 @@ class Show extends EventEmitter {
     this.ready = true;
     this.isSaved = true;
 
-    // The saved show reopened, or recovered changes, leave the last save as it is
-    if (persist) this.persistLocally();
-    else this._savedSnapshot = this.genShowFile();
+    this._savedSnapshot = this.genShowFile();
     EventBus.emit('show_loaded');
     // Gateways set to connect on load connect once the show is up (never while loading)
     setTimeout(() => this.outputPool.connectOnLoad(), 0);
@@ -810,7 +866,10 @@ class Show extends EventEmitter {
               fixtureData.model,
             ));
           } catch (error) {
-            if (!(error instanceof MissingFixtureError)) throw error;
+            if (!(error instanceof MissingFixtureError)) {
+              throw new Error(`its fixture "${fixtureData.name || fixtureData.model}" `
+                + `(${fixtureData.manufacturer} ${fixtureData.model}) could not be loaded`);
+            }
             resolved.set(key, null);
             missing.push({
               manufacturer: fixtureData.manufacturer,
