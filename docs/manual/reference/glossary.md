@@ -6,6 +6,7 @@ The terms this manual uses, in alphabetical order.
 | --- | --- |
 | **Address** | Where a fixture listens in its universe: the first of its channels, from 1 to 512 as on the fixture's display. [Patching](/programming/patching#patch-settings) |
 | **Art-Net** | A protocol that carries DMX universes over a computer network. Studio's gateway sends it; an Art-Net node turns it back into DMX on a cable. [Outputs](/rig/outputs) |
+| **Audio clip** | A song placed on a music lane of the timeline: where it starts, the part of the file it plays, its gain and fades, and the song's tempo and downbeat. [The Timeline](/programming/timelines#audio-clips) |
 | **Bar** | Four beats. Cue and chase durations are counted in bars, so they follow the tempo: at 120 BPM a bar lasts 2 s. [Timing](/concepts/timing) |
 | **Blind** | How the cue pool programs: a click on a cue opens it without playing it, and editing a cue that isn't playing doesn't change the stage; its play button plays it. [Programming blind](/programming/scenes#programming-blind) |
 | **BPM** | Beats per minute: the show's tempo, set in the toolbar or with **Tap Tempo**. [Timing](/concepts/timing) |
@@ -20,6 +21,7 @@ The terms this manual uses, in alphabetical order.
 | **Cue item** | One entry on a chase's Sequence: a cue, where it starts and how long it lasts. [Chases](/programming/chases#the-sequence) |
 | **DBO** | Dead blackout: the Sections column's **Blackout**. Every level goes dark at once without moving the grand master; parked channels stay. [Grand Master and DBO](/programming/playback#grand-master-and-dbo) |
 | **DMX (DMX512)** | The standard language of stage lights: 512 values per universe, sent many times a second. [How Studio works](/introduction/overview) |
+| **Downbeat** | The first beat of a bar. A song's downbeat, set in its audio clip's panel, is the moment of its first bar in the file: Studio lines it up with a bar of the timeline. [Lining up a song](/programming/timelines#lining-up-a-song) |
 | **Effect** | A cue that moves channels along a waveform between a minimum and a maximum, offset from fixture to fixture. [Effects](/programming/effects) |
 | **Fade** | How a cue moves into its values (**Fade in**) or out of them into what is underneath (**Fade out**), over its own time in bars, along its curve. [Scenes](/programming/scenes#fade-in-and-fade-out) |
 | **Fade master** | A console knob or fader that sets how long the cues you turn on or off from the console fade (**Cue**: their own fades; 0 to 4 bars), read when you press; the toolbar shows **FADE** while it isn't at **Cue**. The cue pool, chases and held hits keep their own fades, unless a held key's **Fades** is set to **Fade master**. Not saved. [Timing changes live](/interface/console#timing-changes-live) |
@@ -35,13 +37,15 @@ The terms this manual uses, in alphabetical order.
 | **Hold** | A console button's mode where it acts while you hold it and acts back when you let go: a cue plays while held. [The Console](/interface/console#playing-the-console) |
 | **Isolate** | A group button: while any group is isolated, only isolated groups' playback is sent. [Group Controls](/programming/playback#group-controls) |
 | **Kept** | A colour, aim or beam the fixtures keep as it was when its cue stopped, until another cue takes that family; NOW reads "kept:" and the cue, whose row keeps its fill where it stopped. [The Cue Pool](/programming/scenes#the-cue-pool) |
-| **Lane** | A row of the timeline: one per group, holding that group's clips. [The Timeline](/programming/timelines#lanes-and-clips) |
+| **Lane** | A row of the timeline: one per group, holding that group's clips, and the music lanes, holding songs. [The Timeline](/programming/timelines#lanes-and-clips) |
 | **Layer** | A cue **Mode**: the cue plays over the cue it takes over and gives it back when stopped, fading in from it and back into it. [What plays together](/concepts/timing#what-plays-together) |
 | **Mode** (app) | How the window is laid out for one job, **Program**, **Timeline** or **Console**, chosen on the mode rail at the left edge. [Modes](/getting-started/interface#modes) |
 | **Mode** (cue) | What a cue does to the cue it takes over: **Replace** or **Layer**. [Cue settings](/programming/scenes#cue-settings) |
 | **Mode** (fixture) | A fixture's DMX setup: how many channels it uses and in what order. It must match the mode set on the light itself. [Fixture Library](/rig/fixtures#finding-a-fixture) |
+| **Music lane** | A row of the timeline holding songs as audio clips, above the groups' lanes; the music plays with the timeline and the lights follow it. [Music](/programming/timelines#music) |
 | **NOW** | The line in each cue pool column's head: what the stage shows of that family and where it comes from (a cue, a chase's item, **kept** from a stopped cue, or **rest**). It only shows. [The Cue Pool](/programming/scenes#the-cue-pool) |
 | **OFL (Open Fixture Library)** | A free, community-made library of fixture descriptions. Studio has 480 of them built in. [Fixture Library](/rig/fixtures) |
+| **Output delay** | How much later your speakers sound than the browser knows (Bluetooth headphones, some audio interfaces), set in **Preferences → Audio** so the playhead and the lights follow the music as you hear it. [Hearing the music in time](/programming/timelines#hearing-the-music-in-time) |
 | **Park** | Locks a channel at a value above everything else (cues, the programmer, **Clear**) until you unpark it; saved with the show. [Parking a channel](/programming/playback#parking-a-channel) |
 | **Patch** | Telling Studio which lights you have, at which addresses, in which universes. [Patching](/programming/patching) |
 | **Phase** | Where a fixture is on an effect's waveform, in degrees. Spreading phases makes a movement travel across the rig. [Effects](/programming/effects#how-an-effect-moves) |

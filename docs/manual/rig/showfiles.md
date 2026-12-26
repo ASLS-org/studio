@@ -93,11 +93,31 @@ The new show replaces the one kept in Studio (see above).
 If the show uses GDTF fixtures this computer hasn't imported, **Missing fixtures** asks for their
 files first: see [Opening a show with missing fixtures](/rig/fixtures#opening-a-show-with-missing-fixtures).
 
+## Songs in a Show
+
+The songs on the timeline's [music lanes](/programming/timelines#music) aren't stored in the
+showfile: Studio keeps each audio file on this computer, once, however many clips or shows use
+it. The showfile only names it (and knows it by its content, so a renamed copy of the same file is
+still found). Keep your song files with your exported shows.
+
+When a show opens on a computer that doesn't have one of its songs, Studio asks for it, listing
+each missing file:
+
+- **Locate…** picks the file to play: the same song, or another one in its place. You can also
+  drop files on the list: each finds the missing song with the same content, or the same name.
+- **Skip** opens the show without it: its clips stay where they are, silent, striped, until you
+  click one and use **Locate…** in its panel.
+
+Opening the show doesn't mark it unsaved; locating a different file does (its clips now play
+that file).
+
 ## Moving a Show to Another Computer
 
 1. On the first computer: **File → Export Showfile**.
-2. Copy the `.json` file, along with the `.gdtf` files of any imported fixtures.
-3. On the other computer: **File → Load Showfile**, then import the GDTF files when asked.
+2. Copy the `.json` file, along with the `.gdtf` files of any imported fixtures and the song
+   files its timeline plays.
+3. On the other computer: **File → Load Showfile**, then import the GDTF files and locate the
+   songs when asked.
 4. Check the outputs: gateways and routes come with the show, but the other computer's
    network may differ ([Outputs](/rig/outputs#_3-route-a-universe)).
 

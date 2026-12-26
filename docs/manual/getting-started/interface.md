@@ -41,7 +41,7 @@ The bar across the top: menus on the left, the show's name in the middle, the cl
 | --- | --- | --- |
 | **File** | **New Showfile**, **Load Showfile**, **Save Showfile Locally**, **Export Showfile**, **Versions…** | [Showfiles](/rig/showfiles) |
 | **Edit** | **Undo**, **Redo** | [Undo and Redo](#undo-and-redo) |
-| **Preferences** | **Visualizer** (its settings), **Outputs** (gateways and routes to your lights) | [Visualizer](/interface/visualizer/#settings), [Outputs](/rig/outputs) |
+| **Preferences** | **Visualizer** (its settings), **Audio** (the output delay of your speakers), **Outputs** (gateways and routes to your lights) | [Visualizer](/interface/visualizer/#settings), [Hearing the music in time](/programming/timelines#hearing-the-music-in-time), [Outputs](/rig/outputs) |
 | **About** | **Manual** (this manual), **License** (GPL-3.0), **Credits**, **Contact** | |
 
 Open a menu with a click; with one open, moving over another opens it. Each entry shows its
@@ -52,7 +52,7 @@ The **show's name** in the middle gets a `*` when it has changes you haven't sav
 
 | Button | What it does |
 | --- | --- |
-| **BPM**, play state, **TAP TEMPO** | The clock ([Playing a show](/programming/playback#the-clock)) |
+| **BPM**, **Play** / **Pause** / **Stop** and the state, **TAP TEMPO** | The clock ([Playing a show](/programming/playback#the-clock)) |
 | **FADE** | Shown while the console's **Fade master** isn't at **Cue**, with its time (**FADE ½ BAR**); a click puts it back at **Cue** ([Timing changes live](/interface/console#timing-changes-live)) |
 | **RECORD** | Saves what is on stage as scenes ([Recording from the stage](/programming/scenes#recording-from-the-stage)) |
 | **CLEAR** | Gives every value you set by hand back to playback, with how many fixtures hold one ([The programmer](/programming/playback#the-programmer)) |
