@@ -32,8 +32,15 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 │                bars); saved, undoable; while it plays one Live animation starts each lane's
 │                clip chase at a position (`Chase.cue(…, { at, loop })`, `Chase.seek`): no
 │                Quantize, no fade-in from the chase's start; → TempoPoint (at, bpm; ramps
-│                between points, two on a beat jump) sets `Live.bpm` per tick while it plays
-│                (`bpmAt`, `secondsAt`); `Show._bpm` is the saved BPM, `tempoLocked` meanwhile
+│                between points, two on a beat jump; to 0.001 BPM) sets `Live.bpm` per tick
+│                while it plays (`bpmAt`, `secondsAt` / `positionAt`, inverses); `Show._bpm` is
+│                the saved BPM, `tempoLocked` meanwhile; clips sit to `CLIP_GRID` (1/1024 bar);
+│                → MusicLane → AudioClip (file hash, start/length/offset in seconds, gain,
+│                fades, the song's bpm/downbeat/tempoConfirmed; runtime `missing`, `loading`);
+│                `setSongTempo` (Apply) makes the lane follow a song. With music, the audio clock
+│                leads (models/audio/audio.engine.js: `Live.useClock`, the playhead =
+│                `positionAt(heard())`, heard = audio clock − reported latency − `outputDelay`);
+│                `positionNow()` for drawing per frame; `Show.play/pause/stop`, `transport`
 ├─ outputPool   OutputPool → WscGateway (plugins/wsc.connection.js) + DmxRoute (route.model.js)
 └─ Live         live.model.js: singleton clock, BPM, tap tempo, animation pool
 ```

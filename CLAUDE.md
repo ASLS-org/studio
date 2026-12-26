@@ -17,7 +17,7 @@ GPL-3.0. Plain JavaScript (no TypeScript), no test suite.
 | Desktop dist | `npm run dist:mac` / `dist:linux` / `dist:win` |
 | User manual | `npm run docs:manual:serve` (VitePress, `docs/manual`) |
 | Manual preview check | `npm run docs:manual:check` (headless Chrome: previews, demos, anchors) |
-| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, recovery and versions, undo, modes, timeline clips and playback, tempo, main-thread blocks; `--only demo` plays the demo show) |
+| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, recovery and versions, undo, modes, timeline clips and playback, music, tempo, main-thread blocks; `--only demo` plays the demo show) |
 | Spec workflow | `openspec list`, `openspec validate --all` |
 
 Node 18 (`.nvmrc`). Path aliases: `@` → `src/`, `@root` → repo root.
@@ -30,6 +30,9 @@ src/
   singletons/show.singleton.js   the one Show instance (exposed as this.$show)
   models/DMX/             show engine (pure-ish JS classes)  → see models/DMX/CLAUDE.md
   models/fixtures/        fixture profiles: library loader, OFL + GDTF adapters, GDTF store (IndexedDB)
+  models/audio/           the timeline's music: audio store (IndexedDB `asls-audio`: files, peaks,
+                          tempo estimate), engine (Web Audio playback, the clock music leads),
+                          tempo detector
   views/view.state.js     $view: the mode, what's in view, selected and open (ids, memory)
   views/keyboard.js       $keyboard: the one key path (top popup → focused block → shortcuts)
   plugins/router.js       memory router: activities only (`/`, `/visualizer`), no panel routes
