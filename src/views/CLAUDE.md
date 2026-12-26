@@ -10,7 +10,7 @@ views/
     app/app.activity.vue   main shell: loads localStorage or demo showfile, lays out fragments
     app/_popups/           app-level popups (splash, error, Recover Show at startup)
     app/fragments/<area>/  toolbar, rail (modes), patch-bay, group-pool, visualizer, console,
-                           modifiers/{universe,group,chase}
+                           timeline, modifiers/{universe,group,chase}
       _widgets/            widgets scoped to that fragment (modifiers/_widgets: shared by the
                            modifiers, e.g. the cells selector used by universe and scene views)
       _popups/             popups scoped to that fragment
@@ -58,7 +58,7 @@ views/
 - Live values (channel values, cue state/progress, chase playheads, DMX activity) are written by
   playback outside Vue: read them through `views/mixins/live.mixin.js` (`live(value)`), which
   refreshes with `$liveTicker` (25 Hz while playing; `$liveTicker.bump()` after edits).
-- **Modes** (`$view.mode`, `MODES` in `view.state.js`): Program, Console (Timeline later), chosen
+- **Modes** (`$view.mode`, `MODES` in `view.state.js`): Program, Timeline, Console, chosen
   on the rail (`fragments/rail/`, Alt+digit), each lit in its own `color` (never a family's). The mode is the one `$view` value kept on the device
   (`localStorage` `asls.app.mode`), never in the show. `app.activity.vue` keeps one layout tree:
   the visualizer is never unmounted or moved (its WebGL state survives), Program's regions are
@@ -152,6 +152,13 @@ views/
   at Cue (a click resets it). Covered is shown on console keys only (playback decisions
   D1–D10, `openspec/epics/console.md`); the group pool shows waiting chases (a soft icon fade)
   and Release.
+- **The Timeline** (`fragments/timeline/`): the arrangement (`timeline.arrangement.vue`, a lane
+  per group on `uk-timeline`, clips drawn in pixels with an SVG pattern transform, never a
+  stretched viewBox) beside the visualizer, and the clip panel (`timeline.clip.vue`, the chase
+  editor of `$view.clip`) always shown below. Selection is `$view.clipIds` / `selectClips`; lane
+  heights are session-only. `uk-timeline` (`components/uikit/timeline/`) is shared with the chase
+  editor's Sequence: ruler, zoom, sticky heads, playhead (follows, never pulls back a view the
+  operator scrolled away), the stretch after `end` shaded (`--timeline-past-end`).
 - **Sections** are the group pool's master column (`uikit.cue.container.vue`, `master`): a row's
   colour mark and name (a click or right-click emits `section-menu`; the group pool opens
   `_popups/popup.section.vue`), the number's grip moving a section as a list's row

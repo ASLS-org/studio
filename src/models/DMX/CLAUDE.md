@@ -28,6 +28,10 @@ Show (show.model.js, singleton via singletons/show.singleton.js)
 ├─ console      Console (console.model.js) → ConsolePage → ConsoleWidget (kind, target address,
 │                mode, followFade, label, colour, cell rect); saved, undoable; placement checks (fits,
 │                nearestFree)
+├─ timeline     Timeline (timeline.model.js) → Clip (group id, chase uid, start/length/offset in
+│                bars); saved, undoable; while it plays one Live animation starts each lane's
+│                clip chase at a position (`Chase.cue(…, { at, loop })`, `Chase.seek`): no
+│                Quantize, no fade-in from the chase's start
 ├─ outputPool   OutputPool → WscGateway (plugins/wsc.connection.js) + DmxRoute (route.model.js)
 └─ Live         live.model.js: singleton clock, BPM, tap tempo, animation pool
 ```

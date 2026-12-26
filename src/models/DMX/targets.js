@@ -39,6 +39,7 @@ export const TARGET_CATEGORIES = {
   CLOCK: 'clock',
   MASTERS: 'masters',
   ROWS: 'rows',
+  TIMELINE: 'timeline',
   MASTER: 'master',
   CHASES: 'chases',
   CUES: 'cues',
@@ -156,7 +157,7 @@ function groupTargets(group) {
 
 /**
  * The show's targets, in a stable order: each group's (cues, chases, masters), the Master rows,
- * the grand master and DBO, then the clock
+ * the timeline, the grand master and DBO, then the clock
  *
  * @public
  * @param {Object} show the show (reactive, as the app has it)
@@ -175,6 +176,9 @@ function list(show) {
       TARGET_KINDS.TRIGGER,
       { category: TARGET_CATEGORIES.ROWS },
     )),
+    ...(show.timeline ? [target(`${PREFIX}.timeline`, 'Timeline', TARGET_KINDS.TRIGGER, {
+      category: TARGET_CATEGORIES.TIMELINE,
+    })] : []),
     target(`${PREFIX}.sections.go`, 'GO', TARGET_KINDS.TRIGGER, { category: TARGET_CATEGORIES.ROWS }),
     target(`${PREFIX}.sections.back`, 'Back', TARGET_KINDS.TRIGGER, {
       category: TARGET_CATEGORIES.ROWS,
@@ -223,6 +227,9 @@ function locate(show, address) {
   if ((kind === 'cue' || kind === 'chase') && parts.length === 3) {
     const found = findByUid(show, kind, a);
     return found && { part: kind, ...found };
+  }
+  if (kind === 'timeline' && parts.length === 2) {
+    return show.timeline ? { part: 'timeline', item: show.timeline } : null;
   }
   if (kind === 'group' && parts.length === 4
     && ['level', 'isolate', 'blackout', 'release'].includes(b)) {
@@ -349,6 +356,7 @@ const Targets = {
       case 'row':
         show.master.cueRow(at.row);
         break;
+      case 'timeline': at.item.toggle(); break;
       case 'group.isolate': at.group.solo = !at.group.solo; break;
       case 'group.blackout': at.group.disabled = !at.group.disabled; break;
       case 'group.release': at.group.release({ timed: true }); break;
@@ -468,6 +476,7 @@ const Targets = {
           covered: true, coveredBy: row.started.flatMap((c) => coverNames(show, c)),
         });
       }
+      case 'timeline': return state(at.item.playing);
       case 'group.level': return state(at.group.master > 0, at.group.master);
       case 'group.isolate': return state(at.group.solo);
       case 'group.blackout': return state(at.group.disabled);

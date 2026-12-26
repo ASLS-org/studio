@@ -2,13 +2,13 @@
   <button
     class="uikit_button"
     :style="{background: (toggled || filled) && color ? color : 'var(--secondary-dark)' }"
-    :class="{ disabled, toggled, toggleable, square, filled }"
+    :class="{ disabled, toggled, toggleable, square, filled, icon_only: icon && !label }"
     @click.stop="handleClick"
   >
     <uk-icon
       v-if="icon"
       class="uikit_button_icon"
-      :class="{ with_label: !!label }"
+      :class="[{ with_label: !!label }, iconSize && `icon_${iconSize}`]"
       :name="icon"
     />
     <!-- An icon-only button keeps its icon centred -->
@@ -27,6 +27,7 @@
  * @story Toggle {"label":"toggle", "toggleable": true, "value": false}
  * @story Icon {"label":"Icon", "toggleable": true, "value": false, "icon":"new"}
  * @story Filled {"label":"connect", "filled": true, "color": "var(--accent-green)"}
+ * @story SquareIcon {"square": true, "icon": "stop", "iconSize": "xs"}
  */
 export default {
   name: 'UkButton',
@@ -76,6 +77,15 @@ export default {
     icon: {
       type: String,
       default: null,
+    },
+    /**
+     * Opt-in: the icon's size step (`xs`, 10px), for a glyph filling its whole box (stop) beside
+     * one that doesn't (play). Default: `sm`, 14px
+     */
+    iconSize: {
+      type: String,
+      default: null,
+      validator: (v) => v === null || ['xs', 'sm'].includes(v),
     },
   },
   emits: ['update:modelValue', 'click'],
@@ -150,6 +160,12 @@ export default {
   border-radius: 0;
   border: 1px solid var(--secondary-dark)
 }
+/* A square button with an icon only is a square */
+.uikit_button.square.icon_only {
+  width: var(--button-height);
+  min-width: var(--button-height);
+  padding: 0;
+}
 .uikit_button_label {
   display: table-cell;
   vertical-align: middle;
@@ -182,5 +198,9 @@ export default {
   fill: var(--secondary-lighter);
   height:var(--icon-sm)!important;
   width:14px!important
+}
+.uikit_button_icon.icon_xs {
+  height: var(--icon-xs) !important;
+  width: var(--icon-xs) !important;
 }
 </style>

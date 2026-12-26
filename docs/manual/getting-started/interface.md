@@ -7,7 +7,7 @@ map; each region's own page explains it in full.
 | Region | Where | Use it to |
 | --- | --- | --- |
 | [Toolbar](#toolbar) | Top | Open and save shows, set preferences and outputs, run the clock |
-| [Mode rail](#modes) | Left edge | Switch between **Program** and **Console** |
+| [Mode rail](#modes) | Left edge | Switch between **Program**, **Timeline** and **Console** |
 | [Patch Bay](#patch-bay) | Left | Browse universes and their fixtures |
 | [Group Pool](#group-pool) | Middle | See groups and their chases, start chases and sections |
 | [Visualizer](#visualizer) | Right | Watch the rig in 3D |
@@ -17,11 +17,13 @@ map; each region's own page explains it in full.
 
 The thin column of icons down the left edge is the **mode rail**. Each mode lays the window out
 for one job; click an icon to switch, or press its keys. Its name and keys show when you rest the
-pointer on it, and the current mode is lit in its own colour (Program green, Console violet).
+pointer on it, and the current mode is lit in its own colour (Program green, Timeline amber,
+Console violet).
 
 | Mode | Keys | The window shows |
 | --- | --- | --- |
 | **Program** | <kbd>Alt</kbd>+<kbd>1</kbd> | The toolbar, the patch bay, the group pool, the visualizer and the modifier strip: the regions on this page |
+| **Timeline** | <kbd>Alt</kbd>+<kbd>2</kbd> | Your show's [timeline](/programming/timelines) next to the visualizer, the clip panel below them |
 | **Console** | <kbd>Alt</kbd>+<kbd>3</kbd> | Your show's [console](/interface/console) next to the visualizer, both at full height |
 
 Switching never stops what plays, and never changes what you picked: back in **Program**, the
@@ -111,7 +113,7 @@ make it taller or shorter.
 | --- | --- | --- |
 | A universe or a fixture | Universe settings and output, its fixture pool, the fixture's settings, position and controls | [Patching fixtures](/programming/patching) |
 | A group | Group settings, its fixture pool, its cue pool, and the selected cue's widgets | [Groups](/programming/groups), [Scenes](/programming/scenes), [Effects](/programming/effects) |
-| A chase | Chase settings and its timeline | [Chases](/programming/chases) |
+| A chase | Chase settings and its Sequence | [Chases](/programming/chases) |
 
 Each universe and each group remembers what you selected in it until you close Studio: go back to
 a group and its cue and fixtures are still selected, go back to a universe and its fixture and

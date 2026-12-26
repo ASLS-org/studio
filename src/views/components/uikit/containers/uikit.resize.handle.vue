@@ -3,6 +3,7 @@
     class="uikit_resize_handle"
     :class="[axis, { dragging }]"
     @pointerdown="start"
+    @dblclick="$emit('reset')"
   />
 </template>
 
@@ -10,7 +11,9 @@
 /**
  * @component ResizeHandle A border that resizes a neighbouring element: drag it anywhere along its
  *   length. Place it right after the element it resizes (on its right edge with `axis="x"`, below
- *   it with `axis="y"`). The element's own min/max width or height still apply.
+ *   it with `axis="y"`). The element's own min/max width or height still apply. Opt-in `size`:
+ *   the caller owns the size (the timeline's lanes): the handle only emits `resize` with the size
+ *   at the drag's start plus the pointer's travel, and `reset` on a double-click
  * @namespace uikit/containers
  * @story Horizontal {"axis":"x"}
  */
@@ -35,8 +38,16 @@ export default {
       type: [Object, Function],
       default: null,
     },
+    /**
+     * Opt-in: the size (px) the caller keeps: the handle writes no style, `resize` tells the new
+     * one (never below 0; the caller applies its own limits)
+     */
+    size: {
+      type: Number,
+      default: null,
+    },
   },
-  emits: ['resize'],
+  emits: ['resize', 'reset'],
   data() {
     return {
       /**
@@ -64,14 +75,15 @@ export default {
      * @param {PointerEvent} e pointerdown event
      */
     start(e) {
-      const el = this.element();
-      if (!el || e.button !== 0) return;
+      const controlled = this.size !== null;
+      const el = controlled ? null : this.element();
+      if ((!el && !controlled) || e.button !== 0) return;
       e.preventDefault();
-      const rect = el.getBoundingClientRect();
+      const rect = el ? el.getBoundingClientRect() : null;
       this.drag = {
         el,
         from: this.axis === 'x' ? e.clientX : e.clientY,
-        size: this.axis === 'x' ? rect.width : rect.height,
+        size: rect ? rect[this.axis === 'x' ? 'width' : 'height'] : this.size,
       };
       this.dragging = true;
       // Keep the resize cursor while the pointer runs ahead of the border
@@ -90,6 +102,10 @@ export default {
       if (!this.drag) return;
       const { el, from, size } = this.drag;
       const delta = (this.axis === 'x' ? e.clientX : e.clientY) - from;
+      if (!el) {
+        this.$emit('resize', Math.max(0, size + delta));
+        return;
+      }
       el.style[this.axis === 'x' ? 'width' : 'height'] = `${Math.max(0, size + delta)}px`;
       /**
        * The element was resized

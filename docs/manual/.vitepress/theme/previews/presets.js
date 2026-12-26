@@ -655,7 +655,7 @@ const PRESETS = {
   },
   'timeline-add': {
     // The Story chase plays; a Sunset item is added in bar 1 over Warm wash, then removed
-    title: 'Timeline',
+    title: 'Sequence',
     width: 760,
     componentWidth: 760,
     height: STRIP,

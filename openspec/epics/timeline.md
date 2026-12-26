@@ -2,10 +2,11 @@
 
 Branch: `epic/timeline` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-14):** planned. Proposals are written for units 1 to 5. The epic starts once
-`epic/console` (`openspec/epics/console.md`) is in `develop`, because its mode switch and control
-targets come first. Each unit refines its specs, design and tasks on its own branch, starting with
-screen mockups.
+**Status (2026-12-25):** unit 1 (`add-timelines`) is archived on `feat/add-timelines` (reviewed
+in four rounds; `app:check` `timeline`, `modes`, `demo` and `undo` run). Units 2 to 5 are
+proposals; where they say "each timeline", read the show's one timeline (each unit refines its
+proposal when it starts). Unit 2's proposal stores positions in seconds: unit 1 stores them in
+bars, so its design settles the open question below.
 
 ## Goal
 
@@ -26,9 +27,9 @@ Ableton's session view.
   timecode are plain time, not bars. A single tempo per timeline was rejected because it can't
   hold a set of songs. Warping audio to the grid was rejected as a large DSP job that a lighting
   show rarely needs.
-- **Several timelines in a pool**, one playing at a time, as in grandMA or Eos timecode shows
-  (Intro, Song 1, Song 2…). Each timeline is a control target (GO from a console pad, later
-  started by timecode). A fully timecoded show is a pool with one timeline.
+- **One timeline per show** (revised in unit 1, replacing a pool of timelines): it holds the
+  whole running order, one lane per group, and is one control target (`lighting.timeline`: GO
+  from a console key, later started by timecode).
 - **A whole-screen mode** (Timeline) with the visualizer, from the console epic's
   `add-app-modes`.
 - **Hand-fired cues merge by the families rules** while a timeline plays. The timeline keeps
@@ -53,11 +54,11 @@ Ableton's session view.
 
 | # | Change | Content | Status |
 |---|---|---|---|
-| 1 | `add-timelines` | Timeline mode: a pool of timelines, group lanes, chase clips (place, move, trim, loop, offset), transport, playback from any position (spike 1); timelines become control targets | Proposed |
-| 2 | `add-tempo-lane` | Tempo changes along each timeline drive the show's tempo while it plays; bar grid follows | Proposed |
+| 1 | `add-timelines` | Timeline mode: the show's timeline, group lanes, chase clips (place, move, trim, loop, offset), transport, playback from any position (spike 1); the timeline is a control target | Archived 2026-12-25 |
+| 2 | `add-tempo-lane` | Tempo changes along the timeline drive the show's tempo while it plays; bar grid follows | Proposed |
 | 3 | `add-timeline-audio` | Music lanes and audio clips with waveforms, audio stored on the device, missing audio, the audio clock leading (spike 2) | Proposed |
 | 4 | `add-camera-lane` | Camera keyframes (position, target, field of view) followed while the timeline plays; Follow | Proposed |
-| 5 | `add-timecode-out` | Timecode start and frame rate per timeline; `STREAM_TIMECODE` sent through a gateway (MTC, Art-Net, OSC). Replaces the outbound half of show-control unit 9 | Proposed |
+| 5 | `add-timecode-out` | The timeline's timecode start and frame rate; `STREAM_TIMECODE` sent through a gateway (MTC, Art-Net, OSC). Replaces the outbound half of show-control unit 9 | Proposed |
 
 ## Order and dependencies
 
@@ -66,15 +67,22 @@ Ableton's session view.
 - Each unit runs lint and its own `app:check` scenarios. The full `app:check` and
   `docs:manual:check` run once on the epic branch before it goes into `develop`.
 
+## Settled in unit 1 (review 2026-12-24)
+
+- **Names:** the mode is **Timeline**; the chase editor's panel became **Sequence**.
+- **Look:** Ableton's arrangement, in the uikit: lanes fill the height (56 px least, resizable one
+  by one for the session), toned-down clips (one tint, sticky names), labelled Play and Stop at
+  the header's right, the clip panel always shown (idle without a clip) so the visualizer never
+  resizes. Past its end a timeline is shaded, not striped.
+- **Editing:** a selection moves together; box selection, nudges, Ctrl+A, Ctrl+D. Dropping a
+  Master row as a block (**add section**) was built and removed as unclear.
+- **Playback:** the timeline stops at its end, playhead back to the start. Following turns the
+  page but never pulls back a view the operator scrolled away.
+- **Undo:** one step per gesture (a drop, a nudge, a popup's OK).
+
 ## Open questions (settled when a unit is refined)
 
-- **The mode's name.** The chase editor is already called a timeline in the app and the manual
-  ("A chase plays a group's cues on a timeline"). Should the new mode be renamed (Arrangement,
-  Show, Sequence), or should the chase editor be?
 - When a tempo change moves, do clips keep their time (bars shift) or their bar (clips shift)?
-- Can a Master row be dropped as a block (each group's chase from that row onto its lane)?
-- Does a timeline stop at its end, loop, or go on to the next timeline?
-- Undo for clip drags: one step per drop.
 
 ## Candidates (not planned yet)
 

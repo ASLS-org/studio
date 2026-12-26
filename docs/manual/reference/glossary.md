@@ -11,12 +11,13 @@ The terms this manual uses, in alphabetical order.
 | **BPM** | Beats per minute: the show's tempo, set in the toolbar or with **Tap Tempo**. [Timing](/concepts/timing) |
 | **Cell** | A repeated part of a fixture with its own channels: a pixel of a bar, a head of a multi-head fixture. Scenes and effects can treat each cell on its own. [Fixture Library](/rig/fixtures#cells) |
 | **Channel** | One controllable value of a fixture (a dimmer, a colour, pan), sent as a number from 0 to 255. Each channel takes one address. [Patching](/programming/patching#channels) |
-| **Chase** | A timeline of a group's cues, measured in bars: each cue item plays a cue from a point, for a length. [Chases](/programming/chases) |
+| **Chase** | A sequence of a group's cues, measured in bars: each cue item plays a cue from a point, for a length. [Chases](/programming/chases) |
 | **Clear** | Empties the [programmer](/programming/playback#the-programmer): the channels go back to what playback gives them, at once. Parked channels stay. |
 | **Console** | Your show's own control surface: pages of buttons, faders and knobs on a grid, each one playing a target. A mode of its own. [The Console](/interface/console) |
 | **Covered** | Playing, but showing nothing: what you pressed after it holds its families on every fixture it reaches. A covered chase runs on underneath and shows again when that stops; a press on a covered key stops it like any other. [What plays together](/concepts/timing#what-plays-together) |
 | **Cue** | Something a group does: a scene or an effect, kept in the group's cue pool. [Show structure](/concepts/#cue) |
-| **Cue item** | One entry on a chase's timeline: a cue, where it starts and how long it lasts. [Chases](/programming/chases#the-timeline) |
+| **Clip** | A chase placed on the timeline, on its group's lane: where it starts, how long it plays (looping the chase or cutting it) and where in the chase it begins. [The Timeline](/programming/timelines#lanes-and-clips) |
+| **Cue item** | One entry on a chase's Sequence: a cue, where it starts and how long it lasts. [Chases](/programming/chases#the-sequence) |
 | **DBO** | Dead blackout: the Sections column's **Blackout**. Every level goes dark at once without moving the grand master; parked channels stay. [Grand Master and DBO](/programming/playback#grand-master-and-dbo) |
 | **DMX (DMX512)** | The standard language of stage lights: 512 values per universe, sent many times a second. [How Studio works](/introduction/overview) |
 | **Effect** | A cue that moves channels along a waveform between a minimum and a maximum, offset from fixture to fixture. [Effects](/programming/effects) |
@@ -34,8 +35,9 @@ The terms this manual uses, in alphabetical order.
 | **Hold** | A console button's mode where it acts while you hold it and acts back when you let go: a cue plays while held. [The Console](/interface/console#playing-the-console) |
 | **Isolate** | A group button: while any group is isolated, only isolated groups' playback is sent. [Group Controls](/programming/playback#group-controls) |
 | **Kept** | A colour, aim or beam the fixtures keep as it was when its cue stopped, until another cue takes that family; NOW reads "kept:" and the cue, whose row keeps its fill where it stopped. [The Cue Pool](/programming/scenes#the-cue-pool) |
+| **Lane** | A row of the timeline: one per group, holding that group's clips. [The Timeline](/programming/timelines#lanes-and-clips) |
 | **Layer** | A cue **Mode**: the cue plays over the cue it takes over and gives it back when stopped, fading in from it and back into it. [What plays together](/concepts/timing#what-plays-together) |
-| **Mode** (app) | How the window is laid out for one job, **Program** or **Console**, chosen on the mode rail at the left edge. [Modes](/getting-started/interface#modes) |
+| **Mode** (app) | How the window is laid out for one job, **Program**, **Timeline** or **Console**, chosen on the mode rail at the left edge. [Modes](/getting-started/interface#modes) |
 | **Mode** (cue) | What a cue does to the cue it takes over: **Replace** or **Layer**. [Cue settings](/programming/scenes#cue-settings) |
 | **Mode** (fixture) | A fixture's DMX setup: how many channels it uses and in what order. It must match the mode set on the light itself. [Fixture Library](/rig/fixtures#finding-a-fixture) |
 | **NOW** | The line in each cue pool column's head: what the stage shows of that family and where it comes from (a cue, a chase's item, **kept** from a stopped cue, or **rest**). It only shows. [The Cue Pool](/programming/scenes#the-cue-pool) |
@@ -56,10 +58,12 @@ The terms this manual uses, in alphabetical order.
 | **sACN** | Another protocol for DMX over a network (E1.31). Not sent by the bundled gateway yet. [Outputs](/rig/outputs#what-s-verified) |
 | **Scene** | A cue that brings channels to set values, with a fade. [Scenes](/programming/scenes) |
 | **Section** | A row of the group pool: one chase per group started together, named and coloured in the Sections column; in order, your show's running order. [Sections](/programming/playback#sections) |
+| **Sequence** | The chase view's lanes of cue items along bars, where a chase is edited. [Chases](/programming/chases#the-sequence) |
 | **Showfile** | A show saved as a file (`.json`): everything you programmed, for the web and desktop versions. [Showfiles](/rig/showfiles) |
 | **Snap** | A console key: while held, the **Fade master** acts as 0, so the looks you switch change at once. [Timing changes live](/interface/console#timing-changes-live) |
 | **Spread** | Values spaced evenly across several fixtures, in the order you picked them: beams fanning along a path, a colour gradient, rising dimmers. [Spreading values](/programming/playback#spreading-values) |
-| **Target** | What a console widget plays: a cue, a chase, a section, GO or Back, a group's knob, Isolate or Blackout, the grand master, DBO, Play/Pause, Tap or the BPM. [The Console](/interface/console#playing-the-console) |
+| **Target** | What a console widget plays: a cue, a chase, a section, GO or Back, a group's knob, Isolate or Blackout, the grand master, DBO, Play/Pause, Tap, the BPM or the timeline. [The Console](/interface/console#playing-the-console) |
+| **Timeline** | The show arranged along time: each group's chases placed as clips on its lane, played the same way every time. A mode of its own. [The Timeline](/programming/timelines) |
 | **Undo step** | One change **Edit → Undo** takes back: a gesture, such as a drag, a field, a delete or a popup's **OK**. [Undo and Redo](/getting-started/interface#undo-and-redo) |
 | **Universe** | A block of 512 DMX channels, sent through one output. [Show structure](/concepts/#universe) |
 | **Version** | A copy of the show Studio keeps on this computer each time you save, also when you discard unsaved changes or restore another version: the last ten per show, in **File → Versions…**. [Versions](/rig/showfiles#versions) |

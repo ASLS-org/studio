@@ -62,7 +62,8 @@ change touches: the pages are what the proposal's **Manual** line names, and the
 | `F/modifiers/_widgets/modifier.presets.vue`, `modifier.popup.preset.vue`, `V/utils/presets.js`, `M/DMX/palette.model.js`, `palette.pool.model.js`, `palettes.js` (presets in the colour picker and Pan/Tilt, links, Record's link, aimed Home / Down / Audience in the demo and blank showfiles) | `programming/palettes` (Presets), `programming/patching#color-picker`, `programming/scenes`, `reference/glossary` | `fixture-color`, `fixture-pantilt` |
 | `F/modifiers/group/group.scene.modifier.fragment.vue`, `group.scene.modifier.widget.*`, `F/modifiers/_widgets/modifier.widget.curve.vue`, `M/DMX/scene.model.js`, `fade.model.js` | `programming/scenes`, `programming/effects` (effect fades) | `scene-modifier`, `scene-curve`, `effect-fade` |
 | `F/modifiers/group/group.effect.modifier.fragment.vue`, `group.effect.modifier.widget.*`, `group.effect.modifier.popup.channels.vue`, `M/DMX/effect*.model.js` | `programming/effects` | `effect-wave`, `effect-channel-add`, `effect-pantilt-scope`, `effect-colour-scope`, `effect-fade` |
-| `F/modifiers/chase/`, `M/DMX/chase*.model.js`, `cue.item*.model.js`, `V/utils/chase.outcome.js` (lanes by family, who holds what) | `programming/chases` (The Timeline, Who Holds What) | `chase-modifier`, `timeline-add` |
+| `F/modifiers/chase/`, `M/DMX/chase*.model.js`, `cue.item*.model.js`, `V/utils/chase.outcome.js` (lanes by family, who holds what) | `programming/chases` (The Sequence, Who Holds What) | `chase-modifier`, `timeline-add` |
+| `F/timeline/` (arrangement, transport, position, clip panel, `_popups/timeline.popup.add.vue`), `M/DMX/timeline.model.js`, `src/views/components/uikit/timeline/` (`uk-timeline`, shared with the Sequence) | `programming/timelines`, `concepts/index#timeline`, `getting-started/interface#modes`, `reference/shortcuts#timeline`, `reference/glossary` (Clip, Lane, Sequence, Timeline) | `timeline-add`, `chase-modifier` (the Sequence) |
 | `M/DMX/live.model.js`, `src/worker.js` (BPM, bars, quantize, play/pause) | `concepts/timing`, `programming/playback` | `chase-play`, `master-row` |
 | `M/DMX/claims.js`, `M/DMX/families.js`, `M/DMX/channel.model.js`, `V/utils/cue.families.js`, `V/utils/cue.previews.js`, `V/utils/cue.now.js`, `src/views/components/uikit/cues/uikit.cue.picture.vue` (families, last press per fixture, every layer blends, proportional reversals, Replace and Layer, rest and kept, flashes, on stage and blind, the cue pool columns, NOW, chip pictures and value lines) | `concepts/timing` (What Plays Together), `concepts/index` (Cue), `programming/playback`, `programming/scenes` (Creating a Cue, Cue Settings), `programming/effects` (Fading in and out), `programming/chases` (When an item ends), `getting-started/first-show`, `reference/glossary`, `reference/limitations` | `group-cuepool`, `cuepool-add`, `cue-settings` |
 | `M/DMX/programmer.js`, `V/utils/channel.source.js`, the universe fragment's write handlers, `Fixture.park` (the programmer, Clear, Park, each channel's source colour) | `programming/playback` (The Programmer), `programming/patching` (Trying a Fixture), `concepts/timing`, `reference/shortcuts`, `reference/glossary` | `fixture-channels` |
@@ -184,7 +185,7 @@ mode) on the `--primary-light` page; headings follow a 36/24/18/15/12/11px scale
   as an illustration (`theme/components/`).
 - **Global components** (`theme/index.js`): every `uk-*`, `<Video src>` (unused, kept for a
   future need), `<StudioFrame>`, `<LivePreview preset>`, `<ResourceLink to>`, `<HomeStory>`,
-  `<ShowMap>`, `<SceneFade>`, `<EffectWave>`, `<CellsBar>`.
+  `<ShowMap>`, `<SceneFade>`, `<EffectWave>`, `<CellsBar>`, `<TimelineLanes>`.
 
 ### Live previews
 
@@ -248,7 +249,9 @@ Flows to watch rather than try are **demos**: a cursor plays them on the real co
   showfile (structure, what owns what); `<SceneFade />` animates a scene's fade (on a dark
   stage vs over Warm wash, → Sunset); `<EffectWave />` animates the four heads on a waveform with
   Waveform / Phase stop / Direction switches; `<CellsBar />` a 12-cell pixel bar (scene per cell,
-  effect over cells vs over fixtures), since the demo rig has no cells. Diagrams, not pictures of
+  effect over cells vs over fixtures), since the demo rig has no cells; `<TimelineLanes />` three
+  lanes of clips under a running playhead (each lane plays the clip under it; a ruler click
+  seeks), since the manual's demo show has a single group. Diagrams, not pictures of
   the app: tokens and fonts only, animate only on screen, still for reduced motion.
 - **Demo show rules**: the demo show is the home page's rig (see below), so the manual and the
   hero tell one story. Cue and group colours come from Studio's palette (the accent tokens), never

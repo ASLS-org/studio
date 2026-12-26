@@ -36,6 +36,7 @@ const PAGE_ICONS = {
   '/programming/effects': 'wave',
   '/programming/chases': 'line',
   '/programming/playback': 'control',
+  '/programming/timelines': 'animation',
   '/interface/console': 'knob',
   '/rig/fixtures': 'movinghead',
   '/rig/outputs': 'connections',

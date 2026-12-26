@@ -19,8 +19,11 @@ context: |
     with frequency, phase and spread). Trigger style toggle or temporary; loop or one-shot.
     Made for a family (Intensity, Colour, Position, Beam, or Custom); mode Replace or Layer;
     priority 0-200. A group plays one cue per family at a time (playback capability).
-  - Chase: a bar-grid timeline of cue items per group, with quantize, BPM sync, loop or one-shot.
+  - Chase: a bar-grid sequence of cue items per group (edited in its Sequence), with quantize, BPM
+    sync, loop or one-shot.
   - Master: triggers chase rows across groups.
+  - Timeline: one per show, played in the Timeline mode; a lane per group holding clips (a chase
+    placed with a start, a length and an offset, in bars).
   - Live: the global clock (BPM, tap tempo, play/pause/stop) driving every animation.
   - Output: a WSC gateway (connection, saved as `outputs`) and DMX routes (a universe sent
     through a gateway with a protocol, interface, destination and universe number).
@@ -62,7 +65,7 @@ rules:
   specs:
     - "Capabilities are organised by product area. Reuse these paths before inventing new ones:
       patching, fixtures, grouping, scenes, palettes, effects, chases, playback, live-engine, master,
-      showfile, undo-redo, output-wsc, visualizer, desktop-app, uikit."
+      showfile, undo-redo, output-wsc, visualizer, desktop-app, uikit, timeline."
     - Requirements describe user-observable behaviour (what the operator sees or the hardware
       receives), not class or file names.
     - Use DMX/show terms from the context vocabulary consistently. Give units (bars, BPM, DMX 0-255,

@@ -123,16 +123,21 @@ export default {
   shared variable because another component happens to use the same number.
 - **Resizable areas** use `<uk-resize-handle axis="x|y" />` placed right after the element it
   resizes (its right border, or the border below it); the element's own min/max apply. Never use
-  CSS `resize` (corner grip only).
+  CSS `resize` (corner grip only). With `size` (opt-in) the caller keeps the size: the handle
+  writes no style, emits `resize(px)`, and `reset` on a double-click (the Timeline's lanes).
 - **Cut text** scrolls on hover by itself (`views/utils/overflow.scroll.js`, installed in
   `main.js`): just let the text overflow with `overflow: hidden` (plus `text-overflow: ellipsis`).
 - **Idle surfaces** (empty or resting areas: empty lists, the modifier strip, the group pool)
   use `background: var(--primary-light) var(--idle-stripes);` (or their own base colour). Don't
-  copy the gradient.
+  copy the gradient. A timeline past its end isn't idle: its rows go on under
+  `--timeline-past-end` (`uk-timeline`'s `end`).
 - **Popups** (`uk-popup`) attach to the injected `popupHost` when a parent provides one (the
   manual's previews), else to the body; don't append popups to `document.body` yourself.
   Extra footer buttons go in its `#actions` slot (left of the footer, e.g. Arrange's *Apply*);
   *OK* is the one light button, every other `uk-button` is `--secondary-dark`.
+- **Icon buttons**: `uk-button square` with an `icon` and no `label` is a `--button-height`
+  square; `icon-size="xs|sm"` (opt-in) shrinks a glyph that fills its box (the stop square).
+  Header actions stay labelled (Visualizer, Console, Timeline headers).
 - **Coloured actions** (`uk-button filled`, opt-in) always show their `color`, text in
   `--on-color-text`: for an action whose colour carries meaning (Outputs: Connect green,
   Disconnect red). Other buttons stay grey until toggled.
