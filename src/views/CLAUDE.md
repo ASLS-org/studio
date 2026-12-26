@@ -161,7 +161,15 @@ views/
   operator scrolled away), the stretch after `end` shaded (`--timeline-past-end`), and an optional
   sticky `band` under the ruler: the tempo lane (`timeline.tempo.vue`, an SVG envelope of tempo
   points, its scale fitted and frozen while dragging). The toolbar locks BPM and Tap while
-  `$show.tempoLocked` (read live).
+  `$show.tempoLocked` (read live). Music lanes are rows above the group lanes
+  (`timeline.music.vue`: each audio clip's waveform drawn in row pixels over the stretch in
+  `uk-timeline`'s `view` slot prop only; the file being imported shown with its step), an audio
+  clip opens `timeline.audio.vue` in the clip panel (its Waveform's lines on whole measured
+  pixels, never a stretched viewBox). `grid-over` draws the grid over clips; gestures snap to the
+  finest lines drawn (`utils/snap.js`, `GRID_SPACING` shared with `uk-timeline`); playheads move
+  themselves each frame (a transform, no render) from `timeline.positionNow()`. Play / Pause /
+  Stop are the toolbar's (`$show.transport`); Preferences → Audio (`popup.audio.vue`) sets the
+  output delay; `app/_popups/popup.missing.audio.vue` asks for missing songs on load.
 - **Sections** are the group pool's master column (`uikit.cue.container.vue`, `master`): a row's
   colour mark and name (a click or right-click emits `section-menu`; the group pool opens
   `_popups/popup.section.vue`), the number's grip moving a section as a list's row

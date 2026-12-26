@@ -13,9 +13,9 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, camera, outline, timing, smooth, fuzz, modes, timeline, tempo, demo (rows,
- *            colours, camera, outline, timing, smooth, fuzz, timeline, tempo and demo open the
- *            real demo show, the others the test show)
+ *            colours, camera, outline, timing, smooth, fuzz, modes, timeline, music, tempo, demo
+ *            (rows, colours, camera, outline, timing, smooth, fuzz, timeline, music, tempo and demo
+ *            open the real demo show, the others the test show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -24,6 +24,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer-core';
@@ -8114,16 +8115,18 @@ SCENARIOS.timeline = async (page) => {
       arrangement: visible('.arrangement'),
       patchBay: visible('.patch_bay'),
       idle: visible('.timeline_clip_empty'),
-      lanes: document.querySelectorAll('.arrangement_lane').length,
+      lanes: document.querySelectorAll('.arrangement_lane:not(.music)').length,
       groups: show.timeline.groups.length,
+      music: document.querySelectorAll('.arrangement_lane.music').length,
       drawn: document.querySelectorAll('.arrangement_clip').length,
       clips: show.timeline.clips.length,
     };
   });
   check(
-    'the demo opens in Timeline: a lane per group with every clip, the clip panel idle, the show saved',
+    'the demo opens in Timeline: a lane per group with every clip and an empty Music 1, the clip panel idle, the show saved',
     opened.saved && opened.arrangement && !opened.patchBay && opened.idle
-      && opened.lanes === opened.groups && opened.drawn === opened.clips && opened.clips > 0,
+      && opened.lanes === opened.groups && opened.music === 1
+      && opened.drawn === opened.clips && opened.clips > 0,
     opened,
   );
 
@@ -8133,7 +8136,8 @@ SCENARIOS.timeline = async (page) => {
     const { show } = window.__check;
     const { timeline } = show;
     const lane = timeline.groups.findIndex((g) => g.id === id);
-    const el = document.querySelectorAll('.arrangement_lane')[lane].querySelector('.arrangement_clip');
+    const el = document.querySelectorAll('.arrangement_lane:not(.music)')[lane]
+      .querySelector('.arrangement_clip');
     const clip = timeline.clipsOf(id).slice().sort((a, b) => a.start - b.start)[0];
     const r = el.getBoundingClientRect();
     const box = (e) => {
@@ -8277,13 +8281,14 @@ SCENARIOS.timeline = async (page) => {
     });
     return { playing: timeline.playing, position: timeline.position, wrong };
   });
+  // The toolbar's transport: Play, Pause, Stop, each lit in its state
   const transport = (label) => page.evaluate((l) => {
-    const b = [...document.querySelectorAll('.timeline_transport .uikit_button')]
-      .find((e) => e.textContent.trim() === l);
-    const r = b.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2, lit: b.classList.contains('toggled') };
+    const icon = document.querySelector(`.transport_container .play_state_icon.${{ Play: 'playing', Pause: 'paused', Stop: 'stopped' }[l]}`);
+    const r = icon.closest('.transport_button').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, lit: icon.classList.contains('lit') };
   }, label);
   let play = await transport('Play');
+  const startAt = await page.evaluate(() => window.__check.show.timeline.position);
   await page.evaluate((l) => window.__check.step(l), 'Play');
   await page.mouse.click(play.x, play.y);
   await wait(2000);
@@ -8325,14 +8330,448 @@ SCENARIOS.timeline = async (page) => {
     };
   }, HISTORY);
   check(
-    'Stop stops every chase and takes the playhead back to the start; playing is no undo step and keeps the show saved',
-    !stopped.playing && stopped.position === 0 && !after.playing.length && after.saved
+    'Stop stops every chase and takes the playhead back to where Play started; playing is no undo step and keeps the show saved',
+    !stopped.playing && stopped.position === startAt && !after.playing.length && after.saved
       && after.steps === base.steps,
-    { stopped, after },
+    { startAt, stopped, after },
   );
 
   const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
   check(`no gesture blocks the main thread over ${MAX_BLOCK_MS} ms`, !blocks.length, blocks.join('; ') || 'none');
+  await page.evaluate(() => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
+  });
+};
+
+/**
+ * Writes a test song: a 16-bit mono WAV at 44.1 kHz, 120 BPM, its first downbeat 0.5 s in, kicks
+ * on beats 1 and 3, snares on 2 and 4, hats on eighths, a chord a bar
+ * @param {Number} seconds its length
+ * @returns {String} its path (in the system's temporary folder)
+ */
+function writeSong(seconds) {
+  const rate = 44100;
+  const n = Math.floor(seconds * rate);
+  const out = new Float32Array(n);
+  let seed = 7;
+  const noise = () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647) * 2 - 1; };
+  const hit = (t0, kind, amp) => {
+    const s0 = Math.floor(t0 * rate);
+    const len = Math.floor({ kick: 0.35, snare: 0.25, hat: 0.06 }[kind] * rate);
+    for (let i = 0; i < len && s0 + i < n; i += 1) {
+      const t = i / rate;
+      let x;
+      if (kind === 'kick') x = Math.sin(2 * Math.PI * (50 + 110 * Math.exp(-t * 35)) * t) * Math.exp(-t * 8);
+      else if (kind === 'snare') x = (noise() * 0.7 + Math.sin(2 * Math.PI * 190 * t) * 0.3) * Math.exp(-t * 16);
+      else x = noise() * Math.exp(-t * 70) * 0.5;
+      out[s0 + i] += x * amp;
+    }
+  };
+  for (let bar = 0; 0.5 + bar * 2 < seconds; bar += 1) {
+    const t0 = 0.5 + bar * 2;
+    [0, 2].forEach((b) => hit(t0 + b * 0.5, 'kick', 0.9));
+    [1, 3].forEach((b) => hit(t0 + b * 0.5, 'snare', 0.6));
+    for (let h = 0; h < 8; h += 1) hit(t0 + h * 0.25, 'hat', 0.35);
+    // A chord a bar, changing each bar, as songs do (the downbeat is where it changes)
+    const f = [110, 98, 130.8, 87.3][bar % 4];
+    const s0 = Math.floor(t0 * rate);
+    for (let i = 0; i < 2 * rate && s0 + i < n; i += 1) {
+      const u = i / rate;
+      out[s0 + i] += Math.min(1, u / 0.4) * 0.12 * (Math.sin(2 * Math.PI * f * u)
+        + 0.6 * Math.sin(3 * Math.PI * f * u) + 0.4 * Math.sin(4.02 * Math.PI * f * u));
+    }
+  }
+  const bytes = Buffer.alloc(44 + n * 2);
+  bytes.write('RIFF', 0); bytes.writeUInt32LE(36 + n * 2, 4); bytes.write('WAVE', 8);
+  bytes.write('fmt ', 12); bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20);
+  bytes.writeUInt16LE(1, 22); bytes.writeUInt32LE(rate, 24); bytes.writeUInt32LE(rate * 2, 28);
+  bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34); bytes.write('data', 36);
+  bytes.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i += 1) {
+    bytes.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(out[i] * 14000))), 44 + i * 2);
+  }
+  const file = path.join(os.tmpdir(), 'asls-check-song.wav');
+  fs.writeFileSync(file, bytes);
+  return file;
+}
+
+/**
+ * Music (models/audio, the timeline's music lanes) on the real demo show: lanes added, renamed,
+ * deleted and undone; a song imported from the lane's + with its waveform and estimated tempo;
+ * each clip gesture and key one undo step; Apply lining its bars up with the timeline's; playing
+ * with a seek, a pause and Stop on the audio clock; saved and reopened; its file missing,
+ * skipped, then located from the clip panel
+ */
+SCENARIOS.music = async (page) => {
+  const SONG = writeSong(24);
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'timeline');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await new Promise((done) => {
+      const req = indexedDB.deleteDatabase('asls-audio');
+      req.onsuccess = done; req.onerror = done; req.onblocked = done;
+    });
+  });
+  await restart(page);
+  const HISTORY = '/src/models/DMX/history.js';
+  const STORE = '/src/models/audio/audio.store.js';
+  const ENGINE = '/src/models/audio/audio.engine.js';
+  const history = () => page.evaluate(async (file) => {
+    const H = (await window.__check.module(file)).default;
+    return { steps: H.undoStack.length, label: H.undoStack[H.undoStack.length - 1]?.label || null };
+  }, HISTORY);
+  const undo = (n) => page.evaluate(async (file, k) => {
+    const H = (await window.__check.module(file)).default;
+    for (let i = 0; i < k; i += 1) H.undo();
+  }, HISTORY, n);
+  const centre = (sel, match) => page.evaluate((s, m) => {
+    const re = m && new RegExp(m, 'i');
+    const el = [...document.querySelectorAll(s)].find((e) => e.offsetParent
+      && (!re || re.test(e.textContent) || re.test(e.title || '')));
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, sel, match);
+  const clickOn = async (sel, match) => {
+    const at = await centre(sel, match);
+    if (!at) throw new Error(`nothing to click: ${sel} ${match || ''}`);
+    await page.mouse.click(at.x, at.y);
+    await wait(SETTLE_MS);
+  };
+  const drag = async (from, dx) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i += 1) {
+      await page.mouse.move(from.x + (dx * i) / 8, from.y);
+      await wait(20);
+    }
+    await page.mouse.up();
+    await wait(300);
+  };
+  const lanes = () => page.evaluate(() => window.__check.show.timeline.musicLanes
+    .map((l) => l.name));
+
+  // Lanes: added from the header, renamed with a double-click, deleted while empty; the last one
+  // stays; each one undo step
+  const base = await history();
+  await clickOn('.arrangement .uikit_button', 'music lane');
+  const added = await lanes();
+  const names = await page.evaluate(() => [...document.querySelectorAll('.arrangement_head.music .arrangement_head_name')]
+    .map((h) => {
+      const r = h.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }));
+  await page.mouse.click(names[1].x, names[1].y, { clickCount: 2 });
+  await wait(SETTLE_MS);
+  await page.click('.arrangement_head_rename input', { clickCount: 3 });
+  await page.keyboard.type('Drums');
+  await page.keyboard.press('Enter');
+  await wait(SETTLE_MS);
+  const renamed = await lanes();
+  // The second lane's trash (the first one is empty too: it has one while there are two)
+  const trash = await page.evaluate(() => {
+    const head = document.querySelectorAll('.arrangement_head.music')[1];
+    const b = [...head.querySelectorAll('.uikit_button')].find((e) => /Delete/.test(e.title));
+    const r = b.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  await page.mouse.click(trash.x, trash.y);
+  await wait(SETTLE_MS);
+  const deleted = await lanes();
+  const laneSteps = (await history()).steps - base.steps;
+  await undo(3);
+  const restored = await lanes();
+  const lastTrash = await page.evaluate(() => [...document.querySelectorAll('.arrangement_head.music .uikit_button')]
+    .some((b) => /Delete this empty lane/.test(b.title)));
+  check(
+    'Music lane adds Music 2, a double-click renames it, its trash deletes it (one step each, undone); the last lane has no trash',
+    same(added, ['Music 1', 'Music 2']) && same(renamed, ['Music 1', 'Drums'])
+      && same(deleted, ['Music 1']) && laneSteps === 3 && same(restored, ['Music 1']) && !lastTrash,
+    {
+      added, renamed, deleted, laneSteps, restored, lastTrash,
+    },
+  );
+
+  // Import: the lane's + picks the file; the clip draws its waveform and the estimated tempo
+  const before = await history();
+  const plus = await centre('.arrangement_head.music .uikit_button', 'Add audio files to Music 1');
+  const [chooser] = await Promise.all([
+    page.waitForFileChooser(), page.mouse.click(plus.x, plus.y),
+  ]);
+  const importedAt = Date.now();
+  await chooser.accept([SONG]);
+  await page.waitForFunction(() => window.__check.show.timeline.audioClips.length === 1
+    && !document.querySelector('.timeline_music_clip.pending'), { timeout: 30000, polling: 100 });
+  const importMs = Date.now() - importedAt;
+  await wait(500);
+  const imported = await page.evaluate(() => {
+    const [clip] = window.__check.show.timeline.audioClips;
+    return {
+      bpm: clip.bpm,
+      downbeat: clip.downbeat,
+      confirmed: clip.tempoConfirmed,
+      length: +clip.length.toFixed(2),
+      wave: (document.querySelector('.timeline_music_wave')?.getAttribute('d') || '').length,
+      chip: document.querySelector('.timeline_music_tempo')?.textContent.trim(),
+    };
+  });
+  const importStep = await history();
+  check(
+    'the lane\'s + imports a song: one clip as long as the file, its waveform, its tempo estimated (120 BPM?, downbeat 0.5 s), one undo step',
+    imported.length === 24 && imported.wave > 100 && imported.bpm === 120
+      && Math.abs(imported.downbeat - 0.5) < 0.005 && !imported.confirmed && imported.chip === '120 BPM?'
+      && importStep.steps === before.steps + 1 && importStep.label === 'Add Audio Clip',
+    { imported, importStep, importMs },
+  );
+
+  // Gestures and keys: each one undo step, named after it
+  const clipBox = () => page.evaluate(() => {
+    const { timeline } = window.__check.show;
+    const clip = timeline.audioClips[0];
+    const el = document.querySelector('.timeline_music_clip:not(.pending)');
+    const r = el.getBoundingClientRect();
+    const box = (e) => {
+      const b = e.getBoundingClientRect();
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    const bars = timeline.positionAt(clip.end) - timeline.positionAt(clip.start);
+    return {
+      x: r.x + r.width / 2,
+      y: r.y + r.height * 0.7,
+      bar: r.width / bars,
+      tail: box(el.querySelector('.timeline_music_edge:not(.start)')),
+      fade: box(el.querySelector('.timeline_music_handle')),
+      start: clip.start,
+      at: timeline.positionAt(clip.start),
+      length: clip.length,
+      fadeIn: clip.fadeIn,
+      count: timeline.audioClips.length,
+      downbeatAt: timeline.positionAt(clip.start + clip.downbeat - clip.offset),
+    };
+  });
+  let box = await clipBox();
+  await page.mouse.click(box.x, box.y);
+  await wait(SETTLE_MS);
+  const opened = await page.evaluate(() => !!document.querySelector('.timeline_audio')?.offsetParent);
+  const gestures = [];
+  const gesture = async (name, run) => {
+    const was = await history();
+    await run(await clipBox());
+    const now = await history();
+    gestures.push({
+      name, steps: now.steps - was.steps, label: now.label, clip: await clipBox(),
+    });
+  };
+  await gesture('Move Audio Clip', (c) => drag(c, 2 * c.bar));
+  await gesture('Trim Audio Clip', (c) => drag(c.tail, -2 * c.bar));
+  await gesture('Fade Audio Clip', (c) => drag(c.fade, 40));
+  await gesture('Nudge Clip', async () => { await page.keyboard.press('ArrowRight'); await wait(300); });
+  await gesture('Duplicate Clip', async () => {
+    await page.keyboard.down(MOD_KEY); await page.keyboard.press('KeyD'); await page.keyboard.up(MOD_KEY);
+    await wait(300);
+  });
+  await gesture('Delete Clip', async () => { await page.keyboard.press('Delete'); await wait(300); });
+  const [moved, trimmed, faded, nudged, duplicated, removed] = gestures.map((g) => g.clip);
+  const onBeat = (p) => Math.abs(p * 4 - Math.round(p * 4)) < 1e-6;
+  check(
+    'a click opens the audio panel; a drag moves the clip with its downbeat on a beat, its right edge trims it, its corner fades it in, Right nudges it a beat, Ctrl+D copies it, Delete deletes the copy',
+    opened && moved.at > box.at + 1 && onBeat(moved.downbeatAt) && trimmed.length < moved.length - 1
+      && faded.fadeIn > 0 && Math.abs(nudged.at - faded.at - 0.25) < 1e-6
+      && duplicated.count === 2 && removed.count === 1,
+    {
+      opened,
+      box,
+      moved,
+      trimmed,
+      faded,
+      nudged,
+      duplicated: duplicated.count,
+      removed: removed.count,
+    },
+  );
+  check(
+    'every audio clip gesture and key is one undo step, named after it',
+    gestures.every((g) => g.steps === 1 && g.label === g.name),
+    gestures.map((g) => `${g.name}: ${g.steps} step(s), "${g.label}"`),
+  );
+
+  // Apply: the tempo lane follows the song, its bars on the timeline's
+  box = await clipBox();
+  await page.mouse.click(box.x, box.y);
+  await wait(SETTLE_MS);
+  await clickOn('.timeline_audio .uikit_button', '^\\s*apply\\s*$');
+  const applied = await page.evaluate(() => {
+    const { timeline } = window.__check.show;
+    const c = timeline.audioClips[0];
+    let worst = 0;
+    for (let k = 0; ; k += 1) {
+      const t = c.downbeat + (k * 240) / c.bpm;
+      if (t > c.offset + c.length) break;
+      if (t >= c.offset) {
+        const p = timeline.positionAt(c.start + t - c.offset);
+        worst = Math.max(worst, Math.abs(p - Math.round(p)));
+      }
+    }
+    return {
+      worstMs: (worst * 240 * 1000) / c.bpm,
+      bpmThere: timeline.bpmAt(timeline.positionAt(c.start) + 1),
+    };
+  });
+  const applyStep = await history();
+  check(
+    'Apply puts the song\'s tempo on the tempo lane and every bar of it on a bar, one undo step',
+    applied.worstMs < 0.5 && applied.bpmThere === 120 && applyStep.label === 'Apply Song Tempo',
+    { applied, applyStep },
+  );
+
+  // Playing: the toolbar's Play, a seek, a pause and Stop; the playhead follows the music heard
+  const playSteps = (await history()).steps;
+  const drift = () => page.evaluate(async (file) => {
+    const engine = (await window.__check.module(file)).default;
+    const { timeline } = window.__check.show;
+    return {
+      playing: timeline.playing,
+      sources: engine.playing.size,
+      ms: Math.abs(timeline.secondsAt(timeline.position) - engine.heard()) * 1000,
+      position: timeline.position,
+      context: engine.context?.state,
+      clip: [timeline.positionAt(timeline.audioClips[0].start),
+        timeline.positionAt(timeline.audioClips[0].end)],
+      buffered: engine.buffers.size,
+    };
+  }, ENGINE);
+  await page.evaluate(() => {
+    const { timeline } = window.__check.show;
+    timeline.seek(timeline.positionAt(timeline.audioClips[0].start) + 0.5);
+  });
+  await clickOn('.transport_button', 'Play the timeline');
+  await wait(1500);
+  const played = await drift();
+  const ruler = await page.evaluate(() => {
+    const { timeline } = window.__check.show;
+    const clip = timeline.audioClips[0];
+    const el = document.querySelector('.timeline_music_clip:not(.pending)').getBoundingClientRect();
+    const r = document.querySelector('.arrangement .uikit_timeline_ruler').getBoundingClientRect();
+    return { x: el.x + el.width * 0.6, y: r.y + r.height / 2, bars: timeline.positionAt(clip.end) };
+  });
+  await page.mouse.click(ruler.x, ruler.y);
+  await wait(1000);
+  const sought = await drift();
+  await clickOn('.transport_button', 'Pause the show');
+  await wait(400);
+  const paused = await drift();
+  await wait(500);
+  const held = await drift();
+  await page.keyboard.down('Shift'); await page.keyboard.press('Space'); await page.keyboard.up('Shift');
+  await wait(1000);
+  const resumed = await drift();
+  await clickOn('.transport_button', 'Stop the timeline');
+  await wait(400);
+  const stopped = await drift();
+  check(
+    'Play plays the song and the playhead follows the music heard (within 33 ms), also after a seek on the ruler and a pause',
+    played.playing && played.sources > 0 && played.ms <= 33 && sought.position > played.position + 1
+      && sought.ms <= 33 && resumed.playing && resumed.ms <= 33,
+    { played, sought, resumed },
+  );
+  check(
+    'Pause holds the music and the playhead (the audio clock suspended), Stop ends it; playing is no undo step',
+    paused.context === 'suspended' && Math.abs(held.position - paused.position) < 1e-3
+      && !stopped.playing && stopped.sources === 0 && (await history()).steps === playSteps,
+    { paused, held, stopped },
+  );
+
+  // Saved and reopened: the clip comes back with its file, its waveform drawn
+  const hash = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.persistLocally();
+    return show.timeline.audioClips[0].hash;
+  });
+  await restart(page);
+  const reopened = await page.evaluate(() => {
+    const { show } = window.__check;
+    const [clip] = show.timeline.audioClips;
+    show.refreshSaveState();
+    return {
+      clips: show.timeline.audioClips.length,
+      hash: clip?.hash,
+      loading: clip?.loading,
+      missing: clip?.missing,
+      wave: (document.querySelector('.timeline_music_wave')?.getAttribute('d') || '').length,
+      saved: show.saveState,
+    };
+  });
+  check(
+    'saved and reopened, the clip comes back with its file and its waveform, the show saved',
+    reopened.clips === 1 && reopened.hash === hash && !reopened.loading && !reopened.missing
+      && reopened.wave > 100 && reopened.saved,
+    reopened,
+  );
+
+  // Its file gone from this device: the show asks for it; skipped, the clip stays, silent; then
+  // located from the clip panel
+  await page.evaluate(async (file, h) => {
+    const store = (await window.__check.module(file)).default;
+    await store.remove(h);
+  }, STORE, hash);
+  await page.reload({ waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => [...document.querySelectorAll('.popup')]
+    .some((p) => p.offsetParent && /Missing audio/.test(p.textContent)), { timeout: BOOT_MS, polling: 250 });
+  const asked = await page.evaluate(() => [...document.querySelectorAll('.popup')]
+    .find((p) => p.offsetParent && /Missing audio/.test(p.textContent)).textContent.includes('asls-check-song.wav'));
+  await clickOn('.popup .uikit_button', '^\\s*skip\\s*$');
+  await clickOn('.popup .popup_validation .uikit_button', '^\\s*open\\s*$');
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+  const skipped = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return {
+      missing: show.timeline.audioClips[0]?.missing,
+      drawn: !!document.querySelector('.timeline_music_clip.missing'),
+      saved: show.saveState,
+    };
+  });
+  check(
+    'a show whose song isn\'t on this device asks for it; skipped, the clip stays, drawn missing, the show saved',
+    asked && skipped.missing && skipped.drawn && skipped.saved,
+    { asked, skipped },
+  );
+  const missingBox = await centre('.timeline_music_clip.missing');
+  await page.mouse.click(missingBox.x, missingBox.y);
+  await wait(SETTLE_MS);
+  const locate = await centre('.timeline_audio .uikit_button', 'locate');
+  const [picker] = await Promise.all([
+    page.waitForFileChooser(), page.mouse.click(locate.x, locate.y),
+  ]);
+  await picker.accept([SONG]);
+  await page.waitForFunction(() => !window.__check.show.timeline.audioClips[0].missing, {
+    timeout: 30000, polling: 100,
+  });
+  await wait(500);
+  const located = await page.evaluate(() => {
+    const { show } = window.__check;
+    show.refreshSaveState();
+    return {
+      missing: show.timeline.audioClips[0].missing,
+      wave: (document.querySelector('.timeline_music_wave')?.getAttribute('d') || '').length,
+      saved: show.saveState,
+    };
+  });
+  const locateStep = await history();
+  check(
+    'Locate… in its panel finds the song: the clip draws its waveform again; the same file changes nothing saved (no undo step)',
+    !located.missing && located.wave > 100 && located.saved && locateStep.steps === 0,
+    { located, locateStep },
+  );
+
+  const errors = await page.evaluate(() => window.__check.errors);
+  const errorPopup = (await probe(page, 'popups')).some((t) => /error/i.test(t));
+  check('no error raised or reported', !errors.length && !errorPopup, { errors, popups: await probe(page, 'popups') });
+  console.log(`  note: importing the 24 s song took ${importMs} ms (decoding and the tempo estimate)`);
   await page.evaluate(() => {
     document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
   });
@@ -8610,7 +9049,9 @@ SCENARIOS.targets = async (page) => {
     const rows = new Set(groups.flatMap((g) => g.chasePool.chases.map((c) => c.id))).size;
     return {
       count: targets.length,
-      expected: cues + chases + groups.length * 4 + rows + 10,
+      // The show's own: grand master, DBO, Release all, Play/Pause, Tap, BPM, the Fade master,
+      // Snap, GO, Back and the Timeline
+      expected: cues + chases + groups.length * 4 + rows + 11,
       unique: new Set(targets.map((t) => t.address)).size === targets.length,
       kinds: [...new Set(targets.map((t) => t.kind))].sort(),
       sample: targets.filter((t, i) => i < 2 || /master|play|tap|bpm/.test(t.address))
@@ -8619,7 +9060,7 @@ SCENARIOS.targets = async (page) => {
     };
   }, TARGETS);
   check(
-    'every cue, chase, section, GO and Back, group knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap, BPM, the Fade master and Snap are targets once each',
+    'every cue, chase, section, GO and Back, group knob, Isolate, Blackout and Release, the grand master, DBO, Release all, Play/Pause, Tap, BPM, the Fade master, Snap and the Timeline are targets once each',
     listed.count === listed.expected && listed.unique && listed.everyResolves
       && same(listed.kinds, ['level', 'toggle', 'trigger']),
     listed,

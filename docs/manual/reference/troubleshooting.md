@@ -42,6 +42,16 @@ check [Known limitations](/reference/limitations), then ask in the
 | "Fixture reference(s) … were dropped" when opening a show | The show listed fixtures it no longer had (left over from an earlier delete) | Nothing to do: the show opens without them and is saved that way. Check your universes and groups |
 | A shortcut does nothing on a Mac | On a Mac, shortcuts use <kbd>⌘</kbd> where they say <kbd>Ctrl</kbd> | Press <kbd>⌘</kbd> with the key, as the menus show ([Shortcuts](/reference/shortcuts)) |
 
+## Music
+
+| What you see | Likely cause | Fix |
+| --- | --- | --- |
+| "Missing audio" when opening a show | Its songs aren't on this computer: Studio keeps song files apart from the showfile | **Locate…** each file, or **Skip** and locate it later from the clip's panel ([Songs in a show](/rig/showfiles#songs-in-a-show)) |
+| An audio clip is striped and silent | Its song was skipped when the show opened | Click the clip, then **Locate…** in its panel |
+| The sound comes late after the playhead and the lights | Your speakers add a delay the browser doesn't know (Bluetooth headphones, some interfaces) | Raise **Preferences → Audio → Output delay (ms)** while a song plays ([Hearing the music in time](/programming/timelines#hearing-the-music-in-time)) |
+| A song's bars are twice too close or too far apart, or a beat off | Studio's tempo estimate got it half, double or a beat wrong | **÷2** / **×2**, then drag the **1** onto the first downbeat in the waveform ([Lining up a song](/programming/timelines#lining-up-a-song)) |
+| A file is refused when dropped on a music lane | The browser can't decode it | Convert it to WAV, MP3, AAC or FLAC |
+
 ## Visualizer
 
 | What you see | Likely cause | Fix |

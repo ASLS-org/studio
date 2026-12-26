@@ -608,12 +608,25 @@ export default class ViewState {
   }
 
   /**
-   * The selected clip clicked last, else the last selected one (its panel shows), or null
+   * The audio clips selected (those still there): their ids share the chase clips' selection
+   *
+   * @type {Array<Object>}
+   */
+  get audioClips() {
+    const timeline = this.show?.timeline;
+    if (!timeline) return [];
+    return this.clipIds.map((id) => timeline.audioClips.find((c) => c.id === id))
+      .filter(Boolean);
+  }
+
+  /**
+   * The selected clip clicked last, chase or audio, else the last selected one (its panel
+   * shows), or null
    *
    * @type {?Object}
    */
   get clip() {
-    const { clips } = this;
+    const clips = [...this.clips, ...this.audioClips];
     return clips.find((c) => c.id === this.clipId) || clips[clips.length - 1] || null;
   }
 

@@ -1,7 +1,13 @@
 <template>
   <uk-flex class="timeline_clip">
+    <!-- An audio clip: its own panel -->
+    <timeline-audio
+      v-if="audio"
+      :key="clip.id"
+      :clip="clip"
+    />
     <chase-modifier
-      v-if="chase"
+      v-else-if="chase"
       :edit-chase="chase"
       :edit-group="group"
       :deletable="false"
@@ -17,12 +23,15 @@
 </template>
 
 <script>
+import { AudioClip } from '@/models/DMX/timeline.model';
 import ChaseModifier from '../modifiers/chase/chase.modifier.fragment.vue';
+import TimelineAudio from './timeline.audio.vue';
 
 /**
  * @component The Timeline's clip panel (below the arrangement, always there, as Program's modifier
  * strip): the selected clip's chase in its own editor (settings and Sequence), as Ableton's Clip
- * view; its edits change every clip of that chase. Idle, with
+ * view; its edits change every clip of that chase; an audio clip's own panel
+ * (`timeline.audio.vue`). Idle, with
  * its empty state, when no clip is selected
  */
 export default {
@@ -33,6 +42,7 @@ export default {
   },
   components: {
     ChaseModifier,
+    TimelineAudio,
   },
   computed: {
     /**
@@ -44,12 +54,20 @@ export default {
       return this.$view.clip;
     },
     /**
+     * Whether it is an audio clip
+     *
+     * @type {Boolean}
+     */
+    audio() {
+      return this.clip instanceof AudioClip;
+    },
+    /**
      * Its group
      *
      * @type {?Object}
      */
     group() {
-      return this.clip ? this.$show.timeline.groupOf(this.clip) : null;
+      return this.clip && !this.audio ? this.$show.timeline.groupOf(this.clip) : null;
     },
     /**
      * Its chase
@@ -57,7 +75,7 @@ export default {
      * @type {?Object}
      */
     chase() {
-      return this.clip ? this.$show.timeline.chaseOf(this.clip) : null;
+      return this.clip && !this.audio ? this.$show.timeline.chaseOf(this.clip) : null;
     },
   },
 };

@@ -78,6 +78,7 @@
       :loader="loader"
     />
     <missing-fixtures-popup style="z-index: 999" />
+    <missing-audio-popup style="z-index: 999" />
     <!-- At startup, when Studio closed with unsaved changes -->
     <popup-recover
       v-model="recoverPopupState"
@@ -111,6 +112,7 @@ import AppLiveRegion from './app.live.region.vue';
 import PopupSplash from './_popups/popup.splash.vue';
 import ErrorPopup from './_popups/popup.error.vue';
 import MissingFixturesPopup from './_popups/popup.missing.fixtures.vue';
+import MissingAudioPopup from './_popups/popup.missing.audio.vue';
 import PopupRecover from './_popups/popup.recover.vue';
 
 export default {
@@ -133,6 +135,7 @@ export default {
     PopupSplash,
     ErrorPopup,
     MissingFixturesPopup,
+    MissingAudioPopup,
     PopupRecover,
   },
   data() {

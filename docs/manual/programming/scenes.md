@@ -110,7 +110,7 @@ the heads or spread colours, then keep a position or a gradient you like.
 
 1. Set up the look: set fixtures by hand in the
    [universe view](/programming/patching#trying-a-fixture), play cues, or both. To catch an effect
-   at an exact moment, pause the show first (<kbd>Space</kbd>).
+   at an exact moment, pause the show first (<kbd>Shift</kbd>+<kbd>Space</kbd>).
 2. In the universe view, select the fixtures you want to record.
 3. Press **RECORD** in the toolbar (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>), from any view.
 4. Pick the **Group** the scene goes into. The group open in the group view comes first.

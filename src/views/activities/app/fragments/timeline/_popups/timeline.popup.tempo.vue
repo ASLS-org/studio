@@ -27,7 +27,7 @@
         label="BPM"
         :min="range[0]"
         :max="range[1]"
-        :precision="1"
+        :precision="3"
       />
     </uk-flex>
   </uk-popup>

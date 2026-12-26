@@ -59,7 +59,7 @@ playing.
 | Area changed | Check |
 |---|---|
 | Model / showfile | Edit the value → Toolbar → Save as (downloads JSON) → reload the page (localStorage) → value restored. Then load the downloaded file → value restored. Load an older showfile (`scripts/app/check.showfile.json`) → no errors. |
-| Unsaved marker | Edit a value → `*` appears before the project name → <kbd>Ctrl+S</kbd> → `*` clears. Set the value back by hand → `*` clears. Play cues and chases on a saved show → `*` never appears. (Undo/redo is removed until change `add-undo-redo`; only <kbd>Space</kbd> play/pause is bound.) |
+| Unsaved marker | Edit a value → `*` appears before the project name → <kbd>Ctrl+S</kbd> → `*` clears. Set the value back by hand → `*` clears. Play cues and chases on a saved show → `*` never appears. Playing the timeline (toolbar Play / Pause / Stop, <kbd>Space</kbd>) never sets it either. |
 | Cues / effects / chases | Trigger, stop and retrigger. Change BPM / tap tempo during playback and check it stays in sync. Pause/resume. Delete while running → no leftover animation (channels stop moving). |
 | Patching / fixtures | Patch N fixtures (auto-address) → channel faders move the visualizer → delete → references gone from groups. |
 | UI widget | Interact at speed (drag faders and knobs), resize and dock the widget, check the empty/disabled state. |

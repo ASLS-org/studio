@@ -2,10 +2,11 @@
 
 Branch: `epic/timeline` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-25):** unit 1 (`add-timelines`) is archived on `feat/add-timelines`. Unit 2
+**Status (2026-12-26):** unit 1 (`add-timelines`) is archived on `feat/add-timelines`. Unit 2
 (`add-tempo-lane`) is archived on `feat/add-tempo-lane`, stacked on unit 1 (units are stacked
-from here, each PR into the previous unit's branch, the whole stack reviewed at the end). Units 3
-to 5 are proposals; where they say "each timeline", read the show's one timeline (each unit
+from here, each PR into the previous unit's branch, the whole stack reviewed at the end). Unit 3
+(`add-timeline-audio`) is archived on `feat/add-timeline-audio`, stacked on unit 2. Units 4 and 5
+are proposals; where they say "each timeline", read the show's one timeline (each unit
 refines its proposal when it starts).
 
 ## Goal
@@ -56,7 +57,7 @@ Ableton's session view.
 |---|---|---|---|
 | 1 | `add-timelines` | Timeline mode: the show's timeline, group lanes, chase clips (place, move, trim, loop, offset), transport, playback from any position (spike 1); the timeline is a control target | Archived 2026-12-25 |
 | 2 | `add-tempo-lane` | A tempo automation lane (points, ramps, jumps) drives the show's tempo while the timeline plays; Live's clock runs in tempo time, so no tempo change jumps playback | Archived 2026-12-25 |
-| 3 | `add-timeline-audio` | Music lanes and audio clips with waveforms, audio stored on the device, missing audio, the audio clock leading (spike 2) | Proposed |
+| 3 | `add-timeline-audio` | Music lanes and audio clips with waveforms, audio stored on the device, missing audio, the audio clock leading (spike 2); song tempo estimate and Apply; the toolbar's Play / Pause / Stop | Archived 2026-12-26 |
 | 4 | `add-camera-lane` | Camera keyframes (position, target, field of view) followed while the timeline plays; Follow | Proposed |
 | 5 | `add-timecode-out` | The timeline's timecode start and frame rate; `STREAM_TIMECODE` sent through a gateway (MTC, Art-Net, OSC). Replaces the outbound half of show-control unit 9 | Proposed |
 
@@ -93,6 +94,22 @@ Ableton's session view.
 - **No jumps anywhere:** Live's clock runs in tempo time, so a chase, an effect or a fade goes on
   from where it is on any tempo change, by hand too (a playing chase used to jump).
 
+## Settled in unit 3 (2026-12-26)
+
+- **The transport is the toolbar's:** Play / Pause / Stop with a stopped state; Stop ends the
+  timeline only (hand-played cues go on) and returns to where Play started; <kbd>Space</kbd>
+  plays or stops, <kbd>Shift</kbd>+<kbd>Space</kbd> pauses the whole show.
+- **Songs know their tempo:** estimated on import (shown with a ? until confirmed), fixed in the
+  panel (÷2, ×2, the 1 and bar lines dragged onto hits), and **Apply** makes the tempo lane follow
+  the song over its whole length. Tempi keep a thousandth of a BPM (a tenth drifted bars ~30 ms in
+  2 minutes). No auto-follow: Apply stays a deliberate step.
+- **Precision:** clips sit to a 1024th of a bar, gestures snap to the finest grid lines drawn,
+  the ruler labels down to 64ths of a sixteenth, zoom to ~0.2 ms a pixel.
+- **The music as heard:** the playhead and the lights follow the audio clock less the speakers'
+  latency, plus an output delay set per device (Preferences → Audio); playheads move every frame.
+- **Songs stay on the device:** files in IndexedDB, known by content; a show missing one asks
+  (Locate… / Skip). A show package for touring stays a candidate.
+
 ## Candidates (not planned yet)
 
 - Exporting a preview as a video file with its music: the timeline rendered frame by frame,
@@ -101,4 +118,7 @@ Ableton's session view.
 - Following incoming timecode (chase mode), and timelines started at their timecode. These need
   the gateway to listen, like the parked controller mapping.
 - Choosing the audio output device in the desktop app (`setSinkId`).
-- Tempo detection, curved tempo ramps, markers and a loop region.
+- Curved tempo ramps, markers and a loop region; a metronome click to tune a song's tempo by ear;
+  songs that change tempo (a tempo map per song).
+- Decoding and tempo estimate off the main thread (a worker): importing blocks for about a
+  second on a short song.

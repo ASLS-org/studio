@@ -1,7 +1,8 @@
 # The Timeline
 
 The **Timeline** arranges your show ahead of time: each group's chases placed along time, on that
-group's lane, so the whole show plays the same way every time you press **Play**. Use it for a
+group's lane, and the songs they go with on music lanes, so the whole show plays the same way
+every time you press **Play**. Use it for a
 show that follows a known track or running order; use [sections](/programming/playback#sections)
 and the [console](/interface/console) when you run the show by hand, and play over the timeline
 when you need both. Switch to it from the mode rail, or with <kbd>Alt</kbd>+<kbd>2</kbd>
@@ -9,15 +10,16 @@ when you need both. Switch to it from the mode rail, or with <kbd>Alt</kbd>+<kbd
 
 A show has one timeline, saved with it. **In the demo show,** the timeline plays the demo's
 sections one after the other, slowing for the Breakdown and speeding up into the Drop: switch to
-Timeline and press **Play**.
+Timeline and press **Play** in the toolbar.
 
 <TimelineLanes />
 
 ## Lanes and Clips
 
 The Timeline shows the visualizer on the right and, on the left, the [tempo lane](#the-tempo-lane)
-under a ruler counting bars, then one **lane** per group, in the group pool's order. A lane's head shows the group's colour, its name,
-how many clips it has, and a **+** button to add one.
+under a ruler counting bars, then the [music lanes](#music), then one **lane** per group, in the
+group pool's order. A lane's head shows the group's colour, its name, how many clips it has, and a
+**+** button to add one.
 
 A **clip** plays one of the group's chases, from where it starts, for as long as it lasts. Its
 header has the chase's colour and name; its body draws the chase's items small, so you can see
@@ -46,15 +48,27 @@ chase has nothing to add: create its chases in **Program** first ([Chases](/prog
 | Select a clip | Click it. <kbd>Ctrl</kbd> or <kbd>Shift</kbd> and click adds it to the selection |
 | Select several | Drag from an empty part of a lane: the box selects the clips it touches (with <kbd>Ctrl</kbd> or <kbd>Shift</kbd>, it adds them). <kbd>Ctrl</kbd>+<kbd>A</kbd> selects every clip |
 | Clear the selection | Click an empty part of a lane, or press <kbd>Esc</kbd> |
-| Move clips | Drag a clip's body along its lane: every selected clip moves with it, on the beat. Clips stop against their neighbours, never cover them, and stay on their own group's lane |
+| Move clips | Drag a clip's body along its lane: every selected clip moves with it, its start on the grid. Clips stop against their neighbours, never cover them, and stay on their own group's lane |
 | Nudge clips | <kbd>←</kbd> <kbd>→</kbd> move the selected clips a beat, a bar with <kbd>Shift</kbd>, when they all have room |
-| Lengthen or shorten a clip | Drag its right edge |
+| Lengthen or shorten a clip | Drag its right edge, onto the grid |
 | Trim its start | Drag its left edge: its end stays, and its chase starts further in |
+| Place freely | Hold <kbd>Alt</kbd> while you drag: the clip or its edge doesn't snap to the grid |
 | Duplicate | <kbd>Ctrl</kbd>+<kbd>D</kbd>: a copy of each selected clip right after it, replacing what it covers |
 | Delete | Right-click a clip, or press <kbd>Delete</kbd> for the selected clips |
 | Zoom | Drag up or down on the ruler, or <kbd>Ctrl</kbd> and the mouse wheel; double-click the ruler to reset |
 
 Each of these is one **Undo** step, and marks the show unsaved.
+
+### Zoom and the Grid
+
+Zoomed out, the ruler counts bars; zoomed in, it labels beats (**28.1**), then sixteenths
+(**28.1.2**: bar, beat, sixteenth), then parts of a sixteenth, counted in 64ths of it
+(**28.1.2.32** is half way through that sixteenth). Zoomed all the way in, a pixel is about a
+fifth of a millisecond at 120 BPM.
+
+The grid draws the finest lines that fit on screen: beats, then sixteenths, down to a 1024th of a
+bar. Moving and trimming snap to those lines, so a clip lands on a line you can see: zoom in to
+place it more finely, or hold <kbd>Alt</kbd> to place it freely.
 
 ## The Clip Panel
 
@@ -62,6 +76,83 @@ The panel below the lanes shows the chase of the clip you clicked last, with its
 Sequence, as Program's chase view does ([Chases](/programming/chases)): edit its items there, and
 every clip of that chase follows. With no clip selected, the panel says so. Drag its top border to
 give it more or less room.
+
+## Music
+
+**Music lanes** hold the songs your show plays to. They sit above the groups' lanes, and the music
+plays with the timeline: the lights follow the music you hear. A show starts with one empty lane,
+**Music 1**.
+
+### Music Lanes
+
+| To | Do |
+| --- | --- |
+| Add a lane | Click **Music lane** in the Timeline's header |
+| Rename a lane | Double-click its name, type, press <kbd>Enter</kbd> |
+| Delete a lane | Click its trash icon. Only an empty lane has one, and the last lane stays |
+
+### Adding Songs
+
+Drop audio files (WAV, MP3, AAC, FLAC) on a music lane, or click its **+** to pick them. A file
+dropped goes on the beat under the pointer, one picked goes at the playhead, and several go one
+after the other. While a file is read, the lane shows where it goes and what Studio is doing
+(**Decoding…**, **Finding the tempo…**); then its **audio clip** appears, as long as the song,
+drawing its waveform.
+
+Studio keeps the file on this computer, not in the showfile
+([Showfiles](/rig/showfiles#songs-in-a-show)). A file that isn't audio is reported by name.
+
+### Audio Clips
+
+An audio clip's header shows the song's name and its tempo (**124 BPM?**, dimmed with its **?**
+while it is only Studio's estimate). Its body draws the waveform, with the song's bars and beats
+over it. A clip of a song still being read after the show opens shows moving stripes and
+**Loading…**.
+
+| To | Do |
+| --- | --- |
+| Move a clip | Drag its body, along its lane or to another music lane. A clip with a tempo moves by the song's first bar, so its downbeat lands on the grid |
+| Trim it | Drag its left or right edge |
+| Fade it in or out | Drag the small square at its top left or top right corner |
+| Select, nudge, duplicate, delete | As a chase clip: click, <kbd>←</kbd> <kbd>→</kbd>, <kbd>Ctrl</kbd>+<kbd>D</kbd>, <kbd>Delete</kbd> or a right-click |
+
+Each is one **Undo** step. Hold <kbd>Alt</kbd> while you drag to place it freely.
+
+### The Audio Clip Panel
+
+Click an audio clip to open it in the clip panel.
+
+| Widget | What it holds |
+| --- | --- |
+| **Audio Clip** | The clip's **Name**, its **Length**, the **File** (its length and size), its **Gain (dB)**, **Fade in (s)** and **Fade out (s)**. **Locate…** when its file is missing |
+| **Song Tempo** | The song's **BPM** and **Downbeat (s)**, the moment of its first bar in the file. **÷2** and **×2** halve or double the BPM. **Estimate** goes back to Studio's estimate; **Apply** puts the tempo on the tempo lane |
+| **Waveform** | The whole song, the part the clip plays lit, its bars numbered from the **1** (its downbeat) and its beats fainter, and the timeline's playhead. <kbd>Ctrl</kbd>+wheel (or a pinch) zooms, the wheel scrolls, a double-click shows the whole song. Press its ruler to move the playhead to that moment of the song |
+
+### Lining Up a Song
+
+Studio estimates each song's tempo and first downbeat when you add it. The estimate is often
+right, sometimes half or double the tempo, sometimes a beat early or late; fix it in the panel,
+then put it on the timeline:
+
+1. **Tempo.** If the bars are twice too close or too far apart, click **×2** or **÷2**.
+2. **Downbeat.** Zoom the waveform on the song's start and drag the **1** onto its first
+   downbeat. It snaps to the nearest hit; hold <kbd>Alt</kbd> to place it freely.
+3. **Fine tempo.** Zoom near the end of the song and drag a bar line onto its hit. The BPM changes
+   so that bar falls on it, the **1** staying where it is. The further the bar, the more precise.
+4. **Apply.** The tempo lane follows the song at its tempo, from the bar nearest its downbeat to
+   its end, and goes back to what it was after it; the clip moves so its downbeat falls on that
+   bar. Every bar of the song is then on a bar of the timeline, and the clips you place on the
+   grid fall on its beats.
+
+To check by ear, press the waveform's ruler just before a bar and play: the playhead runs over it.
+
+### Hearing the Music in Time
+
+While music plays, the playhead and the lights follow the music you hear, after the delay the
+browser reports for your speakers. Bluetooth headphones and some audio interfaces add more than
+it knows: if the sound feels late, open **Preferences → Audio** and raise **Output delay (ms)**
+while a song plays, until the playhead and the lights match what you hear (often 150 to 250 ms
+with Bluetooth). It is kept on this computer, not in the show.
 
 ## The Tempo Lane
 
@@ -92,14 +183,17 @@ BPM**).
 
 While the timeline plays, the show's tempo follows the line under the playhead. The toolbar's
 **BPM** field shows that tempo and is locked, and **Tap Tempo** is greyed out: stop the timeline
-to set the tempo by hand. **Stop** gives the show back its own BPM, the one it is saved with.
+to set the tempo by hand. Stopping gives the show back its own BPM, the one it is saved with.
 
 ## Playing the Timeline
 
+The timeline plays from the toolbar's transport ([The clock](/programming/playback#the-clock)):
+
 | Control | What it does |
 | --- | --- |
-| **Play** (header) | Plays from the playhead; lit while the timeline plays. Pressed again, it stops where the playhead is |
-| **Stop** (header) | Stops, and puts the playhead back at the start |
+| **Play** (toolbar), or <kbd>Space</kbd> | Plays from the playhead, which becomes the start marker |
+| **Stop** (toolbar), or <kbd>Space</kbd> while it plays | Stops, and puts the playhead back at the start marker. Pressed again, back to the start |
+| **Pause** (toolbar), or <kbd>Shift</kbd>+<kbd>Space</kbd> | Holds the timeline, the music and the stage where they are; again to go on |
 | The ruler | Click it, or drag the playhead's diamond, to move the playhead, also while it plays |
 | The ruler's corner | Where the playhead is, in bars (**28.1.1**: bar, beat, sixteenth) and as a timecode (**00:00:54:00**: hours, minutes, seconds, frames at 30 a second), counted through the tempo lane |
 
@@ -110,9 +204,10 @@ goes on from there. Between clips, a lane plays nothing: leaving a clip stops it
 back what it held.
 
 The timeline runs on the show's clock, at the tempo lane's tempo, or the show's BPM when the lane
-is empty ([Timing](/concepts/timing)). **Play** starts the clock if it is paused; pausing the show (the toolbar, or <kbd>Space</kbd>) holds the timeline and
-the stage where they are, and playing it again goes on from there. At the end of its last clip the
-timeline stops and its playhead goes back to the start. Past the end, the lanes are shaded.
+is empty ([Timing](/concepts/timing)). **Play** starts the clock if it is paused. At the end of
+its last clip (or song) the timeline stops and its playhead goes back to the start marker. Past
+the end, the lanes are shaded. Stopping the timeline stops only the timeline: cues and chases you
+play by hand go on.
 
 While the timeline plays, the view turns the page as the playhead runs off its right side. Scroll
 away to look ahead, and the view stays where you put it until the playhead is back in view.

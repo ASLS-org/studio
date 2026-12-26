@@ -46,6 +46,14 @@ const SHOWFILE_EXTENSIONS = {
  * @constant {String} MISSING_FIXTURES_EVENT
  */
 export const MISSING_FIXTURES_EVENT = 'fixtures_missing';
+/**
+ * Event asking for the audio files a show's timeline uses that aren't on this device: its
+ * payload `{ missing: [{ hash, name, duration }], done }`, `done()` once they are located or
+ * skipped (`popup.missing.audio.vue`)
+ *
+ * @constant {String} MISSING_AUDIO_EVENT
+ */
+export const MISSING_AUDIO_EVENT = 'audio_missing';
 
 /**
  * Storage for show definitions
@@ -223,6 +231,16 @@ class Show extends EventEmitter {
   }
 
   /**
+   * The show's own tempo, as saved (the BPM set by hand); read from `$show`, views follow it
+   *
+   * @readonly
+   * @type {Number}
+   */
+  get ownBpm() {
+    return this._bpm;
+  }
+
+  /**
    * Whether the timeline sets the tempo (it plays with tempo changes): the BPM field, Tap and
    * their control targets do nothing then
    *
@@ -253,6 +271,50 @@ class Show extends EventEmitter {
    */
   togglePlay() {
     this.state = this.state === LIVE_STATES.PLAYING ? LIVE_STATES.PAUSED : LIVE_STATES.PLAYING;
+  }
+
+  /**
+   * The show's transport, as the toolbar shows it: 'paused' while the show clock is held,
+   * 'playing' while the timeline plays, else 'stopped' (what is played by hand still runs)
+   *
+   * @readonly
+   * @type {String}
+   */
+  get transport() {
+    if (Live.state === LIVE_STATES.PAUSED) return 'paused';
+    return this.timeline && this.timeline.playing ? 'playing' : 'stopped';
+  }
+
+  /**
+   * The transport's Play: the show clock runs again, and the timeline plays from its start
+   * marker when it doesn't play
+   *
+   * @public
+   */
+  play() {
+    if (Live.state !== LIVE_STATES.PLAYING) this.state = LIVE_STATES.PLAYING;
+    if (this.timeline && !this.timeline.playing) this.timeline.play();
+  }
+
+  /**
+   * The transport's Pause: holds the show clock (the timeline, its music, everything playing)
+   * where it is, or lets it go on
+   *
+   * @public
+   */
+  pause() {
+    this.togglePlay();
+  }
+
+  /**
+   * The transport's Stop: the timeline stops, its playhead back at its start marker (stopped
+   * already: back at the start); the show clock runs again for what is played by hand
+   *
+   * @public
+   */
+  stop() {
+    if (this.timeline) this.timeline.stop();
+    if (Live.state !== LIVE_STATES.PLAYING) this.state = LIVE_STATES.PLAYING;
   }
 
   /**
@@ -690,6 +752,14 @@ class Show extends EventEmitter {
     this.sections.load(showData.sections);
     // After the groups too: clips name their groups and chases (an older show has none)
     this.timeline.load(showData.timeline);
+    // Its music's files: those not on this device are asked for (located or skipped)
+    const missingAudio = await this.timeline.checkAudio();
+    if (missingAudio.length && EventBus.all.has(MISSING_AUDIO_EVENT)) {
+      await new Promise((done) => {
+        EventBus.emit(MISSING_AUDIO_EVENT, { missing: missingAudio, done });
+      });
+      await this.timeline.checkAudio();
+    }
 
     this.loading.message = 'Loading outputs';
     this.loading.percentage = 90;
