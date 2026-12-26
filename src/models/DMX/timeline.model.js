@@ -2,15 +2,21 @@ import History from './history';
 import Live, { LIVE_STATES } from './live.model';
 import Claims from './claims';
 import { reactive, toRaw } from '../utils/reactivity';
+import AudioEngine from '../audio/audio.engine';
+import AudioStore from '../audio/audio.store';
 
-/** The finest step a clip's start, length and offset snap to, in bars (a sixteenth) */
-const GRID = 1 / 16;
+/** The finest step a clip's start, length and offset snap to, in bars (a 1024th: the timeline's
+ * finest grid lines) */
+export const CLIP_GRID = 1 / 1024;
 
 /** The shortest a clip can be, in bars (a beat) */
 export const MIN_CLIP_LENGTH = 1 / 4;
 
 /** A position in bars on the grid, at least `min` */
-const bars = (value, min = 0) => Math.max(min, Math.round((Number(value) || 0) / GRID) * GRID);
+const bars = (value, min = 0) => {
+  const steps = Math.round((Number(value) || 0) / CLIP_GRID);
+  return Math.max(min, steps * CLIP_GRID);
+};
 
 /** The step a tempo point snaps to, in bars (a beat) */
 const TEMPO_GRID = 1 / 4;
@@ -21,9 +27,10 @@ export const TEMPO_RANGE = [20, 300];
 /** A tempo point's position in bars, on a beat */
 const beats = (value) => Math.max(0, Math.round((Number(value) || 0) / TEMPO_GRID) * TEMPO_GRID);
 
-/** A tempo in range, to a tenth of a BPM */
+/** A tempo in range, to a thousandth of a BPM (a song's tempo kept: at a tenth, a song's bars
+ * drift off the grid by tens of ms over a few minutes) */
 const tempo = (value) => {
-  const bpm = Math.round((Number(value) || TEMPO_RANGE[0]) * 10) / 10;
+  const bpm = Math.round((Number(value) || TEMPO_RANGE[0]) * 1000) / 1000;
   return Math.min(TEMPO_RANGE[1], Math.max(TEMPO_RANGE[0], bpm));
 };
 
@@ -221,7 +228,7 @@ export class TempoPoint {
   }
 
   /**
-   * Its tempo in BPM (`TEMPO_RANGE`, to a tenth)
+   * Its tempo in BPM (`TEMPO_RANGE`, to a thousandth)
    *
    * @type {Number}
    */
@@ -241,6 +248,344 @@ export class TempoPoint {
    */
   get showData() {
     return { at: this.at, bpm: this.bpm };
+  }
+}
+
+/** How far a lane's chase may stray from the music before it is placed again (Live ms) */
+const LOCK_MS = 8;
+
+/** The shortest an audio clip can be, in seconds */
+export const MIN_AUDIO_LENGTH = 0.05;
+/** An audio clip's gain range, in dB */
+export const GAIN_RANGE = [-60, 6];
+
+/** A time in seconds, at least `min` */
+const secs = (value, min = 0) => Math.max(min, Number(value) || 0);
+
+/**
+ * @class MusicLane
+ * @classdesc A lane of the timeline's music, holding audio clips
+ */
+export class MusicLane {
+  /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Music Lane';
+  }
+
+  /**
+   * Creates a music lane
+   *
+   * @param {Object} data
+   * @param {Number} data.id unique in its timeline
+   * @param {String} data.name
+   */
+  constructor(data = {}) {
+    History.created(this);
+    this.id = Number(data.id);
+    this.name = data.name;
+  }
+
+  /**
+   * Its name
+   *
+   * @type {String}
+   */
+  set name(value) {
+    if (History.on) History.record(this, 'name');
+    this._name = String(value || '').trim() || 'Music';
+  }
+
+  get name() {
+    return this._name;
+  }
+
+  /**
+   * What the show saves
+   *
+   * @type {Object}
+   */
+  get showData() {
+    return { id: this.id, name: this.name };
+  }
+}
+
+/**
+ * @class AudioClip
+ * @classdesc An audio file placed on a music lane: a start, a length and an offset into the file,
+ * all in seconds (no time-stretching: the tempo lane moves it along the bars, never its time), a
+ * gain, fades, and the song's tempo and first downbeat when known. It names its file by content
+ * hash (models/audio/audio.store.js)
+ */
+export class AudioClip {
+  /**
+   * What an undo step calls this (models/DMX/history.js)
+   *
+   * @type {String}
+   */
+  static get historyName() {
+    return 'Audio Clip';
+  }
+
+  /**
+   * Creates an audio clip
+   *
+   * @param {Object} data
+   * @param {Number} data.id unique among the timeline's clips (chase clips too)
+   * @param {Number} data.lane its music lane's id
+   * @param {String} data.file the file's content hash
+   * @param {String} data.name the file's name
+   * @param {Number} data.duration the file's length, in seconds
+   * @param {Number} data.start in seconds from the timeline's start
+   * @param {Number} data.length in seconds
+   * @param {Number} [data.offset=0] into the file, in seconds
+   * @param {Number} [data.gain=0] in dB (`GAIN_RANGE`)
+   * @param {Number} [data.fadeIn=0] in seconds
+   * @param {Number} [data.fadeOut=0] in seconds
+   * @param {?Number} [data.bpm=null] the song's tempo
+   * @param {?Number} [data.downbeat=null] the song's first downbeat, in seconds into the file
+   * @param {Boolean} [data.tempoConfirmed=false] whether the operator gave or confirmed the tempo
+   *   (else it is the file's estimate, or none)
+   */
+  constructor(data = {}) {
+    History.created(this);
+    this.id = data.id;
+    this.laneId = data.lane;
+    this.hash = data.file;
+    this.name = data.name;
+    this.fileDuration = secs(data.duration);
+    this.start = data.start;
+    this.length = data.length;
+    this.offset = data.offset ?? 0;
+    this.gain = data.gain ?? 0;
+    this.fadeIn = data.fadeIn ?? 0;
+    this.fadeOut = data.fadeOut ?? 0;
+    this.bpm = data.bpm ?? null;
+    this.downbeat = data.downbeat ?? null;
+    this.tempoConfirmed = !!data.tempoConfirmed;
+    // Runtime: its file isn't on this device (models/audio/audio.store.js); its file's info
+    // (length, peaks) not read yet (a show just opened)
+    this.missing = false;
+    this.loading = !AudioStore.known(this.hash);
+  }
+
+  /**
+   * Its music lane's id
+   *
+   * @type {Number}
+   */
+  set laneId(value) {
+    if (History.on) History.record(this, 'laneId');
+    this._laneId = Number(value);
+  }
+
+  get laneId() {
+    return this._laneId;
+  }
+
+  /**
+   * Its file's content hash (a located file gives another)
+   *
+   * @type {String}
+   */
+  set hash(value) {
+    if (History.on) History.record(this, 'hash');
+    this._hash = String(value);
+  }
+
+  get hash() {
+    return this._hash;
+  }
+
+  /**
+   * Its file's name
+   *
+   * @type {String}
+   */
+  set name(value) {
+    if (History.on) History.record(this, 'name');
+    this._name = String(value || '');
+  }
+
+  get name() {
+    return this._name;
+  }
+
+  /**
+   * Start in seconds from the timeline's start
+   *
+   * @type {Number}
+   */
+  set start(value) {
+    if (History.on) History.record(this, 'start');
+    this._start = secs(value);
+  }
+
+  get start() {
+    return this._start;
+  }
+
+  /**
+   * Length in seconds
+   *
+   * @type {Number}
+   */
+  set length(value) {
+    if (History.on) History.record(this, 'length');
+    this._length = secs(value, MIN_AUDIO_LENGTH);
+  }
+
+  get length() {
+    return this._length;
+  }
+
+  /**
+   * Where it starts in its file, in seconds
+   *
+   * @type {Number}
+   */
+  set offset(value) {
+    if (History.on) History.record(this, 'offset');
+    this._offset = secs(value);
+  }
+
+  get offset() {
+    return this._offset;
+  }
+
+  /**
+   * Gain in dB (`GAIN_RANGE`, to a tenth)
+   *
+   * @type {Number}
+   */
+  set gain(value) {
+    if (History.on) History.record(this, 'gain');
+    const db = Math.round((Number(value) || 0) * 10) / 10;
+    this._gain = Math.min(GAIN_RANGE[1], Math.max(GAIN_RANGE[0], db));
+  }
+
+  get gain() {
+    return this._gain;
+  }
+
+  /**
+   * Fade in, in seconds
+   *
+   * @type {Number}
+   */
+  set fadeIn(value) {
+    if (History.on) History.record(this, 'fadeIn');
+    this._fadeIn = secs(value);
+  }
+
+  get fadeIn() {
+    return this._fadeIn;
+  }
+
+  /**
+   * Fade out, in seconds
+   *
+   * @type {Number}
+   */
+  set fadeOut(value) {
+    if (History.on) History.record(this, 'fadeOut');
+    this._fadeOut = secs(value);
+  }
+
+  get fadeOut() {
+    return this._fadeOut;
+  }
+
+  /**
+   * The song's tempo, or null
+   *
+   * @type {?Number}
+   */
+  set bpm(value) {
+    if (History.on) History.record(this, 'bpm');
+    if (value === null || value === undefined || value === '') this._bpm = null;
+    else this._bpm = tempo(value);
+  }
+
+  get bpm() {
+    return this._bpm;
+  }
+
+  /**
+   * The song's first downbeat, in seconds into the file, or null
+   *
+   * @type {?Number}
+   */
+  set downbeat(value) {
+    if (History.on) History.record(this, 'downbeat');
+    this._downbeat = value === null || value === undefined || value === '' ? null : secs(value);
+  }
+
+  get downbeat() {
+    return this._downbeat;
+  }
+
+  /**
+   * Whether the operator gave or confirmed the song's tempo (typed it, applied it); else it is the
+   * file's estimate (shown with a ?), or none
+   *
+   * @type {Boolean}
+   */
+  set tempoConfirmed(value) {
+    if (History.on) History.record(this, 'tempoConfirmed');
+    this._tempoConfirmed = !!value;
+  }
+
+  get tempoConfirmed() {
+    return this._tempoConfirmed;
+  }
+
+  /**
+   * End in seconds from the timeline's start
+   *
+   * @readonly
+   * @type {Number}
+   */
+  get end() {
+    return this.start + this.length;
+  }
+
+  /**
+   * Its fades as played: each at most what the clip leaves the other
+   *
+   * @readonly
+   * @type {{fadeIn: Number, fadeOut: Number}}
+   */
+  get fades() {
+    const fadeIn = Math.min(this.fadeIn, this.length);
+    return { fadeIn, fadeOut: Math.min(this.fadeOut, this.length - fadeIn) };
+  }
+
+  /**
+   * What the show saves (never the audio)
+   *
+   * @type {Object}
+   */
+  get showData() {
+    return {
+      id: this.id,
+      lane: this.laneId,
+      file: this.hash,
+      name: this.name,
+      duration: this.fileDuration,
+      start: this.start,
+      length: this.length,
+      offset: this.offset,
+      gain: this.gain,
+      fadeIn: this.fadeIn,
+      fadeOut: this.fadeOut,
+      bpm: this.bpm,
+      downbeat: this.downbeat,
+      tempoConfirmed: this.tempoConfirmed,
+    };
   }
 }
 
@@ -273,12 +618,21 @@ export default class Timeline {
     // The tempo lane's automation: tempo points in order (by position; on one beat, a jump, the
     // arriving one first)
     this.tempos = [];
+    // The music: lanes (at least one) and their audio clips (ids shared with chase clips)
+    this.musicLanes = [new MusicLane({ id: 0, name: 'Music 1' })];
+    this.audioClips = [];
     // Playback state, never saved: the playhead in bars, the Live animation, the last tick's
     // time and each group's lane (the clip and the chase it plays)
     this.position = 0;
+    // Where the last Play started (the start marker): Stop puts the playhead back there
+    this.from = 0;
     this.animationId = null;
     this.last = 0;
     this.lanes = {};
+    // While music plays: the audio clock leads (position from it, Live's time from it), and the
+    // frame callback that holds the music with the show's pause
+    this.leadsAudio = false;
+    this.frameId = null;
   }
 
   /**
@@ -307,6 +661,23 @@ export default class Timeline {
     this.tempos = points.filter((t, i) => !(points[i - 1] && points[i - 1].at === t.at
       && points[i + 1] && points[i + 1].at === t.at));
     this.tempos.forEach((t, i) => { t.id = i; });
+    // Music: a show without any opens with an empty Music 1; clip ids follow the chase clips'
+    const music = (data && data.music) || {};
+    this.musicLanes = (music.lanes || []).map((l) => new MusicLane(l));
+    if (!this.musicLanes.length) this.musicLanes = [new MusicLane({ id: 0, name: 'Music 1' })];
+    const lanes = new Set(this.musicLanes.map((l) => l.id));
+    this.audioClips = (music.clips || []).filter((c) => lanes.has(Number(c.lane)))
+      .map((c, i) => new AudioClip({ ...c, id: this.clips.length + i }));
+  }
+
+  /**
+   * The next id for a clip, chase or audio (one selection holds both)
+   *
+   * @public
+   * @returns {Number}
+   */
+  nextClipId() {
+    return Math.max(nextId(this.clips), nextId(this.audioClips));
   }
 
   /**
@@ -370,9 +741,14 @@ export default class Timeline {
    */
   get end() {
     let end = 0;
-    const { clips } = this;
+    const { clips, audioClips } = this;
     for (let i = 0; i < clips.length; i++) {
       if (clips[i].end > end && this.chaseOf(clips[i])) end = clips[i].end;
+    }
+    // Audio clips end where their time falls through the tempo lane
+    for (let i = 0; i < audioClips.length; i++) {
+      const at = this.positionAt(audioClips[i].end);
+      if (at > end) end = at;
     }
     return end;
   }
@@ -413,7 +789,7 @@ export default class Timeline {
    * @returns {Clip}
    */
   addClip(data) {
-    const clip = new Clip({ ...data, id: nextId(this.clips) });
+    const clip = new Clip({ ...data, id: this.nextClipId() });
     History.change(
       () => reactive(this).deleteClip(clip),
       () => reactive(this).insertClip(clip),
@@ -746,6 +1122,43 @@ export default class Timeline {
   }
 
   /**
+   * The position a time from the timeline's start falls at, through the tempo lane: the inverse
+   * of `secondsAt` (holds, jumps and ramps). No allocation (per tick: the audio clock leads)
+   *
+   * @public
+   * @param {Number} seconds
+   * @returns {Number} position in bars
+   */
+  positionAt(seconds) {
+    const { tempos } = this;
+    const n = tempos.length;
+    if (seconds <= 0) return 0;
+    if (!n) return (seconds * this.ownBpm()) / 240;
+    const first = tempos[0];
+    let t = (first.at * 240) / first.bpm;
+    if (seconds <= t) return (seconds * first.bpm) / 240;
+    for (let i = 0; i + 1 < n; i++) {
+      const a = tempos[i];
+      const b = tempos[i + 1];
+      if (b.at > a.at) {
+        const length = b.at - a.at;
+        const d = b.bpm - a.bpm;
+        const flat = Math.abs(d) < 1e-9;
+        const span = flat ? (length * 240) / a.bpm : (240 * length * Math.log(b.bpm / a.bpm)) / d;
+        if (seconds <= t + span) {
+          const into = seconds - t;
+          if (flat) return a.at + (into * a.bpm) / 240;
+          // The ramp's time integral inverted: bpm along it is a + d x / length
+          return a.at + ((a.bpm * length) / d) * (Math.exp((into * d) / (240 * length)) - 1);
+        }
+        t += span;
+      }
+    }
+    const last = tempos[n - 1];
+    return last.at + ((seconds - t) * last.bpm) / 240;
+  }
+
+  /**
    * Whether the tempo lane sets the show's tempo now: it plays and has tempo points
    *
    * @readonly
@@ -767,6 +1180,363 @@ export default class Timeline {
   }
 
   /**
+   * A music lane by id, or null
+   *
+   * @public
+   * @param {Number} id
+   * @returns {?MusicLane}
+   */
+  musicLane(id) {
+    return this.musicLanes.find((l) => l.id === Number(id)) || null;
+  }
+
+  /**
+   * A music lane's audio clips, by start
+   *
+   * @public
+   * @param {Number} laneId
+   * @returns {Array<AudioClip>}
+   */
+  audioOf(laneId) {
+    return this.audioClips.filter((c) => c.laneId === Number(laneId))
+      .sort((a, b) => a.start - b.start);
+  }
+
+  /**
+   * Puts a music lane in at an index, as an undoable change
+   *
+   * @public
+   * @param {MusicLane} lane
+   * @param {Number} index
+   */
+  insertMusicLane(lane, index) {
+    this.musicLanes.splice(index, 0, lane);
+  }
+
+  /**
+   * Adds a music lane after the others ("Music 2", "Music 3"…), as an undoable change
+   *
+   * @public
+   * @returns {MusicLane}
+   */
+  addMusicLane() {
+    const names = new Set(this.musicLanes.map((l) => l.name));
+    let n = this.musicLanes.length + 1;
+    while (names.has(`Music ${n}`)) n += 1;
+    const lane = new MusicLane({ id: nextId(this.musicLanes), name: `Music ${n}` });
+    const index = this.musicLanes.length;
+    History.change(
+      () => reactive(this).deleteMusicLane(lane),
+      () => reactive(this).insertMusicLane(lane, index),
+      () => this.insertMusicLane(lane, index),
+      'Add Music Lane',
+    );
+    return lane;
+  }
+
+  /**
+   * Deletes an empty music lane, as an undoable change; the last one stays
+   *
+   * @public
+   * @param {MusicLane} lane
+   * @returns {Boolean} whether it went
+   */
+  deleteMusicLane(lane) {
+    const index = this.musicLanes.indexOf(lane);
+    if (index < 0 || this.musicLanes.length < 2 || this.audioOf(lane.id).length) return false;
+    History.change(
+      () => reactive(this).insertMusicLane(lane, index),
+      () => reactive(this).deleteMusicLane(lane),
+      () => this.musicLanes.splice(index, 1),
+      'Delete Music Lane',
+    );
+    return true;
+  }
+
+  /**
+   * The seconds free on a music lane from a time to the next clip (0 inside a clip, Infinity with
+   * none after it)
+   *
+   * @public
+   * @param {Number} laneId
+   * @param {Number} start in seconds
+   * @param {?AudioClip} [except] a clip left out (the one moving)
+   * @returns {Number}
+   */
+  audioRoom(laneId, start, except = null) {
+    let room = Infinity;
+    const left = except && toRaw(except);
+    this.audioOf(laneId).forEach((clip) => {
+      if (toRaw(clip) === left) return;
+      if (clip.start <= start + 1e-9 && clip.end > start + 1e-9) room = 0;
+      else if (clip.start > start) room = Math.min(room, clip.start - start);
+    });
+    return room;
+  }
+
+  /**
+   * Puts an audio clip in, as an undoable change (Undo of a delete, Redo of an add)
+   *
+   * @public
+   * @param {AudioClip} clip
+   */
+  insertAudio(clip) {
+    this.audioClips.push(clip);
+  }
+
+  /**
+   * Places a file on a music lane: the whole file, up to the next clip; none inside a clip (its
+   * file decoded ahead for playing)
+   *
+   * @public
+   * @param {MusicLane} lane
+   * @param {{hash: String, name: String, duration: Number}} file
+   * @param {Number} start in seconds
+   * @returns {?AudioClip}
+   */
+  addAudio(lane, file, start) {
+    const from = secs(start);
+    const length = Math.min(file.duration, this.audioRoom(lane.id, from));
+    if (length < MIN_AUDIO_LENGTH) return null;
+    const clip = new AudioClip({
+      id: this.nextClipId(),
+      lane: lane.id,
+      file: file.hash,
+      name: file.name,
+      duration: file.duration,
+      start: from,
+      length,
+      // The file's estimate, until the operator confirms it
+      bpm: file.tempo ? file.tempo.bpm : null,
+      downbeat: file.tempo ? file.tempo.downbeat : null,
+    });
+    History.change(
+      () => reactive(this).deleteAudio(clip),
+      () => reactive(this).insertAudio(clip),
+      () => this.audioClips.push(clip),
+      'Add Audio Clip',
+    );
+    // Decoded ahead, so the first Play starts it on time
+    AudioEngine.preload([clip.hash]);
+    return clip;
+  }
+
+  /**
+   * Deletes an audio clip, as an undoable change
+   *
+   * @public
+   * @param {AudioClip} clip
+   */
+  deleteAudio(clip) {
+    const index = this.audioClips.indexOf(clip);
+    if (index < 0) return;
+    History.change(
+      () => reactive(this).insertAudio(clip),
+      () => reactive(this).deleteAudio(clip),
+      () => this.audioClips.splice(index, 1),
+      'Delete Audio Clip',
+    );
+  }
+
+  /**
+   * Moves, trims or re-lanes an audio clip (the caller keeps it off its neighbours). Run it in a
+   * `History.step`
+   *
+   * @public
+   * @param {AudioClip} clip
+   * @param {Object} to what changes: laneId, start, length, offset, gain, fadeIn, fadeOut
+   */
+  // eslint-disable-next-line class-methods-use-this
+  setAudio(clip, to) {
+    ['laneId', 'name', 'start', 'length', 'offset', 'gain', 'fadeIn', 'fadeOut', 'bpm', 'downbeat']
+      .forEach((key) => {
+        if (key in to && clip[key] !== to[key]) clip[key] = to[key];
+      });
+  }
+
+  /**
+   * Places a copy of an audio clip right after it, where its lane has room. Run it in a
+   * `History.step`
+   *
+   * @public
+   * @param {AudioClip} clip
+   * @returns {?AudioClip} the copy, or null with no room right after it
+   */
+  duplicateAudio(clip) {
+    const room = this.audioRoom(clip.laneId, clip.end);
+    if (room < MIN_AUDIO_LENGTH) return null;
+    const copy = new AudioClip({
+      ...clip.showData, id: this.nextClipId(), start: clip.end, length: Math.min(clip.length, room),
+    });
+    History.change(
+      () => reactive(this).deleteAudio(copy),
+      () => reactive(this).insertAudio(copy),
+      () => this.audioClips.push(copy),
+      'Duplicate Audio Clip',
+    );
+    return copy;
+  }
+
+  /**
+   * Reads the audio clips' files (each `loading` until then), marks those not on this device
+   * (`missing`), and decodes the others ahead, in the order they play
+   *
+   * @public
+   * @returns {Promise<Array<{hash: String, name: String, duration: Number}>>} the missing files
+   */
+  async checkAudio() {
+    const missing = new Map();
+    const clips = [...this.audioClips].sort((a, b) => a.start - b.start);
+    // eslint-disable-next-line no-restricted-syntax
+    for (const clip of clips) {
+      // eslint-disable-next-line no-await-in-loop
+      const known = await AudioStore.info(clip.hash);
+      clip.missing = !known;
+      clip.loading = false;
+      if (!known && !missing.has(clip.hash)) {
+        missing.set(clip.hash, { hash: clip.hash, name: clip.name, duration: clip.fileDuration });
+      }
+    }
+    AudioEngine.preload([...new Set(clips.filter((c) => !c.missing).map((c) => c.hash))]);
+    return [...missing.values()];
+  }
+
+  /**
+   * Points a file's clips at another one (a missing file located). Recorded in the caller's
+   * step, if any
+   *
+   * @public
+   * @param {String} hash the file the clips name
+   * @param {{hash: String, name: String}} file the one they play now
+   */
+  relinkAudio(hash, file) {
+    this.audioClips.filter((c) => c.hash === hash).forEach((clip) => {
+      clip.hash = file.hash;
+      clip.name = file.name;
+      clip.missing = false;
+      clip.loading = false;
+    });
+    AudioEngine.preload([file.hash]);
+  }
+
+  /**
+   * A time snapped to the nearest beat through the tempo lane
+   *
+   * @public
+   * @param {Number} time in seconds
+   * @returns {Number} in seconds
+   */
+  snapSeconds(time) {
+    return this.secondsAt(Math.max(0, Math.round(this.positionAt(time) / TEMPO_GRID) * TEMPO_GRID));
+  }
+
+  /**
+   * Sets the tempo from a bar on: a point there (the leaving one of a jump when the tempo before
+   * differs, or the bar's own). Run it in a `History.step`
+   *
+   * @private
+   * @param {Number} at in bars
+   * @param {Number} bpm
+   */
+  tempoFrom(at, bpm) {
+    const there = this.tempoOn(at);
+    if (there.length > 1) {
+      there[1].bpm = bpm;
+      return;
+    }
+    if (there.length === 1) {
+      if (there[0].bpm === tempo(bpm)) return;
+      const index = this.tempos.indexOf(there[0]) + 1;
+      const point = new TempoPoint({ at, bpm, id: nextId(this.tempos) });
+      History.change(
+        () => reactive(this).deleteTempo(point),
+        () => reactive(this).insertTempo(point, index),
+        () => this.insertTempo(point, index),
+        'Add Tempo Point',
+      );
+      return;
+    }
+    // No point there: the tempo there already holds when it is the one asked for and no ramp
+    // runs through; else a point keeps what comes before, and the tempo changes on it
+    const before = this.bpmAt(at - 1e-6);
+    const next = this.tempos.find((t) => t.at > at);
+    const ramping = !!next && Math.abs(next.bpm - before) > 1e-6;
+    if (Math.abs(before - bpm) <= 1e-6 && !ramping) return;
+    this.addTempo({ at, bpm: before });
+    this.tempoFrom(at, bpm);
+  }
+
+  /**
+   * Puts a tempo point on a beat, arriving there (before the points on it) or leaving it (after
+   * them), as an undoable change. Run it in a `History.step`
+   *
+   * @private
+   * @param {Number} at in bars, on a beat
+   * @param {Number} bpm
+   * @param {String} side 'arrive' or 'leave'
+   * @returns {TempoPoint}
+   */
+  placeTempo(at, bpm, side) {
+    const point = new TempoPoint({ at, bpm, id: nextId(this.tempos) });
+    let index = 0;
+    const before = side === 'arrive' ? (t) => t.at < point.at : (t) => t.at <= point.at;
+    while (index < this.tempos.length && before(this.tempos[index])) index += 1;
+    History.change(
+      () => reactive(this).deleteTempo(point),
+      () => reactive(this).insertTempo(point, index),
+      () => this.insertTempo(point, index),
+      'Add Tempo Point',
+    );
+    return point;
+  }
+
+  /**
+   * A song's tempo from its clip: the tempo lane follows the song while it plays (its BPM from the
+   * bar nearest its first downbeat to the bar it ends in, the points between them gone), then
+   * goes back to what was there after it; the clip moved so the downbeat falls on that bar. Run
+   * it in a `History.step`
+   *
+   * @public
+   * @param {AudioClip} clip
+   * @param {Number} bpm
+   * @param {Number} downbeat in seconds into the file
+   */
+  setSongTempo(clip, bpm, downbeat) {
+    const into = secs(downbeat) - clip.offset;
+    // The bar nearest the downbeat, never before the timeline's start
+    const first = Math.ceil(this.positionAt(into) - 1e-9);
+    const bar = Math.max(first, Math.round(this.positionAt(clip.start + into)));
+    const song = tempo(bpm);
+    // The bar the song ends in, at its tempo; what plays after it, as it is now
+    const endBar = bar + Math.max(1, Math.ceil(((clip.length - into) * song) / 240 - 1e-9));
+    const after = this.bpmAt(endBar);
+    const later = this.tempos.some((t) => t.at > endBar);
+    clip.bpm = bpm;
+    clip.downbeat = downbeat;
+    clip.tempoConfirmed = true;
+    this.tempos.filter((t) => t.at > bar && t.at < endBar).forEach((t) => this.deleteTempo(t));
+    this.tempoFrom(bar, song);
+    // Its end: arriving at the song's tempo, leaving at what was there
+    const there = this.tempoOn(endBar);
+    if (!there.length) {
+      // Back to what was there: a jump, or one point holding the song's tempo up to the points
+      // after it when it is the same
+      if (Math.abs(after - song) > 1e-6) {
+        this.placeTempo(endBar, song, 'arrive');
+        this.placeTempo(endBar, after, 'leave');
+      } else if (later) this.placeTempo(endBar, song, 'arrive');
+    } else if (there.length === 1) {
+      if (there[0].bpm !== song) this.placeTempo(endBar, song, 'arrive');
+    } else {
+      there[0].bpm = song;
+    }
+    const start = Math.max(0, this.secondsAt(bar) - into);
+    if (this.audioRoom(clip.laneId, start, clip) >= clip.length || start === clip.start) {
+      clip.start = start;
+    }
+  }
+
+  /**
    * Where a clip's chase is at a position, in ms into the chase
    *
    * @private
@@ -780,8 +1550,8 @@ export default class Timeline {
   }
 
   /**
-   * Plays, from the playhead (from the start when it is at the end); plays the show clock if it
-   * doesn't play
+   * Plays, from the playhead (from the start when it is at the end), which becomes the start
+   * marker; plays the show clock if it doesn't play
    *
    * @public
    */
@@ -789,9 +1559,17 @@ export default class Timeline {
     if (this.playing) return;
     const raw = toRaw(this);
     if (raw.position >= raw.end) raw.position = 0;
+    raw.from = raw.position;
     if (Live.state !== LIVE_STATES.PLAYING) Live.state = LIVE_STATES.PLAYING;
-    raw.last = Live.time;
     raw.lanes = {};
+    // With music, the audio clock leads: the music starts from the playhead, Live counts from it
+    if (raw.audioClips.some((c) => !c.missing)) {
+      raw.leadsAudio = true;
+      AudioEngine.start(raw.audioClips, raw.secondsAt(raw.position));
+      Live.useClock(AudioEngine.clockMs);
+      raw.frameId = Live.onFrame(() => AudioEngine.hold(Live.state !== LIVE_STATES.PLAYING));
+    }
+    raw.last = Live.time;
     this.animationId = Live.add(raw.tick.bind(raw), 0);
     raw.followTempo();
     raw.playLanes(true);
@@ -799,12 +1577,13 @@ export default class Timeline {
 
   /**
    * Stops: its clips' chases stop, the show gets its own BPM back and the playhead goes back to
-   * the start
+   * where Play started it (the start marker); stopped already, to the start
    *
    * @public
    */
   stop() {
     const raw = toRaw(this);
+    const back = raw.animationId != null ? raw.from : 0;
     if (raw.animationId != null) {
       Live.remove(raw.animationId);
       this.animationId = null;
@@ -812,7 +1591,16 @@ export default class Timeline {
       raw.lanes = {};
       Live.bpm = raw.ownBpm();
     }
-    this.position = 0;
+    if (raw.leadsAudio) {
+      raw.leadsAudio = false;
+      AudioEngine.stop();
+      AudioEngine.hold(false);
+      Live.offFrame(raw.frameId);
+      raw.frameId = null;
+      Live.useClock(null);
+    }
+    this.position = back;
+    raw.from = back;
   }
 
   /**
@@ -835,11 +1623,28 @@ export default class Timeline {
     const raw = toRaw(this);
     raw.position = Math.max(0, Number(position) || 0);
     if (raw.playing) {
-      // The playhead is there now, at the tempo there
+      // The playhead is there now, at the tempo there, and so is the music
+      if (raw.leadsAudio) AudioEngine.start(raw.audioClips, raw.secondsAt(raw.position));
       raw.last = Live.time;
       raw.followTempo();
       raw.playLanes(true);
     }
+  }
+
+  /**
+   * Where the playhead is at this moment, for drawing it each frame: with music playing, where
+   * the music heard is now (smooth between ticks, which aren't in step with frames), else its
+   * position. No allocation
+   *
+   * @public
+   * @returns {Number} in bars
+   */
+  positionNow() {
+    const raw = toRaw(this);
+    if (raw.leadsAudio && Live.state === LIVE_STATES.PLAYING) {
+      return raw.positionAt(AudioEngine.heardNow());
+    }
+    return raw.position;
   }
 
   /**
@@ -852,8 +1657,14 @@ export default class Timeline {
   tick(time) {
     const dt = time - this.last;
     this.last = time;
-    // Live time goes back to 0 when the show clock stops: count nothing
-    if (dt > 0) {
+    if (this.leadsAudio) {
+      // The music leads: the playhead is where the music heard now is
+      this.position = this.positionAt(AudioEngine.heard());
+      this.followTempo();
+      AudioEngine.update();
+      this.lockLanes();
+    } else if (dt > 0) {
+      // Live time goes back to 0 when the show clock stops: count nothing
       const from = this.position;
       this.position += dt / Live.barDuration;
       // A tempo point crossed in this tick: the time after it runs at the tempo there, so a
@@ -869,6 +1680,29 @@ export default class Timeline {
       return;
     }
     this.playLanes(false);
+  }
+
+  /**
+   * While the music leads: each lane's chase placed again where the music says it is when it
+   * strays past `LOCK_MS` (the press's lead and the speakers' latency, a loop's restart on a
+   * tick). No allocation (per tick)
+   *
+   * @private
+   */
+  lockLanes() {
+    const { groups } = this;
+    for (let i = 0; i < groups.length; i++) {
+      const lane = this.lanes[groups[i].id];
+      const chase = lane && lane.chase;
+      if (chase && chase.state && lane.clip) {
+        const expected = this.chaseTime(lane.clip, chase);
+        const length = chase.durationMSec;
+        let diff = chase.elapsed - expected;
+        if (diff > length / 2) diff -= length;
+        if (diff < -length / 2) diff += length;
+        if (Math.abs(diff) > LOCK_MS) chase.seek(expected, this.last);
+      }
+    }
   }
 
   /**
@@ -948,6 +1782,11 @@ export default class Timeline {
     return {
       clips: this.clips.filter((c) => this.chaseOf(c)).map((c) => c.showData),
       tempos: this.tempos.map((t) => t.showData),
+      music: {
+        lanes: this.musicLanes.map((l) => l.showData),
+        clips: this.audioClips.filter((c) => this.musicLanes.some((l) => l.id === c.laneId))
+          .map((c) => c.showData),
+      },
     };
   }
 }

@@ -97,6 +97,8 @@ class Live {
       this.clock = 0;
       this.tick = 0;
       this.realTime = null;
+      // Where real time comes from: performance.now, or the audio clock while music leads
+      this.clockSource = null;
       this.bpm = DEFAULT_LIVE_BPM;
       this.animations = [];
       this.frameCallbacks = [];
@@ -231,7 +233,7 @@ class Live {
     this.ticking = true;
     // Live time runs with the tempo: a tempo change only changes its speed, so what plays (in
     // bars) goes on from where it is
-    const now = performance.now();
+    const now = this.clockSource ? this.clockSource() : performance.now();
     const dt = this.realTime === null ? 0 : now - this.realTime;
     this.realTime = now;
     if (this.state === LIVE_STATES.PLAYING) {
@@ -253,6 +255,18 @@ class Live {
     if (this.animationMethod === ANIMATION_METHODS.RAF) {
       this.rafID = requestAnimationFrame(this.update.bind(this));
     }
+  }
+
+  /**
+   * Takes real time from another clock (the audio clock while the timeline plays music), or back
+   * from `performance.now` with none; the next tick counts from the switch, so nothing jumps
+   *
+   * @public
+   * @param {?Function} source gives the time in ms
+   */
+  useClock(source) {
+    this.clockSource = source || null;
+    this.realTime = this.clockSource ? this.clockSource() : performance.now();
   }
 
   /**
