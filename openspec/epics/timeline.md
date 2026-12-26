@@ -10,7 +10,8 @@ from here, each PR into the previous unit's branch, the whole stack reviewed at 
 (`add-timecode-out`) is on hold (the user, 2026-12-26): the gateway doesn't forward
 timecode. Where its proposal says "each timeline", read the show's one timeline. The performance
 work `perf/switch-stalls` (no change of its own) is stacked on unit 4, and unit 6
-(`save-large-shows`) is archived on `fix/save-large-shows`, stacked on that.
+(`save-large-shows`) is archived on `fix/save-large-shows`, stacked on that. Unit 7
+(`add-show-package`) is archived on `feat/add-show-package`, stacked on unit 6.
 
 ## Goal
 
@@ -64,6 +65,7 @@ Ableton's session view.
 | 4 | `add-camera-lane` | A lane of camera shots (view, drift, eased moves, cuts) followed while the timeline plays; the camera's path in the 3D view | Archived 2026-12-26 |
 | 5 | `add-timecode-out` | The timeline's timecode start and frame rate; `STREAM_TIMECODE` sent through a gateway (MTC, Art-Net, OSC). Replaces the outbound half of show-control unit 9 | On hold: needs the gateway |
 | 6 | `save-large-shows` | The saved show in IndexedDB instead of `localStorage` (5 MB); a save or an open that fails says why and loses nothing | Archived 2026-12-26 |
+| 7 | `add-show-package` | Export Showfile writes one `.asls` file (a zip): the showfile, the imported GDTF files it patches and its songs; Load Showfile opens it without asking for them | Archived 2026-12-26 |
 
 ## Order and dependencies
 
@@ -112,7 +114,7 @@ Ableton's session view.
 - **The music as heard:** the playhead and the lights follow the audio clock less the speakers'
   latency, plus an output delay set per device (Preferences → Audio); playheads move every frame.
 - **Songs stay on the device:** files in IndexedDB, known by content; a show missing one asks
-  (Locate… / Skip). A show package for touring stays a candidate.
+  (Locate… / Skip). Exporting takes them along (unit 7).
 
 ## Settled in unit 4 (2026-12-26)
 
@@ -122,6 +124,13 @@ Ableton's session view.
   are typed as fixtures', colours are the palette's by order. No explanatory text under fields.
 - **The operator always wins the camera:** a hand move turns Follow off; nothing moves the camera
   outside Timeline mode. Shots never lengthen the timeline.
+
+## Settled in units 6 and 7 (2026-12-26)
+
+- **The showfile stays JSON**, alone in the device's storage; only an export carries files, and only
+  those the show uses that don't ship with Studio.
+- **Nothing is lost on a failure:** a save, an open or an export that can't be done says why, and
+  the show open and its last save stay as they were.
 
 ## Unit 5 on hold (2026-12-26)
 
@@ -136,7 +145,6 @@ destination in Outputs.
 
 - Exporting a preview as a video file with its music: the timeline rendered frame by frame,
   audio mixed in, encoded with WebCodecs or ffmpeg in the desktop app.
-- A show package: a zip holding the show and its media, for touring.
 - Following incoming timecode (chase mode), and timelines started at their timecode. These need
   the gateway to listen, like the parked controller mapping.
 - Choosing the audio output device in the desktop app (`setSinkId`).

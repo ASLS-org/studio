@@ -41,7 +41,7 @@ Preflight when startup fails:
   per fixture, Home / Down / Audience, aimed Tunnel / Twist / Cone / Iris / Crown / Crowd / Fan /
   Stage / Wide. Keep it restrained (white, tungsten, cold, red, deep blue) and symmetrical. Set
   wheel values from exact slot labels, never split ranges; give hits and flashes a zero fade-in.
-  Edit it in Studio (load it, change, File → Export) or as JSON, keep it saved through Studio's
+  Edit it in Studio (load it, change, File → Export, take `show.json` out of the `.asls`) or as JSON, keep it saved through Studio's
   `showData`, and add what a new feature should show. `npm run app:check -- --only demo` must
   pass: it opens clean, every preset resolves, every cue plays, every Master row lights its
   groups, a Live override hands back, it stays saved (`--only rows` uses it too). Keep chases

@@ -13,9 +13,9 @@
  *            widgets, curves, position, scopes, repatch, presets, fxfades, families, memory,
  *            shared, highlight, deletes, keys, popups, masters, programmer, record, palettes,
  *            spread, outputs, recovery, saving, opening, undo, rows, brightness, snap, load, loops,
- *            defaults, colours, camera, outline, settings, labels, modes, timeline, music, shots,
- *            tempo, targets, timing, smooth, fuzz, rules, sections, console, demo. From rows on,
- *            most open the real demo show, the others the test show
+ *            defaults, colours, camera, outline, settings, labels, modes, timeline, export, music,
+ *            shots, tempo, targets, timing, smooth, fuzz, rules, sections, console, demo. From
+ *            rows on, most open the real demo show, the others the test show
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -27,6 +27,9 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  strFromU8, strToU8, unzipSync, zipSync,
+} from 'fflate';
 import puppeteer from 'puppeteer-core';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -6151,6 +6154,9 @@ function showFiles(page) {
     await page.waitForFunction(() => [...document.querySelectorAll('.popup .error_message')]
       .some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 100 });
     await wait(1000);
+    // The loading screen fades out behind it, later on a busy computer (`loader` tells if it stays)
+    await page.waitForFunction(() => ![...document.querySelectorAll('.splash_popup')]
+      .some((e) => e.offsetParent), { timeout: 8000, polling: 100 }).catch(() => {});
     const seen = { text: await message(), ...await shown(), ...await showState(page) };
     await submitTopPopup(page);
     await popupsAfterClosing(page, 0);
@@ -8664,10 +8670,239 @@ function writeSong(seconds) {
   for (let i = 0; i < n; i += 1) {
     bytes.writeInt16LE(Math.max(-32767, Math.min(32767, Math.round(out[i] * 14000))), 44 + i * 2);
   }
-  const file = path.join(os.tmpdir(), 'asls-check-song.wav');
+  const file = path.join(os.tmpdir(), `asls-check-song-${seconds}.wav`);
   fs.writeFileSync(file, bytes);
   return file;
 }
+
+/**
+ * An imported fixture for the checks: the generic spot under an id and a name of its own, so
+ * Studio doesn't ship it
+ * @returns {{id: String, bytes: Buffer}} its fixture type id and its `.gdtf` file
+ */
+function writeFixture() {
+  const id = 'C4EC4000-0000-4000-8000-00000000A515';
+  const files = unzipSync(fs.readFileSync(path.join(ROOT, 'public/gdtf/generic-spot.gdtf')));
+  const description = strFromU8(files['description.xml'])
+    .replace(/FixtureTypeID="[^"]*"/, `FixtureTypeID="${id}"`)
+    .replace(/Manufacturer="[^"]*"/, 'Manufacturer="Check"')
+    .replace(/Generic Spot/g, 'Export Spot');
+  return { id, bytes: Buffer.from(zipSync({ ...files, 'description.xml': strToU8(description) })) };
+}
+
+/**
+ * Exporting a show with its files (File → Export Showfile): one `.asls` with the show as it is, the
+ * imported GDTF it patches and its songs; the popup leaves some out and names what is missing; it
+ * opens complete where its files aren't, adds nothing twice, and asks for a damaged one
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.export = async (page) => {
+  const popups = () => probe(page, 'popups');
+  const files = showFiles(page);
+  const { choose, refused, intact } = files;
+  // What the browser downloads, read as soon as it is whole
+  const downloads = fs.mkdtempSync(path.join(os.tmpdir(), 'asls-check-exports-'));
+  const session = await page.createCDPSession();
+  await session.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+  const downloaded = async () => {
+    for (let i = 0; i < 100; i += 1) {
+      const [name] = fs.readdirSync(downloads).filter((n) => !/^\.|crdownload$/.test(n));
+      if (name) {
+        const bytes = fs.readFileSync(path.join(downloads, name));
+        fs.rmSync(path.join(downloads, name));
+        const content = unzipSync(bytes);
+        return {
+          name, bytes, content, paths: Object.keys(content).sort(), show: JSON.parse(strFromU8(content['show.json'])),
+        };
+      }
+      await wait(100);
+    }
+    return null;
+  };
+  // File → Export Showfile, then the popup (unless the show uses nothing to choose)
+  const ask = async (popup = true) => {
+    await click(page, '.menus .header_menu', 'File');
+    await wait(SETTLE_MS);
+    await click(page, '.menu_list .uikit_list_item', /^Export Showfile/);
+    if (popup) await page.waitForSelector('.popup .export', { visible: true, timeout: 8000 });
+    await wait(SETTLE_MS);
+  };
+  const rows = () => page.evaluate(() => [...document.querySelectorAll('.popup .export_head, .popup .export_band, .popup .export_row')]
+    .map((r) => r.textContent.replace(/\s+/g, ' ').trim()));
+  // The songs and fixtures kept on this computer: their number, or forgotten (another computer)
+  const KEPT = [['asls-audio', 'files'], ['asls-fixtures', 'gdtf']];
+  const stores = (forget = false) => page.evaluate((clear, all) => Promise.all(all.map(
+    ([database, store]) => new Promise((resolve, reject) => {
+      const req = indexedDB.open(database);
+      req.onerror = () => reject(req.error);
+      req.onsuccess = () => {
+        const db = req.result;
+        const t = db.transaction(store, 'readwrite');
+        const count = t.objectStore(store).count();
+        if (clear) t.objectStore(store).clear();
+        t.oncomplete = () => { db.close(); resolve(count.result); };
+      };
+    }),
+  )), forget, KEPT);
+  const opened = () => page.evaluate(() => {
+    const { show } = window.__check;
+    return {
+      name: show.name,
+      star: /^\*/.test(document.querySelector('.navigation_header > p')?.textContent.trim() || ''),
+      spot: show.fixturePool.fixtures.filter((f) => f.name === 'Our spot' && !f.isPlaceholder).length,
+      clips: show.timeline.audioClips.map((c) => `${c.name} ${c.missing ? 'missing' : 'here'}`).sort(),
+    };
+  });
+  const load = async (at) => {
+    await Promise.all([page.waitForNavigation({ waitUntil: 'networkidle2', timeout: BOOT_MS }), choose(at)]);
+    await waitForShow(page);
+  };
+
+  // Nothing but what ships with Studio: the file at once, no popup
+  await editUnsaved(page, 'First edit');
+  await ask(false);
+  const plain = await downloaded();
+  check('a show using only what ships with Studio downloads at once, unsaved changes in it', plain?.name === 'Demo.asls' && same(plain.paths, ['show.json']) && plain.show.groups[0].name === 'First edit' && same(await popups(), []), { name: plain?.name, paths: plain?.paths, popups: await popups() });
+  plain.show.groups[0].name = 'Another show';
+  const small = JSON.stringify(plain.show);
+
+  // A show patching an imported fixture, its timeline playing two songs of the same name
+  const fixture = writeFixture();
+  const songs = [fs.readFileSync(writeSong(6)), fs.readFileSync(writeSong(4))];
+  await page.evaluate(async (modules, gdtf, id, wavs) => {
+    const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+    const Library = (await window.__check.module(modules.library)).default;
+    const AudioStore = (await window.__check.module('/src/models/audio/audio.store.js')).default;
+    const profile = await Library.importGDTF(bytes(gdtf).buffer);
+    const infos = [];
+    for (let i = 0; i < wavs.length; i += 1) {
+      infos.push(await AudioStore.import(new File([bytes(wavs[i])], 'Night: drive.wav')));
+    }
+    // Saved first: a restart would offer to recover the edit
+    await window.__check.show.persistLocally();
+    const data = JSON.parse(await window.__saved.read());
+    data.fixtures.push({
+      id: 900,
+      name: 'Our spot',
+      source: 'gdtf',
+      manufacturer: 'Check',
+      model: id,
+      category: profile.category,
+      universe: 3,
+      chStart: 0,
+      mode: profile.modes[0].name,
+      position: { x: 0, y: 0, z: 5 },
+      rotation: { x: 180, y: 0, z: 0 },
+    });
+    data.universes[3].fixtures.push({ id: 900 });
+    const clip = (info, start) => ({
+      lane: 0, file: info.hash, name: info.name, duration: info.duration, start, length: 1,
+    });
+    const clips = [clip(infos[0], 0), clip(infos[0], 2), clip(infos[1], 4)];
+    data.timeline = {
+      ...data.timeline, music: { lanes: [{ id: 0, name: 'Music 1' }], clips },
+    };
+    await window.__saved.write(JSON.stringify(data));
+  }, PAGE_MODULES, fixture.bytes.toString('base64'), fixture.id, songs.map((s) => s.toString('base64')));
+  await restart(page);
+  const ready = await opened();
+  await editUnsaved(page, 'Not saved yet');
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    show.groupPool.groups.find((g) => g.cuePool.cues.length).cuePool.cues[0].cue(true);
+  });
+  await ask();
+  const listed = await rows();
+  check('Export Show lists the fixture and the two songs, with their size', same(await popups(), ['Export Show']) && listed.length === 3 && /^Demo\.asls \d+ KB$/.test(listed[0]) && /^Fixtures ?1 file · \d+ KB$/.test(listed[1]) && /^Music ?2 files · \d+ KB$/.test(listed[2]), { listed, ready });
+  await popupButton(page, 'export');
+  const full = await downloaded();
+  await popupsAfterClosing(page, 0);
+  const SPOT = 'fixtures/Check Export Spot.gdtf';
+  const paths = [SPOT, 'music/Night_ drive (2).wav', 'music/Night_ drive.wav', 'show.json'];
+  const whole = (bytes, at) => at
+    .some((p) => full.content[p] && Buffer.compare(Buffer.from(full.content[p]), bytes) === 0);
+  check('the file holds the show, the fixture and both songs, as imported', same(full.paths, paths) && whole(fixture.bytes, [SPOT]) && songs.every((s) => whole(s, paths)) && full.show.groups[0].name === 'Not saved yet', full.paths);
+  const after = await page.evaluate(() => window.__check.show.groupPool.groups
+    .some((g) => g.cuePool.cues.some((c) => c.state)));
+  check('exporting leaves the show unsaved and what plays playing', after && (await files.shown()).star, { after });
+
+  // Music left out
+  await ask();
+  await click(page, '.popup .export_row .uikit_checkbox_tickbox', null);
+  await wait(100);
+  const [unticked] = await rows();
+  await popupButton(page, 'export');
+  const silent = await downloaded();
+  await popupsAfterClosing(page, 0);
+  check('Music unticked leaves the songs out', same(silent.paths, [SPOT, 'show.json']) && unticked !== listed[0], { unticked, paths: silent.paths });
+
+  // Another computer: none of the files there, the export renamed by its browser
+  const elsewhere = async () => {
+    await stores(true);
+    await page.evaluate(async (text) => {
+      await window.__check.show.persistLocally();
+      await window.__saved.write(text);
+    }, small);
+    await restart(page);
+  };
+  await elsewhere();
+  await load(files.file('Friday night.asls (1).zip', full.bytes));
+  const there = { ...await opened(), popups: await popups(), kept: await stores() };
+  check('on a computer without them, it opens with its fixture and songs, asking for nothing', there.spot === 1 && same(there.clips, Array(3).fill('Night: drive.wav here')) && same(there.popups, []) && !there.star && same(there.kept, [2, 1]), there);
+  await page.evaluate((id) => new Promise((resolve) => {
+    const req = indexedDB.open('asls-fixtures');
+    req.onsuccess = () => {
+      const store = req.result.transaction('gdtf', 'readwrite').objectStore('gdtf');
+      store.get(id).onsuccess = (e) => { store.put({ ...e.target.result, revision: '9999' }); };
+      store.transaction.oncomplete = () => { req.result.close(); resolve(); };
+    };
+  }), fixture.id);
+  await load(files.file('Friday.asls', full.bytes));
+  const again = {
+    ...await opened(),
+    kept: await stores(),
+    revision: await page.evaluate(async (file, id) => (await (await window.__check.module(file)).default.get(id)).revision, '/src/models/fixtures/gdtf.store.js', fixture.id),
+  };
+  check('opened again, nothing is there twice and a newer fixture revision is kept; the show is named after the file', again.name === 'Friday' && same(again.kept, [2, 1]) && again.revision === '9999' && !again.star, again);
+
+  // No room for its files: refused before the show is touched
+  await elsewhere();
+  await editUnsaved(page, 'Not saved yet');
+  await page.evaluate(() => { window.__saved.full = true; });
+  await choose(files.file('Friday.asls', full.bytes));
+  const noRoom = await refused();
+  check('with no room left it says so, and the show stays with its unsaved change', /"Friday.asls" could not be opened: there is no room left/.test(noRoom.text) && intact(noRoom), noRoom);
+  await ask(false);
+  check('and the show can still be exported', !!(await downloaded()));
+  await page.evaluate(() => { window.__saved.full = false; });
+  await choose(files.file('spot.gdtf', fixture.bytes));
+  const other = await refused();
+  check('an archive with no show in it isn\'t a showfile', other.text === '"spot.gdtf" isn\'t a showfile Studio can open.' && intact(other), other);
+
+  // One song damaged in the file: only that one is asked for, then named by the next export
+  const cut = Uint8Array.from(full.content[paths[1]]);
+  cut.fill(0, 0, 2000);
+  const damaged = Buffer.from(zipSync({ ...full.content, [paths[1]]: cut }));
+  await choose(files.file('Damaged.asls', damaged));
+  await page.waitForFunction(() => window.__check.popups().includes('Missing audio'), { timeout: BOOT_MS, polling: 100 });
+  const missing = await page.evaluate(() => [...document.querySelectorAll('.missing_list li')].length);
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle2', timeout: BOOT_MS }),
+    popupButton(page, 'open'),
+  ]);
+  await page.waitForFunction(() => [...document.querySelectorAll('.popup .header h3')].some((h) => h.textContent === 'Missing audio'), { timeout: BOOT_MS, polling: 100 });
+  await page.evaluate(installProbes);
+  await popupButton(page, 'open');
+  await waitForShow(page);
+  await ask();
+  const partial = await rows();
+  await popupButton(page, 'export');
+  const left = await downloaded();
+  check('a song damaged in the file is asked for; the next export names it and goes on without it', missing === 1 && partial.length === 5 && /^Music ?1 file /.test(partial[2]) && partial[4] === 'Night: drive.wav' && left.paths.filter((p) => p.startsWith('music/')).length === 1, { missing, partial, paths: left?.paths });
+  await session.detach();
+  fs.rmSync(downloads, { recursive: true, force: true });
+  files.done();
+};
 
 /**
  * Music (models/audio, the timeline's music lanes) on the real demo show: lanes added, renamed,
@@ -8992,8 +9227,8 @@ SCENARIOS.music = async (page) => {
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => [...document.querySelectorAll('.popup')]
     .some((p) => p.offsetParent && /Missing audio/.test(p.textContent)), { timeout: BOOT_MS, polling: 250 });
-  const asked = await page.evaluate(() => [...document.querySelectorAll('.popup')]
-    .find((p) => p.offsetParent && /Missing audio/.test(p.textContent)).textContent.includes('asls-check-song.wav'));
+  const asked = await page.evaluate((name) => [...document.querySelectorAll('.popup')]
+    .find((p) => p.offsetParent && /Missing audio/.test(p.textContent)).textContent.includes(name), path.basename(SONG));
   await clickOn('.popup .uikit_button', '^\\s*skip\\s*$');
   await clickOn('.popup .popup_validation .uikit_button', '^\\s*open\\s*$');
   await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready

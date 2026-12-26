@@ -17,3 +17,16 @@ export default function keepStorage() {
   asked = true;
   navigator.storage.persist().catch(() => {});
 }
+
+/**
+ * Why the storage refused a write, in a few words to go on a sentence with
+ *
+ * @public
+ * @param {Error} err
+ * @returns {String}
+ */
+export function storageReason(err) {
+  return err?.name === 'QuotaExceededError'
+    ? 'there is no room left on this device'
+    : `this device's storage refused it (${err?.message || err})`;
+}

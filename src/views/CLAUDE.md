@@ -47,7 +47,8 @@ views/
                          targets by place, their paths, kinds and previews: the console);
                          chase.colour.js (the colour a chase shows: its own, else its named
                          section's, else its group's); open.show.js (every way to open another
-                         show goes through it: reload, or put the view back and report)
+                         show goes through it: reload, or put the view back and report);
+                         export.show.js (writes the `.asls` and downloads it); size.js ("8.9 MB")
 ```
 
 ## Ground rules

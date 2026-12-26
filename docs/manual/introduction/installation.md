@@ -11,8 +11,8 @@ fits what you're doing; you can switch at any time.
 | **Your current show and imported fixtures** | Kept in this browser | Kept in the app |
 | **Updates** | Always the latest | Download the new release |
 
-A show and imported fixtures don't move between the two by themselves: export the showfile and
-keep the `.gdtf` files ([Moving a show](/rig/showfiles#moving-a-show-to-another-computer)).
+A show, its songs and its imported fixtures don't move between the two by themselves: export the show,
+which puts them in one file ([Moving a show](/rig/showfiles#moving-a-show-to-another-computer)).
 
 ::: warning Beta software
 Studio is in beta: [Known limitations](/reference/limitations) lists what doesn't work yet.

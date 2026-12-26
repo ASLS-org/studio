@@ -60,9 +60,9 @@ If a file can't be imported, the popup says why:
 
 ## Opening a Show With Missing Fixtures
 
-A showfile names the fixtures it uses; it doesn't contain their GDTF files. When you open a show
-that uses GDTF fixtures this device hasn't imported (a show from another computer, or after
-clearing the browser's data), Studio shows **Missing fixtures** first, with each one ticked once
+An [exported show](/rig/showfiles#exporting-a-show) carries the GDTF files it uses. When you open a
+show whose GDTF fixtures are neither in its file nor on this device (exported without its fixtures, a
+`.json` showfile, or after clearing the browser's data), Studio shows **Missing fixtures** first, with each one ticked once
 found:
 
 - Import their files with **Import GDTF…** (or drop them on the popup), then press **Open**.

@@ -7,6 +7,7 @@ import {
 } from 'xml2js';
 import EventBus from '../../plugins/eventbus';
 import { toRaw } from '../utils/reactivity';
+import { storageReason } from '../utils/storage';
 
 import Master from './master.model';
 import GroupPool from './group.pool.model';
@@ -22,6 +23,7 @@ import Console from './console.model';
 import Sections from './sections.model';
 import Timeline from './timeline.model';
 import Palettes from './palettes';
+import ShowPackage from './show.package';
 import ShowStore from './show.store';
 import History from './history';
 import FixtureLibrary, { MissingFixtureError } from '../fixtures/fixture.library';
@@ -193,7 +195,7 @@ class Show extends EventEmitter {
    */
   set name(name) {
     if (name) {
-      this._name = name.replace('.json', '');
+      this._name = name.replace(/\.(json|asls)$/i, '');
     } else {
       this._name = 'Untitled project';
     }
@@ -361,9 +363,7 @@ class Show extends EventEmitter {
       // The caller tells the operator: no second message when the recovery copy fails too
       this._storeErrorShown = true;
       if (!this.isSaved) this.scheduleRecovery();
-      throw new Error(err?.name === 'QuotaExceededError'
-        ? 'there is no room left on this device'
-        : `this device's storage refused it (${err?.message || err})`);
+      throw new Error(storageReason(err));
     }
     // Saved: no unsaved changes left to recover
     ShowStore.clearRecovery().catch((err) => this.reportStoreError(err));
@@ -656,7 +656,7 @@ class Show extends EventEmitter {
   }
 
   /**
-   * Opens a showfile, the show named after it
+   * Opens a showfile, or an exported show with its files, the show named after it
    *
    * @todo re-implement QLC loader better
    *
@@ -667,16 +667,45 @@ class Show extends EventEmitter {
    */
   async loadFromFile(file) {
     let showData = null;
+    let content = null;
     try {
-      const fileData = await Show.readFileAsync(file);
-      showData = await Show._parseShowData(fileData, Show._getShowFileType(file.name));
+      content = await ShowPackage.read(file);
+      showData = content ? JSON.parse(content.showfile)
+        : await Show._parseShowData(
+          await Show.readFileAsync(file),
+          Show._getShowFileType(file.name),
+        );
     } catch (err) {
       // Not JSON, or not a kind of file Studio reads: told below
     }
     if (!Array.isArray(showData?.fixtures) || !Array.isArray(showData?.universes)) {
       throw new Error(`"${file.name}" isn't a showfile Studio can open.`);
     }
+    if (content) await this.installFiles(content, showData, file.name);
     await this.openShow(showData, file.name);
+  }
+
+  /**
+   * Adds an exported show's fixtures and songs to this device, before the show itself opens
+   *
+   * @private
+   * @async
+   * @param {Object} content the exported show (ShowPackage.read)
+   * @param {Object} showData its show's data
+   * @param {String} name its file's name
+   * @throws {Error} when this device's storage refuses one: the show open is untouched
+   */
+  async installFiles(content, showData, name) {
+    this.loading.percentage = 10;
+    this.loading.state = true;
+    try {
+      await ShowPackage.install(content, showData, (file) => {
+        this.loading.message = `Adding ${file}`;
+      });
+    } catch (err) {
+      this.loading.state = false;
+      throw new Error(`"${name}" could not be opened: ${storageReason(err)}.`);
+    }
   }
 
   /**

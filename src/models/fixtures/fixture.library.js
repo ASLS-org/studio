@@ -264,6 +264,17 @@ class FixtureLibrary {
   }
 
   /**
+   * Whether a GDTF fixture type ships with Studio
+   *
+   * @public
+   * @param {String} fixtureTypeId GDTF fixture type ID
+   * @returns {Promise<Boolean>}
+   */
+  static async isBundled(fixtureTypeId) {
+    return (await loadBundle()).some((f) => f.fixtureTypeId === fixtureTypeId);
+  }
+
+  /**
    * Wheel slot images of a GDTF profile, by media file name
    *
    * @public

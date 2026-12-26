@@ -11,7 +11,8 @@ context: |
   No automated tests: verification is manual in the running app, plus lint.
 
   Domain vocabulary:
-  - Show: the whole project; persisted as a JSON showfile (and on the device, in IndexedDB).
+  - Show: the whole project; persisted as a JSON showfile (and on the device, in IndexedDB),
+    exported as an `.asls` file (a zip of the showfile, its imported GDTF files and its songs).
   - Universe: 512 DMX channels; fixtures are patched at addresses within it.
   - Fixture: an OFL (Open Fixture Library) device instance with a mode, channels and capabilities.
   - Group: a set of fixtures; owns the cues and chases.

@@ -39,8 +39,9 @@ check [Known limitations](/reference/limitations), then ask in the
 | Studio opens the demo show | First run, another browser, a private window, or cleared data | **Load Showfile** your exported show |
 | The `*` stays after saving | Something changed since | Save again with <kbd>Ctrl</kbd>+<kbd>S</kbd> |
 | "The show was not saved" | This computer has no room left, or the browser refuses to store it | **Export Showfile** to keep your changes, free some space, then save again |
-| "… isn't a showfile Studio can open" | The file is something else, or damaged | Pick a `.json` file exported from Studio |
-| "… could not be opened" | The showfile uses something this Studio can't load; the message names it | The show you had is still open. Update Studio, or export the show again from the computer it was made on |
+| "… isn't a showfile Studio can open" | The file is something else, or damaged | Pick an `.asls` or `.json` file exported from Studio |
+| "… could not be opened" | The showfile uses something this Studio can't load, or its files don't fit on this computer; the message says which | The show you had is still open. Update Studio, free some space, or export the show again from the computer it was made on |
+| "The show was not exported" | One of its files can't be read, or they take over 2 GB together; the message says which | Untick **Fixtures** or **Music** and export again. Keep the files left out beside the export |
 | "Your saved show could not be opened" at startup | The browser refused access to its storage, or the save is damaged | Don't save over it: reload first. If it stays, open your last export |
 | "Fixture reference(s) … were dropped" when opening a show | The show listed fixtures it no longer had (left over from an earlier delete) | Nothing to do: the show opens without them and is saved that way. Check your universes and groups |
 | A shortcut does nothing on a Mac | On a Mac, shortcuts use <kbd>⌘</kbd> where they say <kbd>Ctrl</kbd> | Press <kbd>⌘</kbd> with the key, as the menus show ([Shortcuts](/reference/shortcuts)) |
@@ -49,7 +50,7 @@ check [Known limitations](/reference/limitations), then ask in the
 
 | What you see | Likely cause | Fix |
 | --- | --- | --- |
-| "Missing audio" when opening a show | Its songs aren't on this computer: Studio keeps song files apart from the showfile | **Locate…** each file, or **Skip** and locate it later from the clip's panel ([Songs in a show](/rig/showfiles#songs-in-a-show)) |
+| "Missing audio" when opening a show | Its songs aren't on this computer nor in its file: it was exported without its music, or it's a `.json` file | **Locate…** each file, or **Skip** and locate it later from the clip's panel ([Songs in a show](/rig/showfiles#songs-in-a-show)) |
 | An audio clip is striped and silent | Its song was skipped when the show opened | Click the clip, then **Locate…** in its panel |
 | The sound comes late after the playhead and the lights | Your speakers add a delay the browser doesn't know (Bluetooth headphones, some interfaces) | Raise **Preferences → Audio → Output delay (ms)** while a song plays ([Hearing the music in time](/programming/timelines#hearing-the-music-in-time)) |
 | A song's bars are twice too close or too far apart, or a beat off | Studio's tempo estimate got it half, double or a beat wrong | **÷2** / **×2**, then drag the **1** onto the first downbeat in the waveform ([Lining up a song](/programming/timelines#lining-up-a-song)) |

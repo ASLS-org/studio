@@ -1,9 +1,10 @@
 # Showfiles
 
 A **showfile** holds a whole show: universes and fixtures with their addresses and positions,
-groups with their cues and chases, the tempo and the visualizer's look. It's a `.json` file, the
-same for the web and desktop versions, so a show programmed in one opens in the other, or on
-another computer.
+groups with their cues and chases, its timeline, the tempo and the visualizer's look. Exported, it's
+an `.asls` file that also carries the songs and imported fixtures the show uses. It's the same for
+the web and desktop versions, so a show programmed in one opens in the other, or on another
+computer.
 
 What's playing isn't saved: cues and chases you started, faders moved in the universe view.
 Opening a show starts with everything stopped.
@@ -17,7 +18,7 @@ All showfile actions are in the toolbar's **File** menu:
 | **New Showfile** | <kbd>Shift</kbd>+<kbd>N</kbd> | Starts a new show from a template |
 | **Load Showfile** | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Opens a showfile from your computer |
 | **Save Showfile Locally** | <kbd>Ctrl</kbd>+<kbd>S</kbd> | Keeps the show in Studio, for next time |
-| **Export Showfile** | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Downloads the show as a file |
+| **Export Showfile** | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> | Downloads the show and its files as one file ([Exporting a Show](#exporting-a-show)) |
 | **Versions…** | | Lists the show's last saves, to open one again ([Versions](#versions)) |
 
 On a Mac, press <kbd>⌘</kbd> where a shortcut says <kbd>Ctrl</kbd>
@@ -40,12 +41,29 @@ and what Studio opens when you come back.
   `*` stays and the last save is kept as it was. **Export** the show to keep your changes, then
   free some space.
 
-**Export Showfile** is how you keep shows for good: it downloads `<show name>.json` to your
-downloads folder, to back up, copy to another computer or send to someone.
+[Export](#exporting-a-show) is how you keep shows for good.
+
+## Exporting a Show
+
+**File → Export Showfile** downloads `<show name>.asls` to your downloads folder, to back up, copy to
+another computer or send to someone. It holds the show as it is now, unsaved changes included.
+
+If the show uses GDTF fixtures you imported or songs on its timeline, **Export Show** opens first,
+listing them with their number and size:
+
+- **Fixtures** and **Music** go in the file. Untick one to leave it out, for a smaller file or when
+  you can't share the songs. Studio asks for what isn't there when the show opens elsewhere.
+- Files this computer doesn't have are named under **Not on this computer, so not in the file**. The
+  rest is exported without them.
+
+Press **Export**. What's playing goes on, and the `*` stays until you save.
 
 > **Tip:** Export before every big change and at the end of each session. Name the file by date
-> (`concert-2026-11-14.json`) to keep a history: [undo](/getting-started/interface#undo-and-redo) lasts until Studio
+> (`concert-2026-11-14.asls`) to keep a history: [undo](/getting-started/interface#undo-and-redo) lasts until Studio
 > reloads, and [versions](#versions) stay on this computer only.
+
+An `.asls` file is a zip: any zip tool opens it. `show.json` in it is the show alone, which an older
+version of Studio, or a script, can read. One file holds up to 2 GB.
 
 ## Recovering Unsaved Changes
 
@@ -90,25 +108,28 @@ The new show replaces the one kept in Studio (see above).
 
 ## Opening a Showfile
 
-**File → Load Showfile** asks for a file: pick a `.json` showfile you exported. Studio opens it,
-keeps it as its current show and reloads the window.
+**File → Load Showfile** asks for a file: pick an `.asls` file you exported, or a `.json` one from an
+earlier version. Studio opens it, keeps it as its current show and reloads the window.
+
+The fixtures and songs in an `.asls` file are added to this computer first, so nothing is asked for.
+What's already here isn't added twice, and a newer revision of a fixture is kept.
 
 If the file can't be opened, Studio says why and the show you had stays, with its unsaved changes.
 A file that isn't a showfile doesn't interrupt anything. One that fails while it loads stops what's
 playing and empties the undo history.
 
-If the show uses GDTF fixtures this computer hasn't imported, **Missing fixtures** asks for their
-files first: see [Opening a show with missing fixtures](/rig/fixtures#opening-a-show-with-missing-fixtures).
+If the show uses GDTF fixtures that aren't in the file or on this computer, **Missing fixtures** asks
+for their files: see [Opening a show with missing fixtures](/rig/fixtures#opening-a-show-with-missing-fixtures).
 
 ## Songs in a Show
 
-The songs on the timeline's [music lanes](/programming/timelines#music) aren't stored in the
-showfile: Studio keeps each audio file on this computer, once, however many clips or shows use
-it. The showfile only names it (and knows it by its content, so a renamed copy of the same file is
-still found). Keep your song files with your exported shows.
+Studio keeps each audio file of the timeline's [music lanes](/programming/timelines#music) on this
+computer, once, however many clips or shows use it. The show only names it (and knows it by its
+content, so a renamed copy of the same file is still found). [Exporting](#exporting-a-show) puts the
+songs in the file with the show.
 
-When a show opens on a computer that doesn't have one of its songs, Studio asks for it, listing
-each missing file:
+When a show opens on a computer that doesn't have one of its songs (exported without its music, or a
+`.json` file), Studio asks for it, listing each missing file:
 
 - **Locate…** picks the file to play: the same song, or another one in its place. You can also
   drop files on the list: each finds the missing song with the same content, or the same name.
@@ -120,11 +141,9 @@ that file).
 
 ## Moving a Show to Another Computer
 
-1. On the first computer: **File → Export Showfile**.
-2. Copy the `.json` file, along with the `.gdtf` files of any imported fixtures and the song
-   files its timeline plays.
-3. On the other computer: **File → Load Showfile**, then import the GDTF files and locate the
-   songs when asked.
+1. On the first computer: **File → Export Showfile**, with **Fixtures** and **Music** ticked.
+2. Copy the `.asls` file.
+3. On the other computer: **File → Load Showfile**.
 4. Check the outputs: gateways and routes come with the show, but the other computer's
    network may differ ([Outputs](/rig/outputs#_3-route-a-universe)).
 
@@ -136,5 +155,5 @@ there's something to play with. Start your own with **File → New Showfile → 
 ## Older Showfiles
 
 Showfiles from earlier versions of Studio open in this one. Settings added since take their
-default (for example the visualizer's haze opens at a density of 50). A showfile saved by this
-version may not open in an older one.
+default (for example the visualizer's haze opens at a density of 50). An older version can't open an
+`.asls` file, and may not open the `show.json` inside it.
