@@ -94,6 +94,16 @@ export default {
   `requestAnimationFrame`, and don't create reactive data for values written every frame.
   Don't measure the DOM in render: `$forceUpdate` never reaches slot content of child components,
   so draw in a `viewBox` instead (the chase timeline's fade curves).
+- **What sits in a live component is redrawn 25 times a second** (also while nothing plays: the
+  clock runs). Give child components values that keep their identity (a computed, never a getter
+  building a new array in the template: the fixture pool's rows), look nothing up per cell in the
+  template (a computed set), and `v-memo` long rows that rarely change (the group pool's empty
+  cells: 100 per group). Better, put each live read-out in a small component of its own, reading
+  through computeds that return a primitive: it's redrawn only when that changes (`uk-cue-chase`).
+- **The browser paints too.** While the 3D view draws, Chrome walks everything painted, each frame.
+  So: an endless animation only on `opacity` or `transform` (a colour is painted again 60 times a
+  second), no `<svg>` or mask on elements repeated by the hundred (each is a painted piece of its
+  own: draw a plain element), `position: sticky` only where it can stick (each is a layer).
 - **Live values.** Playback writes bypass Vue (raw channels, raw cue/chase callbacks), so a widget
   showing channel values, cue state or progress, chase playheads or activity uses
   `views/mixins/live.mixin.js`: read them through `live(value)` (template) or a computed that calls

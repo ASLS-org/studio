@@ -62,8 +62,9 @@ views/
   on the rail (`fragments/rail/`, Alt+digit), each lit in its own `color` (never a family's). The mode is the one `$view` value kept on the device
   (`localStorage` `asls.app.mode`), never in the show. `app.activity.vue` keeps one layout tree:
   the visualizer is never unmounted or moved (its WebGL state survives), Program's regions are
-  hidden with `v-show` inside `app.live.region.vue`, whose live widgets stop refreshing while
-  hidden. `$view.highlight` is empty outside Program.
+  hidden by `app.live.region.vue` (never `v-show` on them: it redraws a component's whole tree at
+  each switch), whose live widgets stop refreshing while hidden; the modifier panels too
+  (`modifier.fragment.vue`, regions nest). `$view.highlight` is empty outside Program.
 - **What's in view is `$view`'s** (`views/view.state.js`), the single source of truth for the
   panel (universe, group, chase), the selected cue, fixtures and cells, and the open popups.
   Navigate with its actions (`openUniverse`, `openGroup`, `openChase`, `openFixture`), select
@@ -124,7 +125,9 @@ views/
   items, holders and edges) and draws who holds each family
   (`utils/chase.outcome.js`, a pass over the items by the playback rules).
   Icons in rows are mask classes (`maskClass`): components or style objects per row pushed
-  panel switches over 50 ms.
+  panel switches over 50 ms. A row and a head's NOW are components of their own
+  (`group.modifier.cue.chip.vue`, `group.modifier.cue.now.vue`), as the group pool's chase cells and
+  meters (`uk-cue-chase`, `uk-cue-meter`): only they read live values, so the pool isn't redrawn.
 - **Outputs** (`toolbar/_popups/outputs/`): one workspace (Preferences → Outputs, Ctrl+Shift+O,
   the toolbar OUTPUT indicator, a universe's Output widget), laid out as the Arrange popup: the
   signal flow left (universes, gateways, destinations as three `uk-list`s under widget-like
@@ -167,7 +170,8 @@ views/
   clip opens `timeline.audio.vue` in the clip panel (its Waveform's lines on whole measured
   pixels, never a stretched viewBox). `grid-over` draws the grid over clips; gestures snap to the
   finest lines drawn (`utils/snap.js`, `GRID_SPACING` shared with `uk-timeline`); playheads move
-  themselves each frame (a transform, no render) from `timeline.positionNow()`. Play / Pause /
+  themselves (a transform on whole screen pixels, no render) from `timeline.positionNow()`; a clip's
+  name is sticky only when the clip may run under the heads (`view.under`). Play / Pause /
   Stop are the toolbar's (`$show.transport`); Preferences → Audio (`popup.audio.vue`) sets the
   output delay; `app/_popups/popup.missing.audio.vue` asks for missing songs on load. The camera
   lane (`timeline.camera.vue`, `timeline.shot.vue`) shares the clips' gestures and look
