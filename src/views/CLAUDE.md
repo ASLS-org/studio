@@ -169,7 +169,10 @@ views/
   finest lines drawn (`utils/snap.js`, `GRID_SPACING` shared with `uk-timeline`); playheads move
   themselves each frame (a transform, no render) from `timeline.positionNow()`. Play / Pause /
   Stop are the toolbar's (`$show.transport`); Preferences → Audio (`popup.audio.vue`) sets the
-  output delay; `app/_popups/popup.missing.audio.vue` asks for missing songs on load.
+  output delay; `app/_popups/popup.missing.audio.vue` asks for missing songs on load. The camera
+  lane (`timeline.camera.vue`, `timeline.shot.vue`) shares the clips' gestures and look
+  (`timeline.clip.css`); `utils/shots.js` numbers and colours shots for it and the 3D path, and
+  `utils/curve.js` draws fade curves and option pictures for it and the curve widget.
 - **Sections** are the group pool's master column (`uikit.cue.container.vue`, `master`): a row's
   colour mark and name (a click or right-click emits `section-menu`; the group pool opens
   `_popups/popup.section.vue`), the number's grip moving a section as a list's row
