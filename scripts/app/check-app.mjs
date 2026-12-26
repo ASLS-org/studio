@@ -13,9 +13,9 @@
  *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
  *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
  *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, camera, outline, timing, smooth, fuzz, modes, timeline, demo (rows, colours,
- *            camera, outline, timing, smooth, fuzz, timeline and demo open the real demo show,
- *            the others the test show)
+ *            colours, camera, outline, timing, smooth, fuzz, modes, timeline, tempo, demo (rows,
+ *            colours, camera, outline, timing, smooth, fuzz, timeline, tempo and demo open the
+ *            real demo show, the others the test show)
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -8333,6 +8333,227 @@ SCENARIOS.timeline = async (page) => {
 
   const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
   check(`no gesture blocks the main thread over ${MAX_BLOCK_MS} ms`, !blocks.length, blocks.join('; ') || 'none');
+  await page.evaluate(() => {
+    document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
+  });
+};
+
+/**
+ * Tempo (models/DMX/live.model.js, the timeline's tempo lane) on the real demo show: a tempo change
+ * never makes a playing chase, effect or fade jump; the tempo lane jumps on its beat, glides along
+ * a ramp, follows a seek and gives the show its BPM back on Stop, locking the BPM field, Tap and
+ * the BPM target meanwhile; its timecode counts through ramps; each point gesture is one undo step
+ */
+SCENARIOS.tempo = async (page) => {
+  await page.evaluate(async () => {
+    localStorage.setItem('asls.app.mode', 'timeline');
+    const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+  });
+  await restart(page);
+  await probe(page, 'resetLongTasks');
+  const HISTORY = '/src/models/DMX/history.js';
+  const TARGETS = '/src/models/DMX/targets.js';
+
+  // A chase, a wave and a fade playing at 120 BPM, then the tempo halved by hand
+  const playing = () => page.evaluate(() => {
+    const { show } = window.__check;
+    const g = (n) => show.groupPool.groups.find((x) => x.name === n);
+    const chase = g('Floor').chasePool.chases[0];
+    return {
+      at: performance.now(),
+      chase: chase.elapsed / chase.barLength,
+      wave: g('Ring').cuePool.cues.find((c) => c.name === 'Orbit').progress,
+      fade: g('Washes').cuePool.cues.find((c) => c.name === 'Low').progress,
+    };
+  });
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    show.bpm = 120;
+    const g = (n) => show.groupPool.groups.find((x) => x.name === n);
+    g('Washes').cuePool.cues.find((c) => c.name === 'Low').cue(true);
+    g('Ring').cuePool.cues.find((c) => c.name === 'Orbit').cue(true);
+    g('Floor').chasePool.chases[0].cue(true);
+  });
+  await wait(2500);
+  const before = await playing();
+  await page.evaluate(() => { window.__check.show.bpm = 60; });
+  await wait(150);
+  const right = await playing();
+  await wait(1000);
+  const later = await playing();
+  const rate = (later.chase - right.chase) / ((later.at - right.at) / 1000);
+  // From where it was, forward by no more than the time waited allows at 120 BPM (half a bar
+  // a second): a jump (the old clock) sent each back to half where it was
+  const most = (0.5 * (right.at - before.at)) / 1000 + 0.02;
+  const goesOn = (k) => right[k] >= before[k] - 1e-6 && right[k] - before[k] <= most;
+  check(
+    'a BPM change while a chase, a wave and a fade play carries each on from where it was (no jump), the chase then at the new tempo',
+    goesOn('chase') && goesOn('wave') && goesOn('fade') && Math.abs(rate - 0.25) < 0.04,
+    { before, right, rate: rate.toFixed(3) },
+  );
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    show.groupPool.groups.forEach((g) => {
+      g.chasePool.chases.forEach((c) => { if (c.state) c.cue(false); });
+      g.cuePool.cues.forEach((c) => { if (c.state) c.cue(false); });
+    });
+    show.bpm = 120;
+  });
+
+  // The tempo lane while the timeline plays
+  const tempo = () => page.evaluate(() => {
+    const { show } = window.__check;
+    const input = document.querySelector('.bpm_container input');
+    return {
+      position: show.timeline.position,
+      bpm: show.bpm,
+      locked: show.tempoLocked,
+      field: Number(input.value),
+      fieldLocked: input.readOnly || input.disabled,
+      tap: document.querySelector('.tap_container').classList.contains('toolbar_block_disabled'),
+    };
+  });
+  // Points set as one step of their own, so a gesture after it counts only its own
+  const setPoints = (points) => page.evaluate(async (list, file) => {
+    const H = (await window.__check.module(file)).default;
+    const tl = window.__check.show.timeline;
+    tl.stop();
+    H.step('Set Tempo Points', () => {
+      [...tl.tempos].forEach((t) => tl.deleteTempo(t));
+      list.forEach((p) => tl.addTempo(p));
+    });
+  }, points, HISTORY);
+  const playFrom = (position) => page.evaluate((at) => {
+    const { timeline } = window.__check.show;
+    timeline.seek(at);
+    timeline.play();
+  }, position);
+  // A jump at bar 17: 128 held, then 140
+  await setPoints([{ at: 0, bpm: 128 }, { at: 16, bpm: 128 }, { at: 16, bpm: 140 }]);
+  await playFrom(15.5);
+  await wait(300);
+  const held = await tempo();
+  await page.waitForFunction(() => window.__check.show.timeline.position > 16.2, { timeout: 8000 });
+  await wait(200);
+  const jumped = await tempo();
+  // Locked: the field, Tap and the BPM target do nothing
+  const tried = await page.evaluate(async (targetsPath) => {
+    const { show } = window.__check;
+    const Targets = (await window.__check.module(targetsPath)).default;
+    show.bpm = 77;
+    show.tapTempo();
+    Targets.set(show, 'lighting.bpm', 60);
+    return show.bpm;
+  }, TARGETS);
+  const savedBpm = await page.evaluate(() => JSON.parse(window.__check.show.genShowFile()).bpm);
+  await page.evaluate(() => window.__check.show.timeline.seek(3));
+  await wait(200);
+  const sought = await tempo();
+  check(
+    'the tempo lane holds 128 BPM, then jumps to 140 on bar 17; a seek back reads 128 at once',
+    Math.abs(held.bpm - 128) < 1e-6 && Math.abs(jumped.bpm - 140) < 1e-6
+      && Math.abs(sought.bpm - 128) < 1e-6,
+    { held: held.bpm, jumped: jumped.bpm, sought: sought.bpm },
+  );
+  check(
+    'while it plays the BPM field shows the lane\'s tempo, locked, Tap greyed; typing, Tap and the BPM target change nothing; a save keeps the show\'s own 120',
+    jumped.field === 140 && jumped.fieldLocked && jumped.tap && jumped.locked
+      && Math.abs(tried - 140) < 1e-6 && savedBpm === 120,
+    { jumped, tried, savedBpm },
+  );
+  // A ramp: 120 at bar 1 to 140 at bar 5 reads 130 at bar 3
+  await setPoints([{ at: 0, bpm: 120 }, { at: 4, bpm: 140 }]);
+  await playFrom(1.5);
+  await page.waitForFunction(() => window.__check.show.timeline.position >= 2, { timeout: 8000 });
+  const ramp = await tempo();
+  const expected = 120 + (20 * ramp.position) / 4;
+  await page.evaluate(() => window.__check.show.timeline.stop());
+  await wait(300);
+  const stopped = await tempo();
+  check(
+    'along a ramp the tempo glides (about 130 BPM at bar 3 of a 120 to 140 ramp over bars 1 to 5); Stop gives back the show\'s 120 and unlocks the field',
+    Math.abs(ramp.bpm - expected) < 1.5 && Math.abs(ramp.bpm - 130) < 3
+      && stopped.bpm === 120 && !stopped.locked && !stopped.fieldLocked && !stopped.tap,
+    { ramp, expected: expected.toFixed(1), stopped },
+  );
+  // The timecode counts through a ramp: 120 to 240 over bars 1 to 5 is 4 × 2 s × ln 2
+  await setPoints([{ at: 0, bpm: 120 }, { at: 4, bpm: 240 }]);
+  await page.evaluate(() => {
+    window.__check.show.timeline.seek(4);
+    document.querySelector('#app').__vue_app__.config.globalProperties.$liveTicker.bump();
+  });
+  await wait(300);
+  const corner = await page.evaluate(() => document.querySelector('.timeline_position').textContent.replace(/\s+/g, ' ').trim());
+  check('the ruler\'s corner counts the time through a ramp (5.1.1, 00:00:05:16)', /5\.1\.1\s*00:00:05:16/.test(corner), corner);
+
+  // Point gestures: one undo step each
+  await setPoints([{ at: 0, bpm: 120 }, { at: 8, bpm: 140 }]);
+  await page.evaluate(() => { document.querySelector('.arrangement .uikit_timeline').scrollLeft = 0; });
+  await wait(300);
+  const history = () => page.evaluate(async (file) => {
+    const H = (await window.__check.module(file)).default;
+    const { timeline } = window.__check.show;
+    return {
+      steps: H.undoStack.length,
+      label: H.undoStack[H.undoStack.length - 1]?.label || null,
+      points: timeline.tempos.map((t) => `${t.at}:${t.bpm}`).join(' '),
+      error: [...document.querySelectorAll('.uikit_popup, .popup')]
+        .filter((e) => e.offsetParent && /Error Has/.test(e.textContent)).length,
+    };
+  }, HISTORY);
+  const dot = (i) => page.evaluate((k) => {
+    const r = document.querySelectorAll('.arrangement .timeline_tempo_dot')[k].getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, i);
+  const gestures = [];
+  const gesture = async (name, run) => {
+    const was = await history();
+    await page.evaluate((l) => window.__check.step(l), name);
+    await run();
+    await wait(400);
+    const now = await history();
+    await page.evaluate(async (file) => {
+      (await window.__check.module(file)).default.undo();
+    }, HISTORY);
+    await wait(200);
+    const undone = await history();
+    gestures.push({
+      name,
+      ok: now.steps === was.steps + 1 && now.label === name && undone.points === was.points
+        && !now.error,
+      detail: `${was.points} => ${now.points} [${now.label}] undo => ${undone.points}`,
+    });
+  };
+  const lane = await page.evaluate(() => {
+    const r = document.querySelector('.arrangement svg.timeline_tempo_svg').getBoundingClientRect();
+    return { x: r.x + 60, y: r.y + r.height / 2 };
+  });
+  await gesture('Add Tempo Point', async () => {
+    await page.mouse.click(lane.x, lane.y, { clickCount: 2 });
+  });
+  await gesture('Move Tempo Point', async () => {
+    const d = await dot(1);
+    await page.mouse.move(d.x, d.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i += 1) {
+      await page.mouse.move(d.x + i * 8, d.y + i * 2);
+      await wait(30);
+    }
+    await page.mouse.up();
+  });
+  await gesture('Delete Tempo Point', async () => {
+    const d = await dot(1);
+    await page.mouse.click(d.x, d.y, { button: 'right' });
+  });
+  check(
+    'a double-click on the tempo lane adds a point, a drag moves one, a right-click deletes one: one named undo step each, undone exactly, no error',
+    gestures.every((g) => g.ok),
+    gestures.map((g) => `${g.ok ? 'ok' : 'FAIL'} ${g.detail}`),
+  );
+
+  const blocks = await page.evaluate((limit) => window.__check.blocks(limit), MAX_BLOCK_MS);
+  check(`no tempo gesture blocks the main thread over ${MAX_BLOCK_MS} ms`, !blocks.length, blocks.join('; ') || 'none');
   await page.evaluate(() => {
     document.querySelector('#app').__vue_app__.config.globalProperties.$view.setMode('program');
   });

@@ -65,7 +65,9 @@ get fadeOut() {
 - [ ] Register with `Live.add(this._update.bind(this), quantize, fps, onReady)` and store the id.
 - [ ] `Live.remove(id)` on stop, on delete, and before re-adding. `remove` throws on an unknown id,
       so guard on state.
-- [ ] Express durations in bars and convert with `Live.barDuration` so BPM changes stay in sync.
+- [ ] Express durations in bars and convert with `Live.barDuration`. Live time runs in tempo
+      time (a BPM change only changes its speed), so never mix it with real time
+      (`performance.now`, `Date.now`).
 - [ ] Per-tick code: no allocations, no `console`, no Vue-reactive writes in hot loops.
 - [ ] `Live` callbacks run on the raw object (`toRaw` from `src/models/utils/reactivity.js`, as in
       `Cue.cue()`): fields they write don't notify Vue. If the UI shows such a field, the widget

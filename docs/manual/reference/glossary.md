@@ -63,6 +63,7 @@ The terms this manual uses, in alphabetical order.
 | **Snap** | A console key: while held, the **Fade master** acts as 0, so the looks you switch change at once. [Timing changes live](/interface/console#timing-changes-live) |
 | **Spread** | Values spaced evenly across several fixtures, in the order you picked them: beams fanning along a path, a colour gradient, rising dimmers. [Spreading values](/programming/playback#spreading-values) |
 | **Target** | What a console widget plays: a cue, a chase, a section, GO or Back, a group's knob, Isolate or Blackout, the grand master, DBO, Play/Pause, Tap, the BPM or the timeline. [The Console](/interface/console#playing-the-console) |
+| **Tempo lane** | The timeline's row under the ruler: tempo points joined by a line that sets the show's tempo while the timeline plays, ramping between points and jumping where two share a beat. [The Timeline](/programming/timelines#the-tempo-lane) |
 | **Timeline** | The show arranged along time: each group's chases placed as clips on its lane, played the same way every time. A mode of its own. [The Timeline](/programming/timelines) |
 | **Undo step** | One change **Edit → Undo** takes back: a gesture, such as a drag, a field, a delete or a popup's **OK**. [Undo and Redo](/getting-started/interface#undo-and-redo) |
 | **Universe** | A block of 512 DMX channels, sent through one output. [Show structure](/concepts/#universe) |

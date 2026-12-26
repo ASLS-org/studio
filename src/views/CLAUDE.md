@@ -158,7 +158,10 @@ views/
   editor of `$view.clip`) always shown below. Selection is `$view.clipIds` / `selectClips`; lane
   heights are session-only. `uk-timeline` (`components/uikit/timeline/`) is shared with the chase
   editor's Sequence: ruler, zoom, sticky heads, playhead (follows, never pulls back a view the
-  operator scrolled away), the stretch after `end` shaded (`--timeline-past-end`).
+  operator scrolled away), the stretch after `end` shaded (`--timeline-past-end`), and an optional
+  sticky `band` under the ruler: the tempo lane (`timeline.tempo.vue`, an SVG envelope of tempo
+  points, its scale fitted and frozen while dragging). The toolbar locks BPM and Tap while
+  `$show.tempoLocked` (read live).
 - **Sections** are the group pool's master column (`uikit.cue.container.vue`, `master`): a row's
   colour mark and name (a click or right-click emits `section-menu`; the group pool opens
   `_popups/popup.section.vue`), the number's grip moving a section as a list's row

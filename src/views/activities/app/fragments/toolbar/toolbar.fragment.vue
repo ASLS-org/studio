@@ -9,21 +9,24 @@
     <p>{{ saveState ? "" : "*" }} {{ project }}</p>
     <uk-spacer />
 
+    <!-- The tempo: the show's, or the timeline's while its tempo lane sets it (then locked) -->
     <uk-flex
       center-both
       class="bpm_container"
+      :title="tempoLocked ? TEMPO_LOCKED : undefined"
       @click="()=>{}"
     >
       <h3>BPM: </h3>
       <uk-num-input
-        v-model="$show.bpm"
+        :model-value="shownBpm"
+        :locked="tempoLocked"
         style="margin-left:var(--space-4);width:60px"
-        @input="bpm=$show.bpm"
+        @update:model-value="setBpm"
       />
       <div
         class="colored_dot"
         :style="{
-          animationDuration: 60000 / bpm + 'ms',
+          animationDuration: 60000 / Math.round(shownBpm) + 'ms',
           animationPlayState: state === 1 ? 'running' : 'paused'
         }"
       />
@@ -57,7 +60,9 @@
     <uk-flex
       center-both
       class="tap_container"
-      @click="bpm = $show.tapTempo()"
+      :class="{ toolbar_block_disabled: tempoLocked }"
+      :title="tempoLocked ? TEMPO_LOCKED : undefined"
+      @click="tapTempo()"
     >
       <uk-icon
         class="toolbar_icon"
@@ -194,9 +199,10 @@ export default {
        */
       saveState: true,
       /**
-       * CUrrent show bpm value
+       * What the BPM field and Tap say while the timeline sets the tempo
        */
-      bpm: this.$show.bpm,
+      TEMPO_LOCKED: 'The timeline sets the tempo while it plays (its tempo lane): stop it to set '
+        + 'the BPM',
       /**
        * Current show state
        */
@@ -334,6 +340,22 @@ export default {
     };
   },
   computed: {
+    /**
+     * The tempo playing (the timeline's while its tempo lane sets it), read live
+     *
+     * @type {Number}
+     */
+    shownBpm() {
+      return this.live(this.$show.bpm);
+    },
+    /**
+     * Whether the timeline sets the tempo: the BPM field and Tap do nothing then
+     *
+     * @type {Boolean}
+     */
+    tempoLocked() {
+      return this.live(this.$show.tempoLocked);
+    },
     /**
      * The Fade master's step while it isn't at Cue ("½ BAR"), else null: runtime, read live
      *
@@ -528,6 +550,25 @@ export default {
     History.context = null;
   },
   methods: {
+    /**
+     * The BPM field set by hand (nothing while the timeline sets the tempo)
+     *
+     * @public
+     * @param {Number} bpm
+     */
+    setBpm(bpm) {
+      this.$show.bpm = bpm;
+      this.$liveTicker.bump();
+    },
+    /**
+     * Tap tempo (nothing while the timeline sets the tempo)
+     *
+     * @public
+     */
+    tapTempo() {
+      this.$show.tapTempo();
+      this.$liveTicker.bump();
+    },
     /**
      * Puts the Fade master back at Cue
      *
@@ -725,7 +766,8 @@ export default {
   cursor: pointer;
 }
 .toolbar_block_disabled.record_container,
-.toolbar_block_disabled.clear_container {
+.toolbar_block_disabled.clear_container,
+.toolbar_block_disabled.tap_container {
   background: none !important;
   cursor: not-allowed !important;
 }

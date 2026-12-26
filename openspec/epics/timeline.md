@@ -2,11 +2,11 @@
 
 Branch: `epic/timeline` (from `develop`). Workflow: skill `git-collaboration` § Epics.
 
-**Status (2026-12-25):** unit 1 (`add-timelines`) is archived on `feat/add-timelines` (reviewed
-in four rounds; `app:check` `timeline`, `modes`, `demo` and `undo` run). Units 2 to 5 are
-proposals; where they say "each timeline", read the show's one timeline (each unit refines its
-proposal when it starts). Unit 2's proposal stores positions in seconds: unit 1 stores them in
-bars, so its design settles the open question below.
+**Status (2026-12-25):** unit 1 (`add-timelines`) is archived on `feat/add-timelines`. Unit 2
+(`add-tempo-lane`) is archived on `feat/add-tempo-lane`, stacked on unit 1 (units are stacked
+from here, each PR into the previous unit's branch, the whole stack reviewed at the end). Units 3
+to 5 are proposals; where they say "each timeline", read the show's one timeline (each unit
+refines its proposal when it starts).
 
 ## Goal
 
@@ -22,9 +22,9 @@ Ableton's session view.
   looped (when longer than its chase) and offset. Double-clicking a clip opens the chase.
   Placing cues directly on the timeline was rejected, because it would be a second sequence
   editor next to the chase editor.
-- **A tempo lane with tempo changes.** While a timeline plays, it drives the show's tempo:
-  chases run at the tempo where their clip sits, and the bar grid follows it. Positions and
-  timecode are plain time, not bars. A single tempo per timeline was rejected because it can't
+- **A tempo lane.** While a timeline plays, it drives the show's tempo: chases run at the tempo
+  where their clip sits. Positions stay in bars and the timecode counts through the tempo (settled
+  in unit 2, see below). A single tempo per timeline was rejected because it can't
   hold a set of songs. Warping audio to the grid was rejected as a large DSP job that a lighting
   show rarely needs.
 - **One timeline per show** (revised in unit 1, replacing a pool of timelines): it holds the
@@ -55,7 +55,7 @@ Ableton's session view.
 | # | Change | Content | Status |
 |---|---|---|---|
 | 1 | `add-timelines` | Timeline mode: the show's timeline, group lanes, chase clips (place, move, trim, loop, offset), transport, playback from any position (spike 1); the timeline is a control target | Archived 2026-12-25 |
-| 2 | `add-tempo-lane` | Tempo changes along the timeline drive the show's tempo while it plays; bar grid follows | Proposed |
+| 2 | `add-tempo-lane` | A tempo automation lane (points, ramps, jumps) drives the show's tempo while the timeline plays; Live's clock runs in tempo time, so no tempo change jumps playback | Archived 2026-12-25 |
 | 3 | `add-timeline-audio` | Music lanes and audio clips with waveforms, audio stored on the device, missing audio, the audio clock leading (spike 2) | Proposed |
 | 4 | `add-camera-lane` | Camera keyframes (position, target, field of view) followed while the timeline plays; Follow | Proposed |
 | 5 | `add-timecode-out` | The timeline's timecode start and frame rate; `STREAM_TIMECODE` sent through a gateway (MTC, Art-Net, OSC). Replaces the outbound half of show-control unit 9 | Proposed |
@@ -80,9 +80,18 @@ Ableton's session view.
   page but never pulls back a view the operator scrolled away.
 - **Undo:** one step per gesture (a drop, a nudge, a popup's OK).
 
-## Open questions (settled when a unit is refined)
+## Settled in unit 2 (2026-12-25)
 
-- When a tempo change moves, do clips keep their time (bars shift) or their bar (clips shift)?
+- **Clips keep their bar:** positions stay in bars; a tempo change moves where bars fall in time,
+  never the clips or the grid. Music (unit 3) will be pinned to seconds and placed through the
+  tempo map (`Timeline.secondsAt`).
+- **Shape:** Ableton's automation, not single strips: tempo points joined by lines the tempo ramps
+  along, two points on one beat a jump, flat before the first and after the last; the scale fits
+  the points. An empty lane follows the show's BPM.
+- **The show keeps its own BPM:** the lane borrows it while the timeline plays (BPM field, Tap and
+  their targets locked) and Stop gives it back; a save keeps the show's own.
+- **No jumps anywhere:** Live's clock runs in tempo time, so a chase, an effect or a fade goes on
+  from where it is on any tempo change, by hand too (a playing chase used to jump).
 
 ## Candidates (not planned yet)
 
@@ -92,4 +101,4 @@ Ableton's session view.
 - Following incoming timecode (chase mode), and timelines started at their timecode. These need
   the gateway to listen, like the parked controller mapping.
 - Choosing the audio output device in the desktop app (`setSinkId`).
-- Tempo detection, gradual tempo ramps, markers and a loop region.
+- Tempo detection, curved tempo ramps, markers and a loop region.

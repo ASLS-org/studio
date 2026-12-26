@@ -17,7 +17,7 @@ GPL-3.0. Plain JavaScript (no TypeScript), no test suite.
 | Desktop dist | `npm run dist:mac` / `dist:linux` / `dist:win` |
 | User manual | `npm run docs:manual:serve` (VitePress, `docs/manual`) |
 | Manual preview check | `npm run docs:manual:check` (headless Chrome: previews, demos, anchors) |
-| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, recovery and versions, undo, modes, timeline clips and playback, main-thread blocks; `--only demo` plays the demo show) |
+| App flow check | `npm run app:check` (headless Chrome: panels, selection memory, deletes, highlight, keys, popups, selects, hover text scroll, resize borders, modifier widgets, channel icons and presets, fade curves, repatch, recovery and versions, undo, modes, timeline clips and playback, tempo, main-thread blocks; `--only demo` plays the demo show) |
 | Spec workflow | `openspec list`, `openspec validate --all` |
 
 Node 18 (`.nvmrc`). Path aliases: `@` → `src/`, `@root` → repo root.
@@ -65,7 +65,8 @@ buffer; the output pool sends it on the universe's DMX routes to their gateways 
    the last save, so playback state must never be part of `showData`. Render objects reachable
    from `$show` (3D instances, the visualizer) are created with `markRaw`.
 3. **Live animations.** Anything that runs over time registers with `Live.add(fn, quantize, fps)`
-   and must `Live.remove(id)` on stop/delete. Durations are in bars (`Live.barDuration`), not ms.
+   and must `Live.remove(id)` on stop/delete. Durations are in bars (`Live.barDuration`), not ms;
+   Live time runs with the tempo, so never mix it with real time.
 4. **Pools.** `getFromId` throws when the id is missing, so wrap it when absence is legal.
    Use `addRaw(data)` to construct, `addExisting(instance)` to share, `clearAll()` to reset.
 5. **Real-time budget.** Engine updates and the visualizer share the main thread at 60 fps. No

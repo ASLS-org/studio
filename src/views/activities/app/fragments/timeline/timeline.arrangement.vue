@@ -24,6 +24,56 @@
       <template #corner>
         <timeline-position :timeline="timeline" />
       </template>
+      <!-- The tempo lane, under the ruler: its head as a group lane's, in the BPM pulse's
+           colour, with its points and scale; its bottom border resizes it -->
+      <template #band-head>
+        <div class="arrangement_tempo_head">
+          <div
+            class="arrangement_head tempo"
+            :style="{ height: `${tempoHeight}px` }"
+          >
+            <div class="arrangement_head_top">
+              <h4 class="arrangement_head_name">
+                Tempo
+              </h4>
+              <uk-button
+                class="arrangement_add"
+                square
+                icon="add"
+                icon-size="xs"
+                title="Add a tempo point (or double-click the tempo lane)"
+                @click="openTempo()"
+              />
+            </div>
+            <p class="arrangement_head_more">
+              {{ tempoSummary }}
+            </p>
+          </div>
+          <uk-resize-handle
+            axis="y"
+            :size="tempoHeight"
+            title="Drag to resize the tempo lane; double-click to give it back its height"
+            @resize="resizeTempo"
+            @reset="resizeTempo(null)"
+          />
+        </div>
+      </template>
+      <template #band="{ cell, width, tickAt }">
+        <timeline-tempo
+          :timeline="timeline"
+          :cell="cell"
+          :per-bar="PER_BAR"
+          :width="width"
+          :height="tempoHeight"
+          :scale="tempoScale"
+          :tick-at="tickAt"
+          :selected="tempoSelected"
+          @select="selectTempo"
+          @edit="editTempo"
+          @edited="afterEdit"
+          @freeze="(on) => { tempoFrozen = on ? { ...tempoScale } : null; }"
+        />
+      </template>
       <template #heads>
         <!-- A lane per group: its colour, its name, how many clips, its add button; its bottom
              border resizes it -->
@@ -167,6 +217,13 @@
       :empty-text="add.empty"
       @add="placeAdded"
     />
+    <timeline-popup-tempo
+      v-model="tempoOpen"
+      :title="tempoEdit.point ? 'Tempo Point' : 'Add Tempo Point'"
+      :at="tempoEdit.at"
+      :tempo="tempoEdit.bpm"
+      @submit="submitTempo"
+    />
   </div>
 </template>
 
@@ -184,6 +241,8 @@ import {
 import TimelineTransport from './timeline.transport.vue';
 import TimelinePosition from './timeline.position.vue';
 import TimelinePopupAdd from './_popups/timeline.popup.add.vue';
+import TimelinePopupTempo from './_popups/timeline.popup.tempo.vue';
+import TimelineTempo, { fitScale } from './timeline.tempo.vue';
 
 /** Ticks in a bar: a sixteenth each */
 const PER_BAR = 16;
@@ -199,6 +258,9 @@ const MAX_MARKS = 256;
 const MIN_LANE = 56;
 /** The ruler's height in `uk-timeline` (px): the lanes share what is below it */
 const RULER = 25;
+/** The tempo lane's height at first, and its least (px); its band's border adds 1 */
+const TEMPO_HEIGHT = 64;
+const MIN_TEMPO = 40;
 /** A clip's height not given to its drawing (px): 1px off the lane's edges, its border, its
     16px header, 2px above and below the drawing (the styles below) */
 const CLIP_CHROME = 24;
@@ -231,6 +293,8 @@ export default {
     TimelineTransport,
     TimelinePosition,
     TimelinePopupAdd,
+    TimelinePopupTempo,
+    TimelineTempo,
   },
   mixins: [keysMixin],
   data() {
@@ -248,6 +312,22 @@ export default {
        * What the add popup places: the group id of a lane's chases, and where at first, in bars
        */
       adding: { groupId: null, at: 0 },
+      /**
+       * The tempo point selected (its id), or null: Delete deletes it
+       */
+      tempoSelected: null,
+      /**
+       * What the tempo popup edits: the point (null: a new one), where and what tempo at first
+       */
+      tempoEdit: { point: null, at: 0, bpm: 120 },
+      /**
+       * The tempo lane's height (px), for the session
+       */
+      tempoHeight: TEMPO_HEIGHT,
+      /**
+       * The tempo lane's scale held while a point is dragged, else null
+       */
+      tempoFrozen: null,
       /**
        * Lane heights set by hand (px), by group id, for the session; the others share the rest
        */
@@ -293,6 +373,29 @@ export default {
      */
     addOpen: modal('timeline.add'),
     /**
+     * The tempo popup's display state
+     */
+    tempoOpen: modal('timeline.tempo'),
+    /**
+     * The tempo lane's head: how many changes, else that it follows the show's BPM
+     *
+     * @type {String}
+     */
+    tempoSummary() {
+      const n = this.timeline.tempos.length;
+      if (!n) return "Follows the show's BPM";
+      const { lo, hi } = this.tempoScale;
+      return `${n === 1 ? '1 point' : `${n} points`} · ${lo}–${hi} BPM`;
+    },
+    /**
+     * The tempo lane's BPM scale: fitted to its points, held while one is dragged
+     *
+     * @type {{lo: Number, hi: Number}}
+     */
+    tempoScale() {
+      return this.tempoFrozen || fitScale(this.timeline.tempos, this.$show.bpm);
+    },
+    /**
      * What the add popup shows: a lane's chases
      *
      * @type {{title: String, items: Array<Object>, at: Number, empty: String}}
@@ -318,7 +421,8 @@ export default {
       const ids = this.$show.groupPool.groups.map((g) => g.id);
       const free = ids.filter((id) => !this.heights[id]);
       const taken = ids.reduce((sum, id) => sum + (this.heights[id] || 0), 0);
-      const left = Math.max(0, this.viewHeight - taken);
+      // Under the tempo lane and its border
+      const left = Math.max(0, this.viewHeight - this.tempoHeight - 1 - taken);
       const share = free.length ? Math.floor(left / free.length) : 0;
       const out = {};
       ids.forEach((id) => {
@@ -527,7 +631,67 @@ export default {
      * @param {?Number} [last] the one clicked
      */
     selectClips(ids, last) {
+      this.tempoSelected = null;
       this.$view.selectClips(ids, last);
+    },
+    /**
+     * Selects a tempo point (null: none); the clips' selection clears
+     *
+     * @public
+     * @param {?Number} id
+     */
+    selectTempo(id) {
+      this.$el.focus({ preventScroll: true });
+      if (id !== null) this.$view.selectClips([]);
+      this.tempoSelected = id;
+    },
+    /**
+     * Resizes the tempo lane for the session (null: back to its height at first)
+     *
+     * @public
+     * @param {?Number} height px
+     */
+    resizeTempo(height) {
+      this.tempoHeight = height === null ? TEMPO_HEIGHT : Math.max(MIN_TEMPO, Math.round(height));
+    },
+    /**
+     * Opens the tempo popup for a new point: at a beat (the playhead's by default), with the
+     * tempo there
+     *
+     * @public
+     * @param {Number} [at] in bars
+     */
+    openTempo(at = snap(this.timeline.position)) {
+      this.tempoEdit = { point: null, at, bpm: Math.round(this.timeline.bpmAt(at) * 10) / 10 };
+      this.tempoOpen = true;
+    },
+    /**
+     * Opens the tempo popup on a point (a double-click on it)
+     *
+     * @public
+     * @param {Object} point
+     */
+    editTempo(point) {
+      this.selectTempo(point.id);
+      this.tempoEdit = { point, at: point.at, bpm: point.bpm };
+      this.tempoOpen = true;
+    },
+    /**
+     * The tempo popup's OK: edits its point (kept between its neighbours), or adds one (one undo
+     * step)
+     *
+     * @public
+     * @param {{at: Number, bpm: Number}} to
+     */
+    submitTempo(to) {
+      const { point } = this.tempoEdit;
+      if (point) {
+        History.step('Edit Tempo Point', () => this.timeline.setTempo(point, to));
+      } else {
+        const added = History.step('Add Tempo Point', () => this.timeline.addTempo(to));
+        this.selectTempo(added.id);
+      }
+      this.afterEdit();
     },
     /**
      * The ruler pressed or the playhead dragged: the playhead goes there, snapped to the beat
@@ -822,6 +986,19 @@ export default {
      * @returns {Boolean} whether it handled the key
      */
     handleKeys(e) {
+      if (this.tempoSelected !== null) {
+        const point = this.timeline.tempos.find((t) => t.id === this.tempoSelected);
+        if (point && (e.key === 'Delete' || e.key === 'Backspace')) {
+          History.step('Delete Tempo Point', () => this.timeline.deleteTempo(point));
+          this.tempoSelected = null;
+          this.afterEdit();
+          return true;
+        }
+        if (e.key === 'Escape') {
+          this.tempoSelected = null;
+          return true;
+        }
+      }
       if (matchShortcut(e, 'Ctrl+A')) {
         this.selectClips(this.timeline.clips.map((c) => c.id));
         return true;
@@ -890,6 +1067,16 @@ export default {
   border-bottom: 1px solid var(--primary-dark); /* part of the lane's pitch */
   background: var(--primary-light);
   box-shadow: inset 3px 0 0 var(--group);
+}
+/* The tempo lane's head: the BPM pulse's colour */
+.arrangement_tempo_head {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.arrangement_head.tempo {
+  border-bottom: 0;
+  box-shadow: inset 3px 0 0 var(--accent-sea-green);
 }
 /* The lane of the clip open below */
 .arrangement_head.active {

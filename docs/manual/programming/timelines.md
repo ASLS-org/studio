@@ -8,14 +8,15 @@ when you need both. Switch to it from the mode rail, or with <kbd>Alt</kbd>+<kbd
 ([Modes](/getting-started/interface#modes)).
 
 A show has one timeline, saved with it. **In the demo show,** the timeline plays the demo's
-sections one after the other: switch to Timeline and press **Play**.
+sections one after the other, slowing for the Breakdown and speeding up into the Drop: switch to
+Timeline and press **Play**.
 
 <TimelineLanes />
 
 ## Lanes and Clips
 
-The Timeline shows the visualizer on the right and, on the left, one **lane** per group, in the
-group pool's order, under a ruler counting bars. A lane's head shows the group's colour, its name,
+The Timeline shows the visualizer on the right and, on the left, the [tempo lane](#the-tempo-lane)
+under a ruler counting bars, then one **lane** per group, in the group pool's order. A lane's head shows the group's colour, its name,
 how many clips it has, and a **+** button to add one.
 
 A **clip** plays one of the group's chases, from where it starts, for as long as it lasts. Its
@@ -62,6 +63,37 @@ Sequence, as Program's chase view does ([Chases](/programming/chases)): edit its
 every clip of that chase follows. With no clip selected, the panel says so. Drag its top border to
 give it more or less room.
 
+## The Tempo Lane
+
+The **tempo lane**, just under the ruler, sets the show's tempo along the timeline, so one
+timeline can hold songs at different speeds. It works as an automation lane: **tempo points**,
+each a tempo at a beat, joined by a line on a BPM scale.
+
+- Between two points the tempo **ramps** along the line, so the show speeds up or slows down
+  smoothly.
+- Two points on the same beat make a **jump**: the tempo changes at once on that beat.
+- Before the first point and after the last, their tempo holds.
+- With no points, the lane draws a dashed line and the timeline plays at the show's own BPM.
+
+Clips stay on their bars whatever the tempo: a faster tempo plays the same bars in less time.
+
+| To | Do |
+| --- | --- |
+| Add a point | Double-click the lane: the point goes on the beat and at the tempo under the pointer. Or click the lane's **+** to type its bar, beat and BPM (at the playhead, with the tempo there) |
+| Make a jump | Add a point on a beat that already has one |
+| Move a point | Drag it: along the beats, and up or down for its tempo. It stays between its neighbours |
+| Type a point's tempo | Double-click it, then change its **Bar**, **Beat** or **BPM** |
+| Delete a point | Right-click it, or click it and press <kbd>Delete</kbd> |
+| Give the lane more room | Drag the bottom border of its head; double-click the border to give it back its height |
+
+Each change to a point is one **Undo** step, and marks the show unsaved. The lane's head counts
+its points and gives its scale, which fits the points after each change (**7 points · 94–134
+BPM**).
+
+While the timeline plays, the show's tempo follows the line under the playhead. The toolbar's
+**BPM** field shows that tempo and is locked, and **Tap Tempo** is greyed out: stop the timeline
+to set the tempo by hand. **Stop** gives the show back its own BPM, the one it is saved with.
+
 ## Playing the Timeline
 
 | Control | What it does |
@@ -69,7 +101,7 @@ give it more or less room.
 | **Play** (header) | Plays from the playhead; lit while the timeline plays. Pressed again, it stops where the playhead is |
 | **Stop** (header) | Stops, and puts the playhead back at the start |
 | The ruler | Click it, or drag the playhead's diamond, to move the playhead, also while it plays |
-| The ruler's corner | Where the playhead is, in bars (**28.1.1**: bar, beat, sixteenth) and as a timecode (**00:00:54:00**: hours, minutes, seconds, frames at 30 a second) |
+| The ruler's corner | Where the playhead is, in bars (**28.1.1**: bar, beat, sixteenth) and as a timecode (**00:00:54:00**: hours, minutes, seconds, frames at 30 a second), counted through the tempo lane |
 
 While it plays, each lane plays the clip under the playhead, at once (the chase's **Quantize**
 doesn't wait), from the point the playhead is in it. Moving the playhead into the middle of a clip
@@ -77,8 +109,8 @@ shows the look the clip has there straight away, without fading in from its star
 goes on from there. Between clips, a lane plays nothing: leaving a clip stops its chase and hands
 back what it held.
 
-The timeline runs on the show's clock, at its BPM ([Timing](/concepts/timing)). **Play** starts the
-clock if it is paused; pausing the show (the toolbar, or <kbd>Space</kbd>) holds the timeline and
+The timeline runs on the show's clock, at the tempo lane's tempo, or the show's BPM when the lane
+is empty ([Timing](/concepts/timing)). **Play** starts the clock if it is paused; pausing the show (the toolbar, or <kbd>Space</kbd>) holds the timeline and
 the stage where they are, and playing it again goes on from there. At the end of its last clip the
 timeline stops and its playhead goes back to the start. Past the end, the lanes are shaded.
 

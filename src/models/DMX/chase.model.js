@@ -320,14 +320,14 @@ class Chase {
   }
 
   /**
-   * Chase bar length in milliseconds
+   * Chase bar length in Live time (ms at the reference tempo)
    *
    * @readonly
    * @type {Number}
    */
   // eslint-disable-next-line class-methods-use-this
   get barLength() {
-    return (60000 / Live.bpm) * 4;
+    return Live.barDuration;
   }
 
   /**

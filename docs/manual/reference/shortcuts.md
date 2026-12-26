@@ -120,6 +120,9 @@ Click in the lanes first. On a Mac, <kbd>⌘</kbd> where a key says <kbd>Ctrl</k
 | <kbd>Delete</kbd> or <kbd>Backspace</kbd>, or right click a clip | Delete the selected clips, or that clip |
 | Click the ruler, or drag the playhead's diamond | Move the playhead |
 | Drag the bottom border of a lane's head | Resize the lane; double click the border to fit it again |
+| Double click the tempo lane, or its **+** | Add a tempo point there, or at the playhead ([The tempo lane](/programming/timelines#the-tempo-lane)) |
+| Drag a tempo point; double click it | Move it in time and tempo; type its bar, beat and BPM |
+| <kbd>Delete</kbd> or <kbd>Backspace</kbd> on a selected tempo point, or right click it | Delete the point |
 | Drag up or down on the ruler, or <kbd>Ctrl</kbd>+wheel | Zoom; double click the ruler to reset |
 
 ## Visualizer

@@ -9,7 +9,6 @@
 </template>
 
 <script>
-import Live from '@/models/DMX/live.model';
 import liveMixin from '@/views/mixins/live.mixin';
 
 /** Frames a second in the timecode (a frame rate per timeline comes with timecode output) */
@@ -22,15 +21,15 @@ const two = (n) => String(n).padStart(2, '0');
  * A position as the timeline shows it: bar.beat.sixteenth from 1, and hh:mm:ss:ff
  *
  * @param {Number} position in bars
- * @param {Number} barMS a bar's length in ms
+ * @param {Number} seconds the time from the timeline's start to it (through its tempo changes)
  * @returns {{bars: String, timecode: String}}
  */
-export function clockOf(position, barMS) {
+export function clockOf(position, seconds) {
   const sixteenths = Math.floor(position * 16 + 1e-6);
   const bar = Math.floor(sixteenths / 16) + 1;
   const beat = Math.floor((sixteenths % 16) / 4) + 1;
   const bars = `${bar}.${beat}.${(sixteenths % 4) + 1}`;
-  const frames = Math.floor((position * barMS * FPS) / 1000 + 1e-6);
+  const frames = Math.floor(seconds * FPS + 1e-6);
   const s = Math.floor(frames / FPS);
   const hms = `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
   const timecode = `${hms}:${two(frames % FPS)}`;
@@ -64,7 +63,8 @@ export default {
      * @type {{bars: String, timecode: String}}
      */
     clock() {
-      return clockOf(this.live(this.timeline.position), Live.barDuration);
+      const position = this.live(this.timeline.position);
+      return clockOf(position, this.timeline.secondsAt(position));
     },
   },
 };
