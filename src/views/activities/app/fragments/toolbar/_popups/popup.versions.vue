@@ -39,6 +39,7 @@
 <script>
 import PopupMixin from '@/views/mixins/popup.mixin';
 import ShowStore from '@/models/DMX/show.store';
+import openShow from '@/views/utils/open.show';
 import formatWhen from '@/views/utils/when';
 
 /**
@@ -121,9 +122,7 @@ export default {
       const id = this.selected;
       if (id === null) return;
       this.close();
-      await this.$show.restoreVersion(id);
-      // As after opening a showfile: the views start afresh on the restored show
-      window.location.reload();
+      await openShow(this, () => this.$show.restoreVersion(id));
     },
   },
 };
