@@ -64,7 +64,8 @@ export const LABEL_TEXT = { NAME: 'name', ADDRESS: 'address', BOTH: 'both' };
 
 /**
  * @class
- * @classdesc Fixture labels: a 2D canvas over the 3D view, drawn on each frame the view draws.
+ * @classdesc Fixture labels: a 2D canvas over the 3D view, worked out on each frame the view draws
+ * and drawn again when one of them moved or changed.
  * Each label sits under its fixture, keeps its size on screen, and is faded where it would cover
  * a label of higher priority (selected, hovered, then nearer). Nothing is allocated per frame.
  */
@@ -117,6 +118,10 @@ export default class FixtureLabels {
     this.ratio = 1;
     this.point = new THREE.Vector3();
     this.drawn = false;
+    /**
+     * What the labels say when they were last drawn (LABEL_TEXT)
+     */
+    this.drawnText = null;
   }
 
   /**
@@ -140,7 +145,12 @@ export default class FixtureLabels {
       depth: 0,
       alpha: 0,
       color: NAME_COLOR,
+      drawnX: 0,
+      drawnY: 0,
+      drawnAlpha: 0,
+      drawnColor: NAME_COLOR,
     }));
+    this.drawnText = null;
     this.order = this.records.map((record, i) => i);
     this.keys = this.records.map(() => 0);
     this.placed = this.records.map(() => 0);
@@ -159,6 +169,7 @@ export default class FixtureLabels {
     this.height = height;
     this.canvas.width = Math.max(1, Math.round(width * this.ratio));
     this.canvas.height = Math.max(1, Math.round(height * this.ratio));
+    this.drawnText = null;
   }
 
   /**
@@ -183,6 +194,7 @@ export default class FixtureLabels {
     this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);
     this.records.forEach((record) => { record.alpha = 0; });
     this.drawn = false;
+    this.drawnText = null;
   }
 
   /**
@@ -269,6 +281,8 @@ export default class FixtureLabels {
         }
       }
     }
+    // The beams move far more often than the labels: drawn again only when one of them changed
+    if (!this.changed()) return;
     // Draw, faded ones first so full ones sit on top
     context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0);
     context.clearRect(0, 0, this.width, this.height);
@@ -302,6 +316,29 @@ export default class FixtureLabels {
     }
     context.globalAlpha = 1;
     this.drawn = true;
+  }
+
+  /**
+   * Whether the labels differ from the ones last drawn; keeps them as the new ones
+   *
+   * @private
+   * @returns {Boolean}
+   */
+  changed() {
+    let changed = this.drawnText !== this.text;
+    this.drawnText = this.text;
+    for (let i = 0; i < this.records.length; i += 1) {
+      const record = this.records[i];
+      if (record.alpha !== record.drawnAlpha || (record.alpha > 0 && (record.x !== record.drawnX
+        || record.y !== record.drawnY || record.color !== record.drawnColor))) {
+        changed = true;
+        record.drawnX = record.x;
+        record.drawnY = record.y;
+        record.drawnAlpha = record.alpha;
+        record.drawnColor = record.color;
+      }
+    }
+    return changed;
   }
 
   /**

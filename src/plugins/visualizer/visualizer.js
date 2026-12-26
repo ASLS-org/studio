@@ -1044,6 +1044,7 @@ class Visualizer {
     const previous = renderer.selection || { ids: [], gizmo: false };
     renderer.setSelection([firstId], true);
     this.camera.updateMatrixWorld();
+    SceneManager.updateMatrixWorld();
     this.lighting.render();
     renderer.setSelection(previous.ids, previous.gizmo);
     this.invalidate();
@@ -1059,9 +1060,7 @@ class Visualizer {
    */
   render(t) {
     if (this.fixtureRenderer && this.fixtureRenderer.update()) this.needsRender = true;
-    this.beamState.begin();
-    if (GeometryFixture.update(t, this.beamState)) this.needsRender = true;
-    this.beamState.end();
+    if (GeometryFixture.update(t)) this.needsRender = true;
     this.camera.updateMatrixWorld();
     if (Visualizer.matrixMoved(this.lastView, this.camera.matrixWorld)
       || Visualizer.matrixMoved(this.lastProjection, this.camera.projectionMatrix)) {
@@ -1076,6 +1075,8 @@ class Visualizer {
     }
     this.needsRender = false;
     const now = performance.now();
+    GeometryFixture.writeBeams(this.beamState);
+    SceneManager.updateMatrixWorld();
     const stats = this.stats && this.showStats ? this.stats : null;
     if (stats) stats.begin();
     if (this.stats) this.renderer.info.reset();
