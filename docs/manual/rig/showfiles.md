@@ -36,6 +36,9 @@ and what Studio opens when you come back.
   **Export** first if you want to keep it.
 - Browser storage belongs to the browser and the site: another browser, a private window, or
   clearing the site's data starts from the demo show again.
+- A show can be as large as this computer has room for. If a save doesn't fit, Studio says so: the
+  `*` stays and the last save is kept as it was. **Export** the show to keep your changes, then
+  free some space.
 
 **Export Showfile** is how you keep shows for good: it downloads `<show name>.json` to your
 downloads folder, to back up, copy to another computer or send to someone.
@@ -87,8 +90,12 @@ The new show replaces the one kept in Studio (see above).
 
 ## Opening a Showfile
 
-**File → Load Showfile** asks for a file: pick a `.json` showfile (one you exported, or
-`.asls`). Studio opens it, keeps it as its current show and reloads the window.
+**File → Load Showfile** asks for a file: pick a `.json` showfile you exported. Studio opens it,
+keeps it as its current show and reloads the window.
+
+If the file can't be opened, Studio says why and the show you had stays, with its unsaved changes.
+A file that isn't a showfile doesn't interrupt anything. One that fails while it loads stops what's
+playing and empties the undo history.
 
 If the show uses GDTF fixtures this computer hasn't imported, **Missing fixtures** asks for their
 files first: see [Opening a show with missing fixtures](/rig/fixtures#opening-a-show-with-missing-fixtures).

@@ -10,12 +10,12 @@
  * Usage: npm run app:check [-- --url http://localhost:5173] [--only <scenario> ...]
  *   --url    use a running dev server instead of starting one
  *   --only   run only these scenarios (repeatable): panels, playing, textscroll, select, resize,
- *            widgets, curves, repatch, position, scopes, fxfades, families, presets, memory,
- *            shared, highlight, deletes, keys, popups, programmer, record, palettes, spread,
- *            masters, outputs, recovery, undo, brightness, rows, snap, load, loops, defaults,
- *            colours, camera, outline, timing, smooth, fuzz, modes, timeline, music, shots,
- *            tempo, demo (rows, colours, camera, outline, timing, smooth, fuzz, timeline, music,
- *            shots, tempo and demo open the real demo show, the others the test show)
+ *            widgets, curves, position, scopes, repatch, presets, fxfades, families, memory,
+ *            shared, highlight, deletes, keys, popups, masters, programmer, record, palettes,
+ *            spread, outputs, recovery, saving, opening, undo, rows, brightness, snap, load, loops,
+ *            defaults, colours, camera, outline, settings, labels, modes, timeline, music, shots,
+ *            tempo, targets, timing, smooth, fuzz, rules, sections, console, demo. From rows on,
+ *            most open the real demo show, the others the test show
  * Chrome: CHROME_PATH, else the usual install path for the system.
  */
 /* eslint-disable no-console -- a command-line report */
@@ -297,6 +297,55 @@ async function serveTestShow(page) {
 }
 
 /**
+ * Installed in every page before the app: reads and writes the saved show where Studio keeps it
+ * (models/DMX/show.store.js), counts the requests for persistent storage, and on a scenario's
+ * demand has writes fail as on a full disk (`__saved.full`) or refuses the shows' database
+ * (`check.refuse`)
+ */
+function installSaved() {
+  const { open } = indexedDB;
+  const run = (mode, fn) => new Promise((resolve, reject) => {
+    const req = open.call(indexedDB, 'asls-shows');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      const t = db.transaction('recovery', mode);
+      const asked = fn(t.objectStore('recovery'));
+      t.oncomplete = () => { db.close(); resolve(asked.result); };
+      t.onabort = () => { db.close(); reject(t.error); };
+    };
+  });
+  window.__saved = {
+    read: async () => (await run('readonly', (s) => s.get('saved')))?.data || '',
+    write: (data, key = 'saved', more = {}) => run('readwrite', (s) => s.put({ at: Date.now(), data, ...more }, key)),
+    clear: () => run('readwrite', (s) => s.clear()),
+  };
+  // On a full disk the browser takes the write, then aborts its transaction with this error (its
+  // DevTools quota override has no effect in headless Chrome)
+  const { put } = IDBObjectStore.prototype;
+  IDBObjectStore.prototype.put = function full(...args) {
+    const req = put.apply(this, args);
+    if (window.__saved.full) {
+      Object.defineProperty(this.transaction, 'error', {
+        value: new DOMException('Full, for the check', 'QuotaExceededError'),
+      });
+      this.transaction.abort();
+    }
+    return req;
+  };
+  window.__persistAsked = 0;
+  if (window.StorageManager) {
+    StorageManager.prototype.persist = async () => { window.__persistAsked += 1; return true; };
+  }
+  if (sessionStorage.getItem('check.refuse')) {
+    IDBFactory.prototype.open = function refuse(name, ...rest) {
+      if (name === 'asls-shows') throw new DOMException('Refused by the check', 'SecurityError');
+      return open.call(this, name, ...rest);
+    };
+  }
+}
+
+/**
  * A fresh page with the test show loaded and the probes installed
  * @param {import('puppeteer-core').Browser} browser browser
  * @param {String} url app url
@@ -306,6 +355,7 @@ async function freshPage(browser, url) {
   const page = await browser.newPage();
   await page.setViewport({ width: 1600, height: 1000 });
   await serveTestShow(page);
+  await page.evaluateOnNewDocument(installSaved);
   await page.goto(url, { waitUntil: 'networkidle2' });
   // The show's copies on this device too: a scenario's unsaved edits would be offered for
   // recovery in the next one (cleared once Studio has opened its database)
@@ -4034,7 +4084,7 @@ const SCENARIOS = {
       const marker = `check-${label}-${Date.now()}`;
       await page.evaluate((m) => { window.__check.show.name = m; }, marker);
       await press(page, 's', [MOD_KEY]);
-      const saved = await page.evaluate(() => localStorage.getItem('ASLS_STUDIO_SHOWFILE') || '');
+      const saved = await page.evaluate(() => window.__saved.read());
       check(`Ctrl+S (⌘S on a Mac) saves from the ${label} panel`, saved.includes(marker));
     }
   },
@@ -5715,13 +5765,13 @@ const SCENARIOS = {
     check('the reloaded show is saved', await page.evaluate(() => window.__check.show.isSaved));
 
     // An older showfile: outputs with a universe key, no routes (opened as Studio starts)
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       const data = JSON.parse(window.__check.show.genShowFile());
       data.outputs = [{
         id: 3, name: 'Old', color: null, remote: '10.0.0.5', port: 4515, universe: 0,
       }];
       delete data.routes;
-      localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+      await window.__saved.write(JSON.stringify(data));
     });
     await page.reload({ waitUntil: 'networkidle2' });
     await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
@@ -5890,15 +5940,23 @@ const SCENARIOS = {
 };
 
 /**
+ * Waits for Studio to have opened its show after a reload, then installs the probes again
+ * @param {import('puppeteer-core').Page} page page
+ */
+async function waitForShow(page) {
+  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
+    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
+  await wait(1500);
+  await page.evaluate(installProbes);
+}
+
+/**
  * Reloads Studio, as a restart, and waits for the show (no splash left)
  * @param {import('puppeteer-core').Page} page page
  */
 async function restart(page) {
   await page.reload({ waitUntil: 'networkidle2' });
-  await page.waitForFunction(() => document.querySelector('#app')?.__vue_app__?.config.globalProperties.$show?.ready
-    && ![...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 250 });
-  await wait(1500);
-  await page.evaluate(installProbes);
+  await waitForShow(page);
 }
 
 /**
@@ -6058,6 +6116,217 @@ SCENARIOS.recovery = async (page) => {
 };
 
 /**
+ * Drives File → Load Showfile with files written for a scenario, and reads what the operator sees
+ * @param {import('puppeteer-core').Page} page page
+ * @returns {Object} `file(name, text)` writes one, `choose(path)` loads it, `refused()` reads and
+ *   closes the message of a failed save or open, `saved()` the saved show, `shown()`, `message()`,
+ *   `intact(seen)` whether the show kept its unsaved change with nothing reloaded, `done()`
+ */
+function showFiles(page) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'asls-check-'));
+  const file = (name, text) => {
+    const at = path.join(folder, name);
+    fs.writeFileSync(at, text);
+    return at;
+  };
+  const message = () => page.evaluate(() => [...document.querySelectorAll('.popup .error_message')]
+    .filter((e) => e.offsetParent).map((e) => e.textContent.trim()).join(' | '));
+  const saved = () => page.evaluate(() => window.__saved.read());
+  const shown = () => page.evaluate(() => ({
+    star: /^\*/.test(document.querySelector('.navigation_header > p')?.textContent.trim() || ''),
+    loader: [...document.querySelectorAll('.splash_popup')].some((e) => e.offsetParent),
+    rig: window.__check.show.visualizerHandle.fixtureRenderer.instances.size,
+    same: !!window.__samePage,
+  }));
+  const choose = async (at) => {
+    await page.evaluate(() => { window.__samePage = true; });
+    await click(page, '.menus .header_menu', 'File');
+    const [chooser] = await Promise.all([
+      page.waitForFileChooser({ timeout: 8000 }),
+      click(page, '.menu_list .uikit_list_item', /^Load Showfile/),
+    ]);
+    await chooser.accept([at]);
+  };
+  const refused = async () => {
+    await page.waitForFunction(() => [...document.querySelectorAll('.popup .error_message')]
+      .some((e) => e.offsetParent), { timeout: BOOT_MS, polling: 100 });
+    await wait(1000);
+    const seen = { text: await message(), ...await shown(), ...await showState(page) };
+    await submitTopPopup(page);
+    await popupsAfterClosing(page, 0);
+    return seen;
+  };
+  const intact = (seen) => seen.group === 'Not saved yet' && !seen.saved && seen.star && !seen.loader
+    && seen.same && seen.rig > 0;
+  return {
+    file,
+    choose,
+    refused,
+    saved,
+    shown,
+    message,
+    intact,
+    done: () => fs.rmSync(folder, { recursive: true, force: true }),
+  };
+}
+
+/**
+ * Saving: a show over 5 MB is kept, a save that fails says why and loses nothing, the show saved
+ * by an older Studio is carried over once, a saved show that can't be read is not replaced
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.saving = async (page) => {
+  const popups = () => probe(page, 'popups');
+  const {
+    file, choose, refused, saved, shown, message, intact, done,
+  } = showFiles(page);
+
+  // A show over 5 MB: the demo with its cues six times over
+  const big = await page.evaluate(async () => {
+    const show = await (await fetch('/demo/showfiles/demo.showfile.json?demo')).json();
+    show.groups.forEach((g) => {
+      const own = g.cues;
+      const ids = Math.max(0, ...own.map((c) => c.id)) + 1;
+      // eslint-disable-next-line no-param-reassign
+      g.cues = Array.from({ length: 6 * own.length }, (_, i) => {
+        const { uid, ...copy } = own[i % own.length];
+        return i < own.length ? own[i] : { ...copy, id: ids + i };
+      });
+    });
+    return JSON.stringify(show);
+  });
+  const cues = JSON.parse(big).groups.reduce((n, g) => n + g.cues.length, 0);
+  check('persistent storage isn\'t asked for at a first start', await page.evaluate(() => window.__persistAsked === 0));
+  await Promise.all([
+    page.waitForNavigation({ waitUntil: 'networkidle2', timeout: BOOT_MS }),
+    choose(file('big show.json', big)),
+  ]);
+  await waitForShow(page);
+  const count = () => page.evaluate(() => {
+    const { show } = window.__check;
+    return {
+      name: show.name, cues: show.groupPool.groups.reduce((n, g) => n + g.cuePool.cues.length, 0),
+    };
+  });
+  const open = { ...await count(), ...await showState(page), size: (await saved()).length };
+  check('a showfile over 5 MB opens and is saved', open.name === 'big show' && open.cues === cues && open.saved && open.size > 5.5e6, { ...open, cues });
+  await editUnsaved(page, 'Big and saved');
+  await neutralClick(page);
+  await press(page, 's', [MOD_KEY]);
+  await wait(500);
+  check('Ctrl+S saves it (no *), and asks the browser to keep the storage', !(await shown()).star && await page.evaluate(() => window.__persistAsked === 1), await shown());
+  await restart(page);
+  const reopened = { ...await count(), ...await showState(page) };
+  check('it is back after a restart, as saved', reopened.cues === cues && reopened.group === 'Big and saved' && reopened.saved && same(await popups(), []), reopened);
+
+  // A small show again, with an unsaved change, for what fails next
+  await page.evaluate(async () => {
+    const res = await fetch('/demo/showfiles/demo.showfile.json');
+    await window.__saved.write(await res.text());
+  });
+  await restart(page);
+  const { group: original } = await showState(page);
+  const { name } = await count();
+  const last = await saved();
+  await editUnsaved(page, 'Not saved yet');
+
+  // No room left: Ctrl+S, then opening a file
+  const before = await kept(page, name);
+  await page.evaluate(() => { window.__samePage = true; });
+  await page.evaluate(() => { window.__saved.full = true; });
+  await neutralClick(page);
+  await press(page, 's', [MOD_KEY]);
+  const full = await refused();
+  check('with no room left, Ctrl+S says so and to export, and the * stays', /not saved.*no room left.*Export/.test(full.text) && intact(full), full);
+  check('the last save is unchanged and no version is added', await saved() === last && same(await kept(page, name), before), { before, after: await kept(page, name) });
+  await wait(2500);
+  check('it is said once', same(await popups(), []), await message());
+  await page.evaluate(() => { window.__saved.full = false; });
+
+  // A show an older Studio saved, with unsaved changes of its own: carried over, once
+  await page.evaluate(async (text, group) => {
+    await window.__saved.clear();
+    const changed = JSON.parse(text);
+    const old = JSON.parse(text);
+    old.groups[0].name = 'Older Studio';
+    changed.groups[0].name = 'Older, unsaved';
+    localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(old));
+    localStorage.setItem('ASLS_STUDIO_SAVED_AT', String(Date.now() - 60000));
+    await window.__saved.write(JSON.stringify(changed), 'current', { name: group, savedAt: Date.now() - 60000 });
+  }, last, name);
+  await restart(page);
+  const carried = { ...await showState(page), popups: await popups(), kept: (await saved()).includes('Older Studio') };
+  check('a show saved by an older Studio opens, its unsaved changes offered', carried.group === 'Older Studio' && carried.saved && carried.kept && same(carried.popups, ['Recover Show']), carried);
+  await popupButton(page, 'discard');
+  await popupsAfterClosing(page, 0);
+  await page.evaluate((text) => localStorage.setItem('ASLS_STUDIO_SHOWFILE', text), last);
+  await restart(page);
+  check('what an older Studio writes later doesn\'t replace it', (await showState(page)).group === 'Older Studio', await showState(page));
+
+  // A saved show that can't be read, or is damaged: the demo opens, the save stays
+  const keep = await saved();
+  await page.evaluate(() => sessionStorage.setItem('check.refuse', '1'));
+  await restart(page);
+  const unread = { text: await message(), ...await showState(page) };
+  check('when the storage can\'t be read, Studio says so and opens the demo', /saved show could not be opened/.test(unread.text) && unread.group === original, unread);
+  await page.evaluate(() => sessionStorage.removeItem('check.refuse'));
+  await restart(page);
+  check('the saved show is back at the next start', (await showState(page)).group === 'Older Studio' && await saved() === keep, await showState(page));
+  await page.evaluate(() => window.__saved.write('{"fixtures":['));
+  await restart(page);
+  check('a damaged save is reported and left as it is', /saved show could not be opened/.test(await message()) && await saved() === '{"fixtures":[', await message());
+  done();
+};
+
+/**
+ * Opening a file that can't be: it says why, and the show Studio had is still there with its
+ * unsaved change, its last save untouched
+ * @param {import('puppeteer-core').Page} page page
+ */
+SCENARIOS.opening = async (page) => {
+  const {
+    file, choose, refused, saved, intact, done,
+  } = showFiles(page);
+  const last = await saved();
+  await editUnsaved(page, 'Not saved yet');
+
+  // Not a showfile: refused before anything is touched, a playing cue goes on
+  const playing = () => page.evaluate(() => window.__check.show.groupPool.groups
+    .some((g) => g.cuePool.cues.some((c) => c.state)));
+  await page.evaluate(() => {
+    const { show } = window.__check;
+    show.groupPool.groups.find((g) => g.cuePool.cues.length).cuePool.cues[0].cue(true);
+  });
+  for (const [label, text] of [['notes.json', '{"hello":1}'], ['broken.json', '{"fixtures":['], ['old.asls', '{}']]) {
+    await choose(file(label, text));
+    const wrong = await refused();
+    check(`${label} is refused by name, the cue goes on playing`, wrong.text === `"${label}" isn't a showfile Studio can open.` && intact(wrong) && await playing(), wrong);
+  }
+
+  // A showfile that fails while it loads
+  const unknown = JSON.parse(last);
+  Object.assign(unknown.fixtures[0], {
+    source: 'ofl', manufacturer: 'nobody', model: 'nothing', name: 'Ghost',
+  });
+  await choose(file('ghost.json', JSON.stringify(unknown)));
+  const ghost = await refused();
+  check('a showfile that fails to load names the fixture, and the show is back with its unsaved change', /"ghost.json" could not be opened: its fixture "Ghost" \(nobody nothing\)/.test(ghost.text) && intact(ghost), ghost);
+  // No room left to keep the file's show
+  await page.evaluate(() => { window.__saved.full = true; });
+  await choose(file('no room.json', last));
+  const noRoom = await refused();
+  check('with no room left, a file isn\'t opened: it says so, and the show is back with its unsaved change', /"no room.json" could not be opened: there is no room left/.test(noRoom.text) && intact(noRoom), noRoom);
+  await page.evaluate(() => { window.__saved.full = false; });
+  check('the last save is still unchanged', await saved() === last);
+  await neutralClick(page);
+  await press(page, 's', [MOD_KEY]);
+  await wait(500);
+  await restart(page);
+  check('and it can still be saved', (await showState(page)).group === 'Not saved yet' && same(await probe(page, 'popups'), []), await showState(page));
+  done();
+};
+
+/**
  * Loads one of Studio's own modules in the page (the dev server serves each source file), for
  * checks that need its state: the undo history, the platform
  * @param {import('puppeteer-core').Page} page page
@@ -6208,7 +6477,7 @@ SCENARIOS.undo = async (page) => {
     const { show } = window.__check;
     const H = window.__history.default;
     H.commit();
-    show.persistLocally();
+    await show.persistLocally();
     show.groupPool.groups[0].name = 'Unsaved';
     H.commit();
     show.refreshSaveState();
@@ -6234,7 +6503,7 @@ SCENARIOS.undo = async (page) => {
 SCENARIOS.rows = async (page) => {
   await page.evaluate(async () => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {
@@ -6371,6 +6640,7 @@ SCENARIOS.brightness = async (page) => {
       selectedOutputs: [],
       palettes: [],
     });
+    await show.persistLocally();
     localStorage.setItem('asls.visualizer.quality', JSON.stringify({ quality: 'medium' }));
   }, PAGE_MODULES, FIXTURES);
   await page.reload({ waitUntil: 'networkidle2' });
@@ -6897,6 +7167,7 @@ SCENARIOS.defaults = async (page) => {
       selectedOutputs: [],
       palettes: [],
     });
+    await show.persistLocally();
   }, PAGE_MODULES);
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {
@@ -6981,7 +7252,7 @@ SCENARIOS.defaults = async (page) => {
 SCENARIOS.colours = async (page) => {
   await page.evaluate(async () => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {
@@ -7059,7 +7330,7 @@ SCENARIOS.camera = async (page) => {
       const data = await res.json();
       // eslint-disable-next-line no-new-func
       if (code) new Function('data', code)(data);
-      localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+      await window.__saved.write(JSON.stringify(data));
     }, edit || '');
     await page.reload({ waitUntil: 'networkidle2' });
     await page.waitForFunction(() => {
@@ -7251,7 +7522,7 @@ SCENARIOS.camera = async (page) => {
 SCENARIOS.outline = async (page) => {
   await page.evaluate(async () => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {
@@ -7498,7 +7769,7 @@ SCENARIOS.settings = async (page) => {
   const openDemo = async () => {
     await page.evaluate(async () => {
       const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-      localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+      await window.__saved.write(await res.text());
     });
     await restart(page);
   };
@@ -7750,7 +8021,7 @@ SCENARIOS.labels = async (page) => {
   await page.evaluate(async () => {
     localStorage.removeItem('asls.visualizer.quality');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   // Ring 2 and Ring 3 of the first universe (Beams)
@@ -7905,7 +8176,7 @@ SCENARIOS.modes = async (page) => {
   await page.evaluate(async () => {
     localStorage.removeItem('asls.app.mode');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const rail = () => page.evaluate(() => [...document.querySelectorAll('.mode_rail_cell')]
@@ -8104,7 +8375,7 @@ SCENARIOS.timeline = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'timeline');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   await probe(page, 'resetLongTasks');
@@ -8410,7 +8681,7 @@ SCENARIOS.music = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'timeline');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
     await new Promise((done) => {
       const req = indexedDB.deleteDatabase('asls-audio');
       req.onsuccess = done; req.onerror = done; req.onblocked = done;
@@ -8686,9 +8957,9 @@ SCENARIOS.music = async (page) => {
   );
 
   // Saved and reopened: the clip comes back with its file, its waveform drawn
-  const hash = await page.evaluate(() => {
+  const hash = await page.evaluate(async () => {
     const { show } = window.__check;
-    show.persistLocally();
+    await show.persistLocally();
     return show.timeline.audioClips[0].hash;
   });
   await restart(page);
@@ -8794,7 +9065,7 @@ SCENARIOS.shots = async (page) => {
       const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
       const show = await res.json();
       if (bare) delete show.timeline.camera;
-      localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(show));
+      await window.__saved.write(JSON.stringify(show));
     }, strip);
     await restart(page);
   };
@@ -9047,7 +9318,7 @@ SCENARIOS.tempo = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'timeline');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   await probe(page, 'resetLongTasks');
@@ -9274,13 +9545,13 @@ SCENARIOS.targets = async (page) => {
       // eslint-disable-next-line no-param-reassign
       delete i.uid;
     }));
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+    await window.__saved.write(JSON.stringify(data));
   });
   await restart(page);
   const TARGETS = '/src/models/DMX/targets.js';
   const HISTORY = '/src/models/DMX/history.js';
   // An older show (no permanent ids saved): ids given on load, the show still saved
-  const opened = await page.evaluate(() => {
+  const opened = await page.evaluate(async () => {
     const { show } = window.__check;
     show.refreshSaveState();
     const items = show.groupPool.groups.flatMap((g) => [...g.cuePool.cues, ...g.chasePool.chases]);
@@ -9289,7 +9560,7 @@ SCENARIOS.targets = async (page) => {
       saved: show.saveState,
       all: uids.every((u) => typeof u === 'string' && u.length === 8),
       unique: new Set(uids).size === uids.length,
-      savedIds: JSON.parse(localStorage.getItem('ASLS_STUDIO_SHOWFILE')).groups
+      savedIds: JSON.parse(await window.__saved.read()).groups
         .some((g) => (g.cues || []).some((c) => c.uid)),
     };
   });
@@ -9408,7 +9679,7 @@ SCENARIOS.targets = async (page) => {
   // Driving: fresh demo, the show playing
   await page.evaluate(async () => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const driven = await page.evaluate(async (targetsPath, historyPath) => {
@@ -9572,7 +9843,7 @@ SCENARIOS.timing = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'program');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const TARGETS = '/src/models/DMX/targets.js';
@@ -9684,7 +9955,7 @@ SCENARIOS.timing = async (page) => {
     Targets.set(show, 'lighting.fade', 5);
     show.refreshSaveState();
     r.notSaved = show.saveState;
-    show.persistLocally();
+    await show.persistLocally();
     return r;
   }, TARGETS, TIMING, LIVE);
   check('the Fade master moves by steps and reads its step\'s name', out.step, out);
@@ -9730,7 +10001,7 @@ SCENARIOS.smooth = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'program');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const out = await page.evaluate(async () => {
@@ -9910,7 +10181,7 @@ SCENARIOS.fuzz = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'program');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const runs = [];
@@ -10000,7 +10271,7 @@ SCENARIOS.rules = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'program');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const out = await page.evaluate(async () => {
@@ -10232,7 +10503,7 @@ SCENARIOS.sections = async (page) => {
   await page.evaluate(async () => {
     localStorage.setItem('asls.app.mode', 'program');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const names = () => page.evaluate(() => [...document.querySelectorAll('.uikit_chase.master .section_name')]
@@ -10408,7 +10679,7 @@ SCENARIOS.sections = async (page) => {
   const before = await page.evaluate(async () => {
     const { show } = window.__check;
     Object.assign(show.sections.section(8), { name: 'Encore' });
-    show.persistLocally();
+    await show.persistLocally();
     return JSON.stringify(show.sections.showData);
   });
   await restart(page);
@@ -10433,7 +10704,7 @@ SCENARIOS.sections = async (page) => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
     const data = await res.json();
     delete data.sections;
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', JSON.stringify(data));
+    await window.__saved.write(JSON.stringify(data));
   });
   await restart(page);
   const plain = await page.evaluate(() => {
@@ -10454,7 +10725,7 @@ SCENARIOS.console = async (page) => {
     localStorage.setItem('asls.app.mode', 'console');
     localStorage.removeItem('asls.console.locked');
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await restart(page);
   const UNIT = 14;
@@ -11059,11 +11330,11 @@ SCENARIOS.console = async (page) => {
     { locked, lockedPlays },
   );
   // Saved with the show (edits mark it unsaved), the lock kept on the device
-  const before = await page.evaluate(() => {
+  const before = await page.evaluate(async () => {
     const { show } = window.__check;
     show.refreshSaveState();
     const unsaved = !show.saveState;
-    show.persistLocally();
+    await show.persistLocally();
     return { unsaved, data: JSON.stringify(show.console.showData) };
   });
   await restart(page);
@@ -11257,7 +11528,7 @@ SCENARIOS.demo = async (page) => {
   // Opened as Studio opens it the first time (the query string skips the test show)
   await page.evaluate(async () => {
     const res = await fetch('/demo/showfiles/demo.showfile.json?demo');
-    localStorage.setItem('ASLS_STUDIO_SHOWFILE', await res.text());
+    await window.__saved.write(await res.text());
   });
   await page.reload({ waitUntil: 'networkidle2' });
   await page.waitForFunction(() => {

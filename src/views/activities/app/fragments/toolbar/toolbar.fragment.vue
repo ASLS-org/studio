@@ -174,6 +174,8 @@ import { OUTPUT_STATE } from '@/models/DMX/output.pool.model';
 import Programmer from '@/models/DMX/programmer';
 import History from '@/models/DMX/history';
 import { platform, matchShortcut } from '@/views/utils/platform';
+import openShow from '@/views/utils/open.show';
+import keepStorage from '@/models/utils/storage';
 import { GATEWAY_STATUS } from '@/plugins/wsc.connection';
 import VisualizerPopup from './_popups/popup.visualizer.vue';
 import AudioPopup from './_popups/popup.audio.vue';
@@ -706,27 +708,27 @@ export default {
       el.accept = '.qxw,.asls,.json,';
       el.style.display = 'none';
       el.addEventListener('change', async () => {
-        if (el.files) {
-          try {
-            await this.$show.loadFromFile(el.files[0]);
-            // Yeah it sucks... But cleaning up everything from the view was a nightmare so for now:
-            window.location.reload();
-          } catch (err) {
-            EventBus.emit('app_error', err);
-          }
-        }
+        if (el.files) await openShow(this, () => this.$show.loadFromFile(el.files[0]));
         document.body.removeChild(el);
       });
       document.body.appendChild(el);
       el.click();
     },
     /**
-     * Persists showfile locally
+     * Saves the show on this device
      *
      * @public
+     * @async
      */
-    saveLocal() {
-      this.$show.persistLocally();
+    async saveLocal() {
+      keepStorage();
+      try {
+        await this.$show.persistLocally();
+      } catch (err) {
+        EventBus.emit('app_error', new Error(`The show was not saved: ${err.message}. Its last save `
+          + 'is unchanged. Export the show to keep your changes.'));
+        return;
+      }
       // Each save is also kept as a version (the last 10 per show)
       this.$show.keepVersion('saved');
     },

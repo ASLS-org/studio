@@ -89,12 +89,17 @@ Enums live next to their model and are exported: `CUE_TYPES`, `CUE_STATES`,
 
 ## Invariants
 
-- **Show copies (show.store.js, IndexedDB `asls-shows`):** the recovery copy of unsaved changes
-  (written 2 s after edits settle and on `beforeunload`, cleared by a save or Discard) and
-  versions (each Ctrl+S, discarded changes, the show before a restore; 10 per show name). The
-  saved show stays in localStorage. `loadFromData(data, { persist: false })` opens without
-  rewriting the save: startup's `loadFromLocalStorage` and `recover` (rewriting would drop
-  the recovery copy). Records go to IndexedDB as plain objects, never Vue proxies.
+- **Shows on the device (show.store.js, IndexedDB `asls-shows`):** the saved show, the recovery
+  copy of unsaved changes (written 2 s after edits settle and on `beforeunload`, cleared by a save
+  or Discard) and versions (each Ctrl+S, discarded changes, the show before a restore; 10 per show
+  name). Don't raise its database version: an older Studio in another tab blocks the upgrade.
+  - `persistLocally()` is async and rejects with a short reason; the caller tells the operator.
+    `_savedSnapshot` and `savedAt` change only once written.
+  - `loadFromData` never saves. Opening (file, template, version) is `openShow`: load, save, and on
+    a failure the previous show loaded back with its unsaved changes. Startup's `loadSaved` leaves
+    the save as it is (saving again would drop the recovery copy).
+  - `carryOver` reads the save of a Studio that used localStorage, only while the store holds none.
+  - Records go to IndexedDB as plain objects, never Vue proxies.
 - **Serialization:** every persisted model exposes `get showData()`. `Show.showData` aggregates
   them; `Show.loadFromData()` rebuilds in this order: fixtures → universes (patch) → groups
   (fixtures, cues, chases) → outputs (gateways, then routes; a route missing its universe or

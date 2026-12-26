@@ -249,33 +249,44 @@ export default {
       this.$show.writeRecovery();
     },
     /**
-     * Setup App. Loads show from local storage or creates new
-     * show project if no local data is available
+     * Setup App. Opens the saved show, else the demo show: saved in its turn, unless the saved
+     * show is there but can't be opened (it is left for the next start)
      *
      * @public
      */
     async setup() {
-      // Read before loading: the demo, loaded when nothing is saved, is written as saved
       const recovery = await ShowStore.readRecovery().catch(() => null);
+      let opened = false;
+      let failure = null;
+      try {
+        opened = await this.$show.loadSaved();
+      } catch (err) {
+        failure = `Your saved show could not be opened: ${err?.message || err}. It is still on this `
+          + 'device: this is the demo show, not saved over it.';
+      }
+      // Read before the demo is saved
       const { savedAt } = this.$show;
-      const localLoadingSucceeded = await this.$show.loadFromLocalStorage();
-
-      if (!localLoadingSucceeded) {
+      if (!opened) {
         const res = await fetch(`${import.meta.env.VITE_STATIC_URL}demo/showfiles/demo.showfile.json`);
-        const showData = await res.json();
-        await this.$show.loadFromData(showData);
+        await this.$show.loadFromData(await res.json());
+        if (!failure) {
+          await this.$show.persistLocally().catch((err) => {
+            failure = `Studio can't save shows on this device: ${err.message}. Export your shows to `
+              + 'keep them.';
+          });
+        }
       }
 
-      this.loader = {
+      Object.assign(this.$show.loading, {
         message: 'Waiting for views to settle',
         percentage: 90,
-        state: true,
-      };
+      });
 
       await new Promise((r) => { setTimeout(r, 500); });
-      this.loader.state = false;
+      this.$show.loading.state = false;
       this.ready = true;
       EventBus.emit('app_ready');
+      if (failure) EventBus.emit('app_error', new Error(failure));
       if (recovery && recovery.at > savedAt) {
         this.recovery = recovery;
         this.recoverPopupState = true;

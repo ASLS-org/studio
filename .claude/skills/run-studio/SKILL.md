@@ -19,11 +19,12 @@ Preflight when startup fails:
 
 ## App boot behaviour
 
-1. `app.activity.vue` loads the show from `localStorage['ASLS_STUDIO_SHOWFILE']`. If it's absent,
-   it loads `public/demo/showfiles/demo.showfile.json`. Then it routes to `/universe/0`.
-2. Every load calls `persistLocally()`, so the last state survives reloads.
-3. **Fresh state:** in DevTools run `localStorage.removeItem('ASLS_STUDIO_SHOWFILE')` and reload, or
-   use Toolbar → New show → Blank or Demo.
+1. `app.activity.vue` opens the saved show (IndexedDB `asls-shows`, store `recovery`, key `saved`).
+   If there is none, it opens `public/demo/showfiles/demo.showfile.json` and saves it.
+2. Opening a file, a template or a version saves it, so it survives reloads; edits need Ctrl+S.
+3. **Fresh state:** use File → New Showfile → Blank or Demo, or in DevTools → Application delete the
+   `asls-shows` database and `localStorage['ASLS_STUDIO_SHOWFILE']` (an older Studio's save, read
+   when the database holds none), then reload. Checks write a show with `__saved.write(json)`.
 4. Errors thrown anywhere surface in the error popup (`app_error`) and the console.
 
 ## Demo and test shows
@@ -58,7 +59,7 @@ playing.
 
 | Area changed | Check |
 |---|---|
-| Model / showfile | Edit the value → Toolbar → Save as (downloads JSON) → reload the page (localStorage) → value restored. Then load the downloaded file → value restored. Load an older showfile (`scripts/app/check.showfile.json`) → no errors. |
+| Model / showfile | Edit the value → Toolbar → Save as (downloads JSON) → <kbd>Ctrl+S</kbd> → reload the page → value restored. Then load the downloaded file → value restored. Load an older showfile (`scripts/app/check.showfile.json`) → no errors. |
 | Unsaved marker | Edit a value → `*` appears before the project name → <kbd>Ctrl+S</kbd> → `*` clears. Set the value back by hand → `*` clears. Play cues and chases on a saved show → `*` never appears. Playing the timeline (toolbar Play / Pause / Stop, <kbd>Space</kbd>) never sets it either. |
 | Cues / effects / chases | Trigger, stop and retrigger. Change BPM / tap tempo during playback and check it stays in sync. Pause/resume. Delete while running → no leftover animation (channels stop moving). |
 | Patching / fixtures | Patch N fixtures (auto-address) → channel faders move the visualizer → delete → references gone from groups. |

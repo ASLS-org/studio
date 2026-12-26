@@ -8,7 +8,9 @@ from here, each PR into the previous unit's branch, the whole stack reviewed at 
 (`add-timeline-audio`) is archived on `feat/add-timeline-audio`, stacked on unit 2. Unit 4
 (`add-camera-lane`) is archived on `feat/add-camera-lane`, stacked on unit 3. Unit 5
 (`add-timecode-out`) is on hold (the user, 2026-12-26): the gateway doesn't forward
-timecode. Where its proposal says "each timeline", read the show's one timeline.
+timecode. Where its proposal says "each timeline", read the show's one timeline. The performance
+work `perf/switch-stalls` (no change of its own) is stacked on unit 4, and unit 6
+(`save-large-shows`) is archived on `fix/save-large-shows`, stacked on that.
 
 ## Goal
 
@@ -41,7 +43,7 @@ Ableton's session view.
 - **The camera preview plays in Studio first.** Exporting a video file is a later unit.
 - **Audio lives on the device** in its own store, as GDTF files do. The show refers to each file
   by a hash of its content, and a show opened without it asks for it (Locate… or Skip). The show
-  file can't hold audio: it is saved in `localStorage`, about 5 MB.
+  file never holds audio: it would be written again at every save, and kept again in every version.
 
 ## Spikes
 
@@ -61,6 +63,7 @@ Ableton's session view.
 | 3 | `add-timeline-audio` | Music lanes and audio clips with waveforms, audio stored on the device, missing audio, the audio clock leading (spike 2); song tempo estimate and Apply; the toolbar's Play / Pause / Stop | Archived 2026-12-26 |
 | 4 | `add-camera-lane` | A lane of camera shots (view, drift, eased moves, cuts) followed while the timeline plays; the camera's path in the 3D view | Archived 2026-12-26 |
 | 5 | `add-timecode-out` | The timeline's timecode start and frame rate; `STREAM_TIMECODE` sent through a gateway (MTC, Art-Net, OSC). Replaces the outbound half of show-control unit 9 | On hold: needs the gateway |
+| 6 | `save-large-shows` | The saved show in IndexedDB instead of `localStorage` (5 MB); a save or an open that fails says why and loses nothing | Archived 2026-12-26 |
 
 ## Order and dependencies
 

@@ -7,6 +7,7 @@
  * @module models/audio/audio.store
  */
 
+import keepStorage from '../utils/storage';
 import detectTempo from './audio.tempo';
 
 const DATABASE = 'asls-audio';
@@ -18,7 +19,6 @@ export const PEAKS_PER_SECOND = 1000;
 const OLD_PEAKS_PER_SECOND = 100;
 
 let opening = null;
-let persisted = false;
 // What the timeline reads often, by hash, without the bytes: { hash, name, size, duration,
 // sampleRate, peaks, peaksPerSecond, levels, tempo }
 const infos = new Map();
@@ -271,10 +271,7 @@ class AudioStore {
       importedAt: Date.now(),
     };
     await request('readwrite', (store) => store.put(record));
-    if (!persisted && navigator.storage && navigator.storage.persist) {
-      persisted = true;
-      navigator.storage.persist().catch(() => {});
-    }
+    keepStorage();
     const info = infoOf(record);
     infos.set(hash, info);
     return info;

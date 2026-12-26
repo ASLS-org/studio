@@ -1,9 +1,11 @@
 /**
- * Copies of the show kept on this device, in IndexedDB (browser and Electron alike): the recovery
- * copy of unsaved changes, and versions (the last saves per show name). Built like the GDTF store
- * (models/fixtures/gdtf.store.js).
+ * The shows kept on this device, in IndexedDB (browser and Electron alike): the saved show, the
+ * recovery copy of unsaved changes, and versions (the last saves per show name). Built like the
+ * GDTF store (models/fixtures/gdtf.store.js).
  *
- * - `recovery`: one record, key `current`: `{ name, at, savedAt, data }`;
+ * - `recovery`: two records, `saved` (the last save): `{ at, data }`, and `current` (the recovery
+ *   copy): `{ name, at, savedAt, data }`. The save has no store of its own: that would take a new
+ *   database version, which an older Studio open in another tab blocks, then can't open;
  * - `versions`: `{ id, name, at, kind, size, data }`, kind `saved`, `discarded` or `restore`.
  * `data` is the showfile JSON string.
  *
@@ -69,9 +71,30 @@ async function request(store, mode, fn) {
 
 /**
  * @class ShowStore
- * @classdesc The recovery copy and the versions of shows on this device
+ * @classdesc The saved show, the recovery copy and the versions of shows on this device
  */
 const ShowStore = {
+  /**
+   * Keeps the show as the last save (replacing the previous one)
+   *
+   * @public
+   * @param {Object} record `{ at, data }`
+   * @returns {Promise} rejects when it couldn't be written (no room left): the last save stays
+   */
+  writeSaved({ at, data }) {
+    return request(RECOVERY, 'readwrite', (store) => store.put({ at, data }, 'saved'));
+  },
+
+  /**
+   * The last save, or undefined
+   *
+   * @public
+   * @returns {Promise<?Object>} `{ at, data }`
+   */
+  readSaved() {
+    return request(RECOVERY, 'readonly', (store) => store.get('saved'));
+  },
+
   /**
    * Keeps the recovery copy of unsaved changes (replacing the previous one). A plain copy is
    * written: IndexedDB can't clone a Vue reactive proxy (a record held in component data)
