@@ -7,7 +7,7 @@ views/
   view.state.js          ViewState ($view): mode, panel in view, selection by id, memory, popups
   keyboard.js            Keyboard ($keyboard): top popup → focused block → global shortcuts
   activities/            top-level screens
-    app/app.activity.vue   main shell: loads localStorage or demo showfile, lays out fragments
+    app/app.activity.vue   main shell: opens the saved show or the demo, lays out fragments
     app/_popups/           app-level popups (splash, error, Recover Show at startup)
     app/fragments/<area>/  toolbar, rail (modes), patch-bay, group-pool, visualizer, console,
                            timeline, modifiers/{universe,group,chase}
@@ -46,7 +46,8 @@ views/
                          the Outputs views); target.tree.js and target.preview.js (control
                          targets by place, their paths, kinds and previews: the console);
                          chase.colour.js (the colour a chase shows: its own, else its named
-                         section's, else its group's)
+                         section's, else its group's); open.show.js (every way to open another
+                         show goes through it: reload, or put the view back and report)
 ```
 
 ## Ground rules
